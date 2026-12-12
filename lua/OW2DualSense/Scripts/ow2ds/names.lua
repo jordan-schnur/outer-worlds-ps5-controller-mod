@@ -10,6 +10,9 @@ M.classes = {
   lightbar_asset = "ArkansasLightBarData",     -- ArkansasLightBar.hpp UArkansasLightBarData
   -- Arkansas.hpp:25134 UIndianaGameUserSettings; dump: IndianaGameUserSettings_2147482548 in /Engine/Transient
   game_user_settings = "IndianaGameUserSettings",
+  -- Arkansas.hpp:31764 UOwSettingsSubsystem : UOEISettingsSubsystem; dump 176653: SettingsSubsystem_C_2147482472.
+  -- Both names, as the probe tries them: whether FindAllOf matches subclasses is not confirmed.
+  settings_subsystem = { "SettingsSubsystem_C", "OwSettingsSubsystem" },
 }
 
 -- Objects looked up by path with StaticFindObject.

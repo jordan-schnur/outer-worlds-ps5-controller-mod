@@ -1,0 +1,12 @@
+[package]
+name = "ow2ds_pakfile"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# repak at the exact commit retoc v0.1.5 pins (its Cargo.lock), so no new source is fetched.
+# Without the oodle feature: we only list indexes and write uncompressed files.
+[dependencies]
+repak = { git = "https://github.com/trumank/repak.git", rev = "71d06644746134bd59ed1467bae1856704d2f8bb", default-features = false }
+
+[workspace]

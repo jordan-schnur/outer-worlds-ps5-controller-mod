@@ -1,0 +1,293 @@
+"""Tests for tools/menu-pak.py on hand-written assets shaped like UAssetAPI's JSON. No game data."""
+import copy
+import importlib.util
+import json
+import os
+import re
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOOL = os.path.join(HERE, "..", "menu-pak.py")
+spec = importlib.util.spec_from_file_location("menu_pak", TOOL)
+mp = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mp)
+
+LUA_ROWS = os.path.join(HERE, "..", "..", "lua", "OW2DualSense", "Scripts", "ow2ds", "menu_rows.lua")
+
+T = "UAssetAPI.PropertyTypes."
+
+
+def imp(name, outer, cls_pkg, cls):
+    return {"$type": "UAssetAPI.Import, UAssetAPI", "ObjectName": name, "OuterIndex": outer,
+            "ClassPackage": cls_pkg, "ClassName": cls, "PackageName": None, "bImportOptional": False}
+
+
+def prop(kind, name, value, **extra):
+    p = {"$type": T + kind + ", UAssetAPI", "Name": name, "ArrayIndex": 0, "IsZero": False, "Value": value}
+    p.update(extra)
+    return p
+
+
+def locstring(name, table, sid):
+    return prop("Structs.StructPropertyData", name,
+                [prop("Objects.IntPropertyData", "StringTableID", table), prop("Objects.IntPropertyData", "StringID", sid)],
+                StructType="LocString")
+
+
+def export(name, data, cbs=None):
+    return {"$type": "UAssetAPI.ExportTypes.NormalExport, UAssetAPI", "ObjectName": name, "Data": data,
+            "ClassIndex": -1, "OuterIndex": 0, "SerialSize": 99, "SerialOffset": 1234,
+            "CreateBeforeSerializationDependencies": cbs or [], "SerializationBeforeCreateDependencies": [-1, -2]}
+
+
+def template():
+    """A boolean setting asset like the game's own ones."""
+    path = "/Game/Settings/Sample/SampleToggle"
+    return {
+        "NameMap": ["OEIUserSetting.Sample.Toggle", "SampleToggle", path, "/Script/CoreUObject", "Package",
+                    "/Script/OEISettings", "Class", "OEIBooleanSetting", "Default__OEIBooleanSetting"],
+        "FolderName": path,
+        "Imports": [imp("OEIBooleanSetting", -2, "/Script/CoreUObject", "Class"),
+                    imp("/Script/OEISettings", 0, "/Script/CoreUObject", "Package")],
+        "Exports": [export("SampleToggle", [
+            prop("Objects.BoolPropertyData", "bDefaultValue", True),
+            locstring("DisplayName", 1, 100),
+            locstring("Description", 1, 101),
+            prop("Structs.StructPropertyData", "SettingTag",
+                 [prop("Objects.NamePropertyData", "TagName", "OEIUserSetting.Sample.Toggle")], StructType="GameplayTag"),
+        ])],
+    }
+
+
+def collection():
+    """The collection asset that registers every setting asset."""
+    return {
+        "NameMap": ["Defaults", "/Script/OEISettings", "OEIBooleanSetting", "/Script/CoreUObject", "Package", "A", "/Game/S/A"],
+        "Imports": [imp("OEISettingsCollectionAsset", -2, "/Script/CoreUObject", "Class"),
+                    imp("/Script/OEISettings", 0, "/Script/CoreUObject", "Package"),
+                    imp("A", -4, "/Script/OEISettings", "OEIBooleanSetting"),
+                    imp("/Game/S/A", 0, "/Script/CoreUObject", "Package")],
+        "Exports": [export("Defaults", [
+            prop("Objects.ArrayPropertyData", "SettingAssets", [prop("Objects.ObjectPropertyData", "0", -3)],
+                 ArrayType="ObjectProperty")], cbs=[-3])],
+    }
+
+
+def enum(name, enum_type, value, zero=False):
+    return prop("Objects.EnumPropertyData", name, value, EnumType=enum_type, InnerType="ByteProperty", IsZero=zero)
+
+
+def item(index, kind, user, asset):
+    return prop("Structs.StructPropertyData", str(index), [
+        prop("Structs.StructPropertyData", "SettingToBuild", [
+            enum("SettingType", "ECombinedSettingType", kind, zero=kind == "Default"),
+            enum("UserSettingToBuild", "ESetting", user, zero=user == "Invalid"),
+            prop("Objects.ObjectPropertyData", "SettingAssetToBuild", asset, IsZero=asset == 0),
+            enum("SpecialButton", "ESpecialSettingButton", "None", zero=True),
+        ], StructType="SettingToBuild"),
+        prop("Objects.ArrayPropertyData", "DependentSettings", [], ArrayType="StructProperty"),
+    ], StructType="SettingItemToBuild")
+
+
+def group(index, items):
+    return prop("Structs.StructPropertyData", str(index), [
+        prop("Objects.BoolPropertyData", "bUseSubcategoryEnum", False),
+        prop("Objects.ArrayPropertyData", "SettingItemsInGroup", items, ArrayType="StructProperty"),
+    ], StructType="CombinedSettingGroup")
+
+
+def settings_list():
+    """The menu list: two categories, the second holding the controller group."""
+    return {
+        "NameMap": ["List", "/Script/OEISettings", "OEIBooleanSetting", "/Script/CoreUObject", "Package", "A", "/Game/S/A",
+                    "SubsystemAsset", "Default", "Invalid", "EnableLightbar"],
+        "Imports": [imp("OwSettingsList", -2, "/Script/CoreUObject", "Class"),
+                    imp("/Script/Ow", 0, "/Script/CoreUObject", "Package"),
+                    imp("A", -4, "/Script/OEISettings", "OEIBooleanSetting"),
+                    imp("/Game/S/A", 0, "/Script/CoreUObject", "Package")],
+        "Exports": [export("List", [prop("Objects.ArrayPropertyData", "CombinedSettingsList", [
+            prop("Structs.StructPropertyData", "0", [
+                enum("SettingCategory", "ESettingCategory", "Audio"),
+                prop("Objects.ArrayPropertyData", "SubcategoryGroups", [group(0, [item(0, "Default", "Volume", 0)])],
+                     ArrayType="StructProperty")]),
+            prop("Structs.StructPropertyData", "1", [
+                enum("SettingCategory", "ESettingCategory", "Control"),
+                prop("Objects.ArrayPropertyData", "SubcategoryGroups", [
+                    group(0, [item(0, "SubsystemAsset", "Invalid", -3)]),
+                    group(1, [item(0, "Default", "ControllerRumble", 0), item(1, "Default", "EnableAdaptiveTriggers", 0),
+                              item(2, "Default", "EnableLightbar", 0), item(3, "Default", "AutoSprint", 0)]),
+                ], ArrayType="StructProperty")]),
+        ], ArrayType="StructProperty")], cbs=[-3])],
+    }
+
+
+ROW = {"id": "triggers.enabled", "tag": "OEIUserSetting.DualSense.TriggersEnabled", "kind": "bool", "default": True,
+       "name": "DS_TriggersEnabled", "package": "/Game/Mods/OW2DualSense/DS_TriggersEnabled",
+       "display_name": [1, 6564], "description": [1, 6565], "after": "EnableLightbar"}
+
+
+def controller_items(lst):
+    cats = lst["Exports"][0]["Data"][0]["Value"]
+    groups = mp.member(cats[1], "SubcategoryGroups")["Value"]
+    return mp.member(groups[1], "SettingItemsInGroup")["Value"]
+
+
+def setting_of(it):
+    s = mp.member(it, "SettingToBuild")
+    return {p["Name"]: p["Value"] for p in s["Value"]}
+
+
+class Rows(unittest.TestCase):
+    def test_shipped_rows_file_loads(self):
+        rows = mp.load_rows(mp.DEFAULT_ROWS)
+        self.assertEqual([r["id"] for r in rows["rows"]], ["triggers.enabled"])
+
+    def test_shipped_row_tags_match_the_lua_reader(self):
+        with open(LUA_ROWS, encoding="utf-8") as f:
+            lua = f.read()
+        lua_tags = set(re.findall(r'tag = "([^"]+)"', lua))
+        for r in mp.load_rows(mp.DEFAULT_ROWS)["rows"]:
+            self.assertIn(r["tag"], lua_tags)
+
+    def test_bad_rows_are_refused(self):
+        for bad in [dict(ROW, kind="float"), dict(ROW, default=False), dict(ROW, package="Game/x"),
+                    dict(ROW, display_name=[1]), dict(ROW, tag="Other.Tag"), {k: v for k, v in ROW.items() if k != "after"}]:
+            with self.assertRaises(mp.BuildError):
+                mp.check_row(bad)
+
+
+class SettingAsset(unittest.TestCase):
+    def test_clone_carries_our_names_and_values(self):
+        t = template()
+        a = mp.setting_asset(t, ROW)
+        self.assertEqual(a["FolderName"], ROW["package"])
+        self.assertEqual(a["Exports"][0]["ObjectName"], "DS_TriggersEnabled")
+        d = {p["Name"]: p for p in a["Exports"][0]["Data"]}
+        self.assertIs(d["bDefaultValue"]["Value"], True)
+        self.assertEqual([p["Value"] for p in d["DisplayName"]["Value"]], [1, 6564])
+        self.assertEqual([p["Value"] for p in d["Description"]["Value"]], [1, 6565])
+        self.assertEqual(d["SettingTag"]["Value"][0]["Value"], ROW["tag"])
+        for n in (ROW["tag"], "DS_TriggersEnabled", ROW["package"]):
+            self.assertIn(n, a["NameMap"])
+        for n in ("OEIUserSetting.Sample.Toggle", "SampleToggle", "/Game/Settings/Sample/SampleToggle"):
+            self.assertNotIn(n, a["NameMap"])
+        self.assertEqual(t, template(), "the template is not changed")
+
+    def test_template_with_other_properties_is_refused(self):
+        t = template()
+        t["Exports"][0]["Data"].append(prop("Objects.IntPropertyData", "PlatformRestriction", 2))
+        with self.assertRaises(mp.BuildError):
+            mp.setting_asset(t, ROW)
+
+    def test_template_that_is_not_a_boolean_setting_is_refused(self):
+        t = template()
+        t["Imports"][0]["ObjectName"] = "OEIFloatSetting"
+        with self.assertRaises(mp.BuildError):
+            mp.setting_asset(t, ROW)
+
+
+class Register(unittest.TestCase):
+    def test_appends_imports_and_one_entry(self):
+        c = mp.register(collection(), ROW)
+        imps = c["Imports"]
+        self.assertEqual(len(imps), 6)
+        self.assertEqual(imps[:4], collection()["Imports"], "existing imports keep their indices")
+        self.assertEqual((imps[4]["ObjectName"], imps[4]["OuterIndex"], imps[4]["ClassName"]), ("DS_TriggersEnabled", -6, "OEIBooleanSetting"))
+        self.assertEqual((imps[5]["ObjectName"], imps[5]["OuterIndex"], imps[5]["ClassName"]), (ROW["package"], 0, "Package"))
+        arr = c["Exports"][0]["Data"][0]["Value"]
+        self.assertEqual([(p["Name"], p["Value"]) for p in arr], [("0", -3), ("1", -5)])
+        self.assertEqual(c["Exports"][0]["CreateBeforeSerializationDependencies"], [-3, -5])
+        for n in ("DS_TriggersEnabled", ROW["package"]):
+            self.assertIn(n, c["NameMap"])
+
+    def test_twice_is_refused(self):
+        with self.assertRaises(mp.BuildError):
+            mp.register(mp.register(collection(), ROW), ROW)
+
+
+class AddRow(unittest.TestCase):
+    def test_inserted_after_the_anchor_and_renumbered(self):
+        lst = mp.add_row(settings_list(), ROW)
+        items = controller_items(lst)
+        self.assertEqual([it["Name"] for it in items], ["0", "1", "2", "3", "4"])
+        self.assertEqual([setting_of(it)["UserSettingToBuild"] for it in items],
+                         ["ControllerRumble", "EnableAdaptiveTriggers", "EnableLightbar", "Invalid", "AutoSprint"])
+        ours = setting_of(items[3])
+        self.assertEqual(ours["SettingType"], "SubsystemAsset")
+        self.assertEqual(ours["SettingAssetToBuild"], -5)
+        self.assertEqual(lst["Imports"][4]["ObjectName"], "DS_TriggersEnabled")
+        self.assertEqual(lst["Exports"][0]["CreateBeforeSerializationDependencies"], [-3, -5])
+
+    def test_the_rest_of_the_list_is_unchanged(self):
+        before = settings_list()
+        after = mp.add_row(settings_list(), ROW)
+        ours = controller_items(after).pop(3)
+        for i, it in enumerate(controller_items(after)):
+            it["Name"] = str(i)
+        after["Imports"] = after["Imports"][:4]
+        after["Exports"][0]["CreateBeforeSerializationDependencies"] = [-3]
+        after["NameMap"] = [n for n in after["NameMap"] if n in before["NameMap"]]
+        self.assertEqual(after, before)
+        self.assertEqual(setting_of(ours)["SettingAssetToBuild"], -5)
+
+    def test_missing_anchor_is_refused(self):
+        with self.assertRaises(mp.BuildError):
+            mp.add_row(settings_list(), dict(ROW, after="NoSuchSetting"))
+
+    def test_no_subsystem_item_to_copy_is_refused(self):
+        lst = settings_list()
+        cats = lst["Exports"][0]["Data"][0]["Value"]
+        groups = mp.member(cats[1], "SubcategoryGroups")["Value"]
+        del groups[0]
+        for i, g in enumerate(groups):
+            g["Name"] = str(i)
+        with self.assertRaises(mp.BuildError):
+            mp.add_row(lst, ROW)
+
+
+class Diff(unittest.TestCase):
+    def test_same_asset_with_imports_reordered_has_no_difference(self):
+        a = settings_list()
+        b = copy.deepcopy(a)
+        # Swap the two package imports' places as a zen round trip may; references follow.
+        b["Imports"] = [b["Imports"][0], b["Imports"][1], b["Imports"][3], b["Imports"][2]]
+        b["Imports"][3]["OuterIndex"] = -3
+        b["Exports"][0]["CreateBeforeSerializationDependencies"] = [-4]
+        cats = b["Exports"][0]["Data"][0]["Value"]
+        g0 = mp.member(cats[1], "SubcategoryGroups")["Value"][0]
+        mp.member(mp.member(g0, "SettingItemsInGroup")["Value"][0], "SettingToBuild")["Value"][2]["Value"] = -4
+        b["Exports"][0]["SerialOffset"] = 1
+        b["NameMap"] = list(reversed(b["NameMap"]))
+        self.assertEqual(mp.diff(a, b), [])
+
+    def test_added_row_is_the_only_difference(self):
+        d = mp.diff(settings_list(), mp.add_row(settings_list(), ROW))
+        self.assertTrue(d)
+        self.assertTrue(all(any(k in line for k in ("SettingItemsInGroup", "Imports", "Dependencies")) for line in d), d)
+        self.assertTrue(any(ROW["package"] in line for line in d), d)
+
+    def test_changed_value_is_reported(self):
+        a = template()
+        b = copy.deepcopy(a)
+        b["Exports"][0]["Data"][0]["Value"] = False
+        self.assertEqual(len(mp.diff(a, b)), 1)
+
+
+class TagsIni(unittest.TestCase):
+    def test_lists_each_tag_once_sorted(self):
+        rows = [ROW, dict(ROW, tag="OEIUserSetting.DualSense.A"), ROW]
+        self.assertEqual(mp.tags_ini(rows),
+                         "[/Script/GameplayTags.GameplayTagsList]\r\n"
+                         'GameplayTagList=(Tag="OEIUserSetting.DualSense.A",DevComment="OW2DualSense")\r\n'
+                         'GameplayTagList=(Tag="OEIUserSetting.DualSense.TriggersEnabled",DevComment="OW2DualSense")\r\n')
+
+
+class Paths(unittest.TestCase):
+    def test_package_to_file(self):
+        self.assertEqual(mp.package_file("/Game/Mods/OW2DualSense/DS_X", "Arkansas"), "Arkansas/Content/Mods/OW2DualSense/DS_X.uasset")
+        with self.assertRaises(mp.BuildError):
+            mp.package_file("/Engine/X", "Arkansas")
+
+
+if __name__ == "__main__":
+    unittest.main()

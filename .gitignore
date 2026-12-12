@@ -12,3 +12,15 @@ ArkansasLightBar_DA.json
 ow2ds_feel.lua
 # Signal trace recordings (game data; docs/lua-mod.md, "Recording a session")
 ow2ds_trace_*.txt
+
+# The menu mod's builds: they hold edited game assets, so they never go in git.
+tools/game-menu/pakfile/target/
+tools/game-menu/assetjson/bin/
+tools/game-menu/assetjson/obj/
+tools/game-menu/work/
+*.utoc
+*.ucas
+*.pak
+*.uasset
+*.uexp
+*.usmap

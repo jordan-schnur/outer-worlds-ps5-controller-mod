@@ -13,6 +13,7 @@ local feel = require("ow2ds.feel")
 local rechamber = require("ow2ds.rechamber")
 local lightbar = require("ow2ds.lightbar")
 local signals = require("ow2ds.signals")
+local menu_rows = require("ow2ds.menu_rows")
 
 local M = {}
 
@@ -785,6 +786,68 @@ function M.new(env)
     for _, t in ipairs(GAME_TOGGLES) do
       local v = self.read("gamesettings." .. t.field, o, t.prop)
       if type(v) == "boolean" then out[t.field] = v end
+    end
+    return out
+  end
+
+  -- Our own rows in the game's Options menu (menu_rows.lua): their values as the settings subsystem
+  -- holds them, by tag. Reads the two value maps of the live subsystem (OEISettings.hpp
+  -- UOEISettingsSubsystem: RuntimeBoolSettings, RuntimeFloatSettings), never calls its getters and
+  -- writes nothing. A map's keys are FGameplayTag (TagName) and its values FOEIRuntimeBoolSetting
+  -- (bValue) or FOEIRuntimeFloatSetting (Value), plain structs with header field names only.
+  -- A map is walked the way T38 bounds the probe's arrays: its size is read first, a map whose size
+  -- is unknown or implausible is not walked, at most MENU_MAP_CAP entries are taken, and ForEach is
+  -- stopped by raising as well as by returning true, since UE4SS does not document that return
+  -- true stops it. A cap bounds the number of calls into UE4SS, not the length of one native call.
+  local MENU_MAP_CAP, MENU_MAP_PLAUSIBLE = 256, 100000
+  local STOP_MAP = {}
+  local function bounded_map(map, cap, fn)
+    local ok, n = pcall(function() return map:Num() end)
+    n = ok and tonumber(n) or nil
+    if n == nil or n < 0 or n ~= math.floor(n) or n > MENU_MAP_PLAUSIBLE then
+      log.once("warn", "menu rows: a value map's size is unknown or implausible (" .. tostring(n) .. "); not walked")
+      return
+    end
+    local take, done = math.min(n, cap), 0
+    pcall(function()
+      map:ForEach(function(k, v)
+        if done >= take then error(STOP_MAP) end
+        done = done + 1
+        fn(k, v)
+        if done >= take then return true end
+      end)
+    end)
+  end
+  local MENU_MAPS = {
+    { id = "menurows.bools", prop = "RuntimeBoolSettings", field = "bValue" },
+    { id = "menurows.floats", prop = "RuntimeFloatSettings", field = "Value" },
+  }
+  -- all: also collect the game's own tags, so a later capture can show the maps read at all.
+  function self.group_menu_rows(all)
+    local o
+    for _, cname in ipairs(names.classes.settings_subsystem) do
+      for _, c in ipairs(self.find_all("menurows.find", cname)) do
+        local fn = self.full_name("menurows.name", c)
+        if fn and not fn:find("Default__", 1, true) then o = c; break end
+      end
+      if o then break end
+    end
+    if not o then return nil end
+    local out = {}
+    for _, m in ipairs(MENU_MAPS) do
+      local map = self.read(m.id, o, m.prop)
+      if map ~= nil then
+        -- The walk itself is one breadcrumbed step: a crash inside ForEach denies this map next time.
+        acc(m.id, "walk", function()
+          bounded_map(map, MENU_MAP_CAP, function(k, v)
+            local kok, key = pcall(function() return text(unwrap(unwrap(k).TagName)) end)
+            local vok, val = pcall(function() return unwrap(unwrap(v)[m.field]) end)
+            if kok and key and (all or menu_rows.by_tag[key]) and vok and (type(val) == "boolean" or type(val) == "number") then
+              out[key] = val
+            end
+          end)
+        end)
+      end
     end
     return out
   end

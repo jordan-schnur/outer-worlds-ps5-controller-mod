@@ -61,6 +61,19 @@ public:
         }
     }
 
+    // Consumer. Fills `out` with the last frame decaying, taking nothing from
+    // the ring and counting no underrun: for a consumer that waits for a
+    // cushion to build up before it reads again.
+    void fade_out(std::span<StereoFrame> out) {
+        for (StereoFrame& f : out) {
+            last_.left *= kDecay;
+            last_.right *= kDecay;
+            if (last_.left > -kFloor && last_.left < kFloor) last_.left = 0.0f;
+            if (last_.right > -kFloor && last_.right < kFloor) last_.right = 0.0f;
+            f = last_;
+        }
+    }
+
     // Consumer. When more than max_frames wait, drops the oldest so that
     // keep_frames remain: bounds the delay between the game's sound and the
     // feel of it.

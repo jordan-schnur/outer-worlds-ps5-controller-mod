@@ -399,3 +399,18 @@ TEST_CASE("haptics dsp: the processor accepts only rates that divide into 3 kHz 
     CHECK_FALSE(haptics_input_rate_supported(44100.0));
     CHECK_FALSE(haptics_input_rate_supported(0.0));
 }
+
+TEST_CASE("haptics ring: fade_out decays from the last frame without consuming or counting") {
+    HapticsRing<64> r;
+    std::vector<StereoFrame> in(8, StereoFrame{0.5f, 0.5f});
+    r.push(in);
+    std::vector<StereoFrame> out(8);
+    r.read(out);
+    r.push(in);
+    std::vector<StereoFrame> faded(4);
+    r.fade_out(faded);
+    CHECK(faded[0].left < 0.5f);
+    CHECK(faded[3].left < faded[0].left);
+    CHECK(r.available() == 8);  // nothing taken
+    CHECK(r.underruns() == 0);
+}

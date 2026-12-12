@@ -23,9 +23,6 @@ constexpr int kReadTimeoutMs = 4;
 // Further reads in the same tick do not wait, so reports queued while a write
 // was in flight are drained instead of lagging behind.
 constexpr int kMaxReadsPerTick = 8;
-// A pipe client that floods faster than the worker drains loses lines rather
-// than growing memory without bound.
-constexpr std::size_t kMaxPipeEvents = 1024;
 // Bounded so the game's exit is never held up by a pad that stopped
 // answering.
 constexpr DWORD kExitWriteTimeoutMs = 50;
@@ -73,12 +70,7 @@ void Runtime::set_rumble(const XInputVibration& vibration) noexcept {
     const Rumble r = to_rumble(vibration, config_);
     const double now = now_seconds();
     AcquireSRWLockExclusive(&lock_);
-    // XInputEnable(FALSE) silences rumble until the game enables it again.
-    if (pad_.xinput_enabled) {
-        rumble_ = r;
-        rumble_time_ = now;
-        rumble_fresh_ = true;
-    }
+    rumble_.request(r, now);
     ReleaseSRWLockExclusive(&lock_);
 }
 
@@ -86,18 +78,14 @@ void Runtime::set_xinput_enabled(bool enabled) noexcept {
     const double now = now_seconds();
     AcquireSRWLockExclusive(&lock_);
     pad_.xinput_enabled = enabled;
-    if (!enabled) {
-        rumble_ = Rumble{0, 0};
-        rumble_time_ = now;
-        rumble_fresh_ = true;
-    }
+    rumble_.set_enabled(enabled, now);
     ReleaseSRWLockExclusive(&lock_);
 }
 
 void Runtime::post_command(const Command& command) noexcept {
     AcquireSRWLockExclusive(&lock_);
     try {
-        if (pipe_events_.size() < kMaxPipeEvents) pipe_events_.emplace_back(command);
+        pipe_events_.push_command(command);
     } catch (...) {
         // Out of memory: the line is lost, the game is not.
     }
@@ -107,8 +95,7 @@ void Runtime::post_command(const Command& command) noexcept {
 void Runtime::post_client_gone() noexcept {
     AcquireSRWLockExclusive(&lock_);
     try {
-        // Always kept, even over the cap, so a reset is never lost.
-        pipe_events_.emplace_back(std::nullopt);
+        pipe_events_.push_client_gone();
     } catch (...) {
     }
     ReleaseSRWLockExclusive(&lock_);
@@ -192,17 +179,9 @@ void Runtime::worker_loop() {
 }
 
 bool Runtime::drain(Device& device, double now) {
-    std::vector<std::optional<Command>> events;
-    bool fresh = false;
-    Rumble rumble{0, 0};
-    double rumble_time = 0.0;
-
     AcquireSRWLockExclusive(&lock_);
-    events.swap(pipe_events_);
-    fresh = rumble_fresh_;
-    rumble = rumble_;
-    rumble_time = rumble_time_;
-    rumble_fresh_ = false;
+    const std::vector<PipeEvent> events = pipe_events_.take();
+    const std::optional<RumbleRequest> rumble = rumble_.take();
     ReleaseSRWLockExclusive(&lock_);
 
     for (const auto& e : events) {
@@ -213,7 +192,7 @@ bool Runtime::drain(Device& device, double now) {
             log().write("pipe client disconnected; triggers and light bar reset");
         }
     }
-    if (fresh) device.set_rumble(rumble, rumble_time);
+    if (rumble) device.set_rumble(rumble->rumble, rumble->time);
     return !events.empty();
 }
 

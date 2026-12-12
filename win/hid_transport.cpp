@@ -38,6 +38,32 @@ struct Handle {
     }
 };
 
+struct DeviceInfoSet {
+    HDEVINFO set;
+    ~DeviceInfoSet() {
+        if (set != INVALID_HANDLE_VALUE) SetupDiDestroyDeviceInfoList(set);
+    }
+};
+
+// Switches a Bluetooth pad to full reports. Done on its own handle opened
+// without FILE_FLAG_OVERLAPPED: hid.dll sends the feature request with no
+// OVERLAPPED, which on an overlapped handle may return while the driver
+// still owns the buffer. On a synchronous handle the call returns only once
+// the request is complete, so freeing the buffer afterwards is safe. The
+// cost is that a pad that never answers blocks the worker thread, never a
+// game thread.
+void request_full_reports(const HidDeviceInfo& info) {
+    Handle sync{CreateFileW(info.path.c_str(), GENERIC_READ | GENERIC_WRITE,
+                            FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0,
+                            nullptr)};
+    if (sync.h == INVALID_HANDLE_VALUE) return;
+    std::vector<std::uint8_t> feature(std::max(info.feature_length, kMinFeatureBuffer), 0);
+    feature[0] = kSwitchFeatureReport;
+    const ULONG length =
+        info.feature_length != 0 ? info.feature_length : static_cast<ULONG>(feature.size());
+    HidD_GetFeature(sync.h, feature.data(), length);
+}
+
 std::optional<HidDeviceInfo> probe(const std::wstring& path) {
     // Access 0 queries attributes without needing the device to be free.
     Handle dev{CreateFileW(path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
@@ -80,8 +106,9 @@ std::vector<HidDeviceInfo> enumerate() {
     std::vector<HidDeviceInfo> found;
     GUID hid_guid{};
     HidD_GetHidGuid(&hid_guid);
-    HDEVINFO set = SetupDiGetClassDevsW(&hid_guid, nullptr, nullptr,
-                                        DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
+    const DeviceInfoSet devices{SetupDiGetClassDevsW(&hid_guid, nullptr, nullptr,
+                                                     DIGCF_PRESENT | DIGCF_DEVICEINTERFACE)};
+    const HDEVINFO set = devices.set;
     if (set == INVALID_HANDLE_VALUE) return found;
 
     for (DWORD i = 0;; ++i) {
@@ -107,7 +134,6 @@ std::vector<HidDeviceInfo> enumerate() {
         if (lower.find(L"054c") == std::wstring::npos) continue;
         if (auto info = probe(path)) found.push_back(std::move(*info));
     }
-    SetupDiDestroyDeviceInfoList(set);
     return found;
 }
 
@@ -128,13 +154,13 @@ std::unique_ptr<HidTransport> HidTransport::open(const HidDeviceInfo& info) noex
                                FILE_FLAG_OVERLAPPED, nullptr)};
         if (dev.h == INVALID_HANDLE_VALUE) return nullptr;
 
+        // Best effort: a failed feature read does not fail the open, since a
+        // pad already in full mode still works.
         if (info.connection == Connection::Bluetooth) {
-            std::vector<std::uint8_t> feature(std::max(info.feature_length, kMinFeatureBuffer), 0);
-            feature[0] = kSwitchFeatureReport;
-            const ULONG length = info.feature_length != 0 ? info.feature_length
-                                                          : static_cast<ULONG>(feature.size());
-            // Best effort: a pad that is already in full mode still works.
-            HidD_GetFeature(dev.h, feature.data(), length);
+            try {
+                request_full_reports(info);
+            } catch (...) {
+            }
         }
 
         std::unique_ptr<HidTransport> t(new HidTransport(info, dev.release()));

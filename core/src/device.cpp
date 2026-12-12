@@ -98,7 +98,8 @@ void Device::client_disconnected(double now) { apply(ResetCommand{}, now); }
 OutputState Device::output_at(double now) const {
     OutputState s;
     const bool rumbling = rumble_.low != 0 || rumble_.high != 0;
-    if (rumbling && now - rumble_time_ <= kRumbleTimeout) {
+    const double timeout = config_.rumble_timeout_seconds;
+    if (rumbling && (!(timeout > 0.0) || now - rumble_time_ <= timeout)) {
         s.rumble_low = rumble_.low;
         s.rumble_high = rumble_.high;
     }

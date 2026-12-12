@@ -24,10 +24,6 @@ public:
     // About 60 Hz: fast enough for a smooth light bar animation, slow enough
     // that Bluetooth never queues output reports behind each other.
     static constexpr double kWriteInterval = 1.0 / 60.0;
-    // Games refresh rumble every frame or on every change; a request older
-    // than this is treated as abandoned (a game that crashed or lost focus
-    // mid-rumble) so the motors never run on unattended.
-    static constexpr double kRumbleTimeout = 3.0;
 
     explicit Device(const Config& config);
 
@@ -48,7 +44,9 @@ public:
     std::uint32_t packet() const noexcept { return packet_; }
 
     void apply(const Command& command, double now);
-    // request_time is when the game asked, so a queued request ages correctly.
+    // request_time is when the game asked, so a queued request ages correctly
+    // against Config::rumble_timeout_seconds (0: the rumble holds until
+    // changed, as XInput's does).
     void set_rumble(Rumble rumble, double request_time);
     // Treated as `reset`: the client that set the triggers is gone.
     void client_disconnected(double now);

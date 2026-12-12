@@ -76,15 +76,24 @@ void serve(Runtime& runtime) {
     bool reported_failure = false;
     for (;;) {
         // Inbound only and local only: the pipe accepts commands from this
-        // machine and sends nothing back.
+        // machine and sends nothing back. FIRST_PIPE_INSTANCE makes creation
+        // fail if another process already owns the name, so a client can
+        // never be talking to an impostor while we also serve. Our own
+        // previous instance is always closed before this runs.
         HANDLE pipe = CreateNamedPipeW(
-            kPipeName, PIPE_ACCESS_INBOUND,
+            kPipeName, PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
             PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, 0,
             kPipeBuffer, 0, nullptr);
         if (pipe == INVALID_HANDLE_VALUE) {
+            const DWORD error = GetLastError();
             if (!reported_failure) {
-                log().write("cannot create the pipe (error %lu); retrying every %lu s",
-                            GetLastError(), kRetryMs / 1000);
+                if (error == ERROR_ACCESS_DENIED) {
+                    log().write("pipe name already taken by another process; retrying every %lu s",
+                                kRetryMs / 1000);
+                } else {
+                    log().write("cannot create the pipe (error %lu); retrying every %lu s", error,
+                                kRetryMs / 1000);
+                }
                 reported_failure = true;
             }
             Sleep(kRetryMs);

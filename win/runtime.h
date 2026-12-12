@@ -11,6 +11,8 @@
 #include "ow2ds/command.h"
 #include "ow2ds/config.h"
 #include "ow2ds/controller_state.h"
+#include "ow2ds/pipe_events.h"
+#include "ow2ds/rumble_requests.h"
 #include "ow2ds/xinput_map.h"
 
 #include <atomic>
@@ -78,11 +80,8 @@ private:
     mutable SRWLOCK lock_;
     // Guarded by lock_.
     PadSnapshot pad_;
-    Rumble rumble_{0, 0};
-    double rumble_time_ = 0.0;
-    bool rumble_fresh_ = false;
-    // nullopt marks a client disconnect, kept in order with the commands.
-    std::vector<std::optional<Command>> pipe_events_;
+    RumbleRequests rumble_;
+    PipeEventQueue pipe_events_;
 
     // Double-buffered so the process-exit write never sees a half-written
     // report, even if the worker was killed mid-copy.

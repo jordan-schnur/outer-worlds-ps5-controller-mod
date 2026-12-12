@@ -364,16 +364,27 @@ TEST_CASE("device: re-attach starts from a neutral input state") {
     CHECK(d.packet() != packet);
 }
 
-TEST_CASE("device: rumble dead-man timer") {
+TEST_CASE("device: rumble holds until changed when no timeout is configured") {
     Device d(test_config());
     d.set_rumble(Rumble{120, 60}, 10.0);
-    CHECK(d.output_at(10.0 + Device::kRumbleTimeout - 0.01).rumble_low == 120);
-    CHECK(d.output_at(10.0 + Device::kRumbleTimeout + 0.01).rumble_low == 0);
-    CHECK(d.output_at(10.0 + Device::kRumbleTimeout + 0.01).rumble_high == 0);
+    CHECK(d.output_at(10.0 + 3600.0).rumble_low == 120);
+    CHECK(d.output_at(10.0 + 3600.0).rumble_high == 60);
+    d.set_rumble(Rumble{0, 0}, 20.0);
+    CHECK(d.output_at(20.0).rumble_low == 0);
+}
+
+TEST_CASE("device: rumble dead-man timer when a timeout is configured") {
+    Config c = test_config();
+    c.rumble_timeout_seconds = 3.0f;
+    Device d(c);
+    d.set_rumble(Rumble{120, 60}, 10.0);
+    CHECK(d.output_at(12.99).rumble_low == 120);
+    CHECK(d.output_at(13.01).rumble_low == 0);
+    CHECK(d.output_at(13.01).rumble_high == 0);
 
     // A refresh keeps it running.
     d.set_rumble(Rumble{120, 60}, 12.0);
-    CHECK(d.output_at(12.0 + Device::kRumbleTimeout - 0.01).rumble_high == 60);
+    CHECK(d.output_at(14.99).rumble_high == 60);
 
     // Zero stops it at once.
     d.set_rumble(Rumble{0, 0}, 13.0);
@@ -381,7 +392,8 @@ TEST_CASE("device: rumble dead-man timer") {
 }
 
 TEST_CASE("device: an expired rumble is written as zero") {
-    const Config c = test_config();
+    Config c = test_config();
+    c.rumble_timeout_seconds = 3.0f;
     Device d(c);
     FakeTransport t(Connection::Usb);
     double now = 0.0;
@@ -390,7 +402,7 @@ TEST_CASE("device: an expired rumble is written as zero") {
     now += kStep;
     d.update(now);
     const std::size_t before = t.writes.size();
-    d.update(now + Device::kRumbleTimeout + 0.1);
+    d.update(now + 3.1);
     REQUIRE(t.writes.size() == before + 1);
     CHECK(t.writes.back() == build_output_report(Connection::Usb, default_output(c), 0));
 }

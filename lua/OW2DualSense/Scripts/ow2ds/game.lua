@@ -79,7 +79,7 @@ function M.new(env)
       p[f] = prop(struct, f)
       if p[f] ~= nil then any = true end
     end
-    p.MultiPosVibeFrequency = prop(struct, "MultiPosVibeFrequency")
+    for _, f in ipairs(names.recon.profile_scalars_extra) do p[f] = prop(struct, f) end
     for _, f in ipairs(names.recon.profile_arrays) do p[f] = array(prop(struct, f)) end
     if not any then return nil end
     return p
@@ -106,17 +106,22 @@ function M.new(env)
     return nil, pawn
   end
 
-  -- TMap lookup by a substring of the key's text; the real key type is unknown.
+  -- TMap lookup by the key's text; the real key type is unknown. An exact match wins,
+  -- then a match after the last "::" or ".", then any substring, so "1" does not take "10".
   local function map_find(map, fragment)
-    local hit
+    local exact, suffix, partial
     local ok, err = pcall(function()
       map:ForEach(function(k, v)
         local key = tostring(unwrap(k))
-        if key:find(fragment, 1, true) then hit = unwrap(v); return true end
+        if key == fragment then exact = unwrap(v); return true end
+        if not suffix and key:match("([^:.]+)$") == fragment then suffix = unwrap(v) end
+        if not partial and key:find(fragment, 1, true) then partial = unwrap(v) end
       end)
     end)
     if not ok then log.once("warn", "TMap ForEach: " .. tostring(err)) end
-    return hit
+    if exact ~= nil then return exact end
+    if suffix ~= nil then return suffix end
+    return partial
   end
 
   local function weapon_profiles(weapon)
@@ -155,6 +160,8 @@ function M.new(env)
     local snap = {}
     local weapon, pawn = find_weapon()
     if opts.triggers then
+      -- No weapon means no reload in progress; otherwise an unequip mid-reload would hold the triggers forever.
+      snap.reloading = false
       if weapon then
         local fire, aim = weapon_profiles(weapon)
         snap.weapon = { id = name_of(safe("GetFullName", function() return weapon:GetFullName() end)), fire = fire, aim = aim, mode = first_prop(weapon, names.guess.mode_props) }

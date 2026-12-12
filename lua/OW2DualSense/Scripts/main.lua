@@ -106,7 +106,7 @@ local function start()
     local function run() probe.run(path) end
     later(30000, run)
     if type(ue.RegisterKeyBind) == "function" and type(ue.Key) == "table" and ue.Key.F10 then
-      pcall(ue.RegisterKeyBind, ue.Key.F10, run)
+      pcall(ue.RegisterKeyBind, ue.Key.F10, function() pcall(run) end)
     end
   end
 

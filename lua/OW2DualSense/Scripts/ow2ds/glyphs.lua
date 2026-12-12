@@ -40,8 +40,10 @@ function M.new(env)
       return false
     end },
     { "CommonUI SetGamepadInputType", function()
+      if self.commonui_tried then return false end
       local sub = g.find_first(names.guess.commonui_class)
       if not sub then log.info("glyphs: no " .. names.guess.commonui_class .. " instance"); return false end
+      self.commonui_tried = true  -- it writes to the game with no read-back, so never repeat it
       local ok = g.safe("SetGamepadInputType", function() sub:SetGamepadInputType(FName and FName("PS5") or "PS5") return true end)
       log.info("glyphs: SetGamepadInputType called: " .. tostring(ok) .. " (cannot be read back)")
       return false -- no read-back, so not counted as success; later strategies still run

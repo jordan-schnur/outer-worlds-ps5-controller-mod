@@ -21,7 +21,8 @@ H.list_eq(types(P:events({ dead = true, weapon = { id = "B", fire = semi } })), 
 H.list_eq(types(P:events({ dead = false, weapon = { id = "B", fire = semi } })), { "revive" }, "revive")
 H.list_eq(types(P:events({ loading = true, weapon = { id = "B", fire = semi } })), { "level_change" }, "loading")
 H.list_eq(types(P:events({ loading = false, weapon = { id = "B", fire = semi } })), { "level_entered" }, "loaded")
-H.list_eq(types(P:events({})), { "unequip" }, "weapon gone")
+H.list_eq(types(P:events({})), {}, "one missed poll is ignored")
+H.list_eq(types(P:events({})), { "unequip" }, "weapon gone for two polls")
 H.list_eq(types(P:events({ health = 0.5 })), { "health" }, "health")
 H.list_eq(types(P:events({ health = 0.5 })), {}, "health steady")
 local d = { PresentationEffect = "Solid" }

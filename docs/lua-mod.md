@@ -36,7 +36,7 @@ Plain `lua`, with stubs:
 - The state machine: equip, unequip, reload start and end, pause, death, revive, level change, light bar enter and leave, and that triggers are held while any pause reason is active; duplicate suppression per target; replay after reconnect; the optional default colour and low health tint.
 - The poller turns snapshot changes into the right events.
 - The pipe opens lazily, retries at most once a second after a failed open or write, calls `on_connect` on each connection, and never raises, including when `open`, the handle, the clock or `on_connect` raise.
-- `main.lua` loads under stubbed UE4SS globals (all nil, all raising, no `LoopAsync`) without raising, stays quiet and never opens the pipe when nothing is found; and with a fake world it carries a profile to the pipe, replays, suppresses duplicates and releases on pause. The fake world answers to this mod's own guessed names, so that test proves wiring, not the game.
+- `main.lua` loads under stubbed UE4SS globals (all nil, all raising, no `LoopAsync`) without raising, stays quiet and writes no lines when nothing is found (the 2 second keepalive `hello 1` does open the pipe, which the DLL tolerates because `hello` is optional); and with a fake world it carries a profile to the pipe, replays, suppresses duplicates and releases on pause. The fake world answers to this mod's own guessed names, so that test proves wiring, not the game.
 - `probe` and `glyphs` do not raise and report misses when no class exists.
 - Every line emitted in these tests is checked by `tests/helper.lua`, a validator of the protocol table in `architecture.md`.
 

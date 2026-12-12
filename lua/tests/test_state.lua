@@ -44,6 +44,7 @@ local F = state.new()
 H.list_eq(feed(F, { type = "equip", mode = "Melee" }), { "trigger right feedback 5 3" }, "melee fallback: fire only")
 H.list_eq(feed(F, { type = "equip", mode = "Disabled" }), { "trigger right off" }, "disabled mode")
 H.list_eq(feed(F, { type = "equip" }), {}, "no profile no mode")
+H.list_eq(feed(F, { type = "equip", fire = semi, mode = "Automatic" }), { R_SEMI }, "read fire profile does not invent an aim effect")
 
 -- replay after reconnect
 local P = state.new()

@@ -44,6 +44,9 @@ function State:_trigger_line(side)
   if self:_held() or not w then return off end
   local p = side == "right" and w.fire or w.aim
   if p then return profile.to_line(side, p) end
+  -- A profile read for one trigger and absent for the other is the game's answer for that
+  -- trigger; invent an effect only when nothing could be read at all.
+  if w.fire or w.aim then return "trigger " .. side .. " off" end
   return fallback.line(w.mode, side)
 end
 

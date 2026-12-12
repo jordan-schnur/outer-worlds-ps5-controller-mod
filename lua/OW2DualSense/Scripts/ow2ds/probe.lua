@@ -17,7 +17,8 @@ function M.new(env)
     local t = type(v)
     if t == "number" or t == "boolean" or t == "string" or t == "nil" then return tostring(v) end
     if depth > 0 then
-      local items, ok = {}, pcall(function()
+      local items = {}
+      local ok = pcall(function()
         v:ForEach(function(k, e) items[#items + 1] = "[" .. tostring(g.unwrap(k)) .. "]=" .. value_text(g.unwrap(e), depth - 1); if #items >= 40 then return true end end)
       end)
       if ok and #items > 0 then return "{" .. table.concat(items, ", ") .. "}" end

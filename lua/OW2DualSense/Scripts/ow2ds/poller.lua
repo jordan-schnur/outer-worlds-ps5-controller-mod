@@ -33,6 +33,9 @@ function Poller:events(snap)
 
   local w = snap.weapon
   local wkey = w and (tostring(w.id) .. key(w.fire) .. key(w.aim) .. tostring(w.mode)) or nil
+  -- One failed lookup must not flicker the triggers, so an unequip needs two polls in a row.
+  prev.missing = (wkey == nil) and ((prev.missing or 0) + 1) or 0
+  if wkey == nil and prev.wkey ~= nil and prev.missing < 2 then wkey = prev.wkey end
   if wkey ~= prev.wkey then
     if w then add({ type = "equip", fire = w.fire, aim = w.aim, mode = w.mode }) else add({ type = "unequip" }) end
     prev.wkey = wkey

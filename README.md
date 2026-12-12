@@ -1,12 +1,24 @@
 # OW2 DualSense
 
-Native PS5 DualSense support for The Outer Worlds 2 on PC (Steam). No DSX and no Steam Input: the mod talks to the controller over HID itself.
+Native PS5 DualSense support for The Outer Worlds 2 on PC (Steam). No DSX and no Steam Input: the mod talks to the controller over HID itself, over USB or Bluetooth. No game files are included or needed.
 
-- Input and rumble through a drop-in `xinput1_4.dll`.
-- Adaptive triggers and light bar driven by the trigger profiles and light bar states the game already ships for PS5.
-- PlayStation button prompts from the glyph set already in the game files.
+- Controller input and rumble through a drop-in `xinput1_4.dll`.
+- Adaptive triggers and light bar, driven from the profiles and light bar states the game already ships for PS5 (needs UE4SS).
+- PlayStation button prompts from the glyph set already in the game files (needs UE4SS).
 
-Status: in development. See `docs/architecture.md`.
+## Status
+
+Early. The core logic is unit-tested and the DLL builds with mingw-w64 and MSVC, but nothing has been run against the real game or a real controller yet. Every feature is untested in game.
+
+## Install
+
+Unzip `OW2DualSense-<version>.zip` over the game's root folder, turn off Steam Input for the game (Properties, Controller, "Disable Steam Input"), and close DSX. Full steps, UE4SS setup, the `ow2ds.ini` settings, troubleshooting and uninstall are in [docs/install.md](docs/install.md).
+
+## More
+
+- [docs/install.md](docs/install.md): install, settings, troubleshooting.
+- [docs/architecture.md](docs/architecture.md): how the DLL, the pipe protocol and the Lua mod fit together.
+- [docs/lua-mod.md](docs/lua-mod.md): the UE4SS Lua mod.
 
 ## Build
 
@@ -14,8 +26,8 @@ Status: in development. See `docs/architecture.md`.
 scripts/gate.sh
 ```
 
-This runs the unit tests on the build machine and cross-builds the Windows DLL with mingw-w64. It needs `cmake`, `ninja`, `lua` and `x86_64-w64-mingw32-g++`.
+Runs the unit tests and Lua tests, then cross-builds the Windows DLL with mingw-w64. Needs `cmake`, `ninja`, `lua` and `x86_64-w64-mingw32-g++`. See the install guide for packaging.
 
 ## License
 
-MIT. `third_party/doctest` is MIT, by Viktor Kirilov.
+MIT. `third_party/doctest` is MIT, by Viktor Kirilov. Credits (Nielk1's trigger effect gist, SDL, the Linux `hid-playstation` driver) are in [docs/install.md](docs/install.md#license-and-credits).

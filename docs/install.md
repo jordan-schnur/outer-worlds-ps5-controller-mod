@@ -1,0 +1,148 @@
+# Install guide
+
+OW2 DualSense gives The Outer Worlds 2 (PC, Steam) native PlayStation 5 DualSense support. It talks to the controller itself, so you do not need DSX or Steam Input.
+
+No game files are included in the download and none are needed to use it. It adds a few files next to the game and removes cleanly (see [Uninstall](#uninstall)).
+
+## Status
+
+Read this first. The core logic (controller report parsing, rumble and trigger encoding, config parsing) is covered by unit tests, and the DLL builds with mingw-w64 and MSVC. As of this writing, nothing has been run against the real game or a real controller. Every feature below is untested in game:
+
+| Feature | Needs UE4SS | Status |
+|---|---|---|
+| DualSense as the game's gamepad | no | untested in game |
+| Rumble | no | untested in game |
+| Adaptive triggers | yes | untested in game |
+| Light bar and player LEDs | light bar states from the game need it; a fixed colour from the config does not | untested in game |
+| PlayStation button prompts | yes | untested in game |
+
+Expect rough edges, and please report what you see (include `ow2ds.log`).
+
+## What you need
+
+- A DualSense controller, connected over USB or Bluetooth.
+- Windows, with the Steam version of The Outer Worlds 2.
+- Steam Input switched off for the game. In Steam: right-click the game, Properties, Controller, then set Override to "Disable Steam Input". With Steam Input on, Steam takes over the controller and the mod sees nothing.
+- DSX closed. It also holds the controller, so the two cannot share it.
+- [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS/releases), only for the adaptive trigger, light bar and button prompt features. Controller input and rumble work without it.
+
+## Install
+
+1. Download `OW2DualSense-<version>.zip`.
+2. Unzip it over the game's root folder, the one that contains `Arkansas`:
+
+   ```
+   steamapps/common/TheOuterWorlds2/
+   ```
+
+   This adds, under `Arkansas/Binaries/Win64/`:
+   - `xinput1_4.dll`, which the game loads in place of the system XInput.
+   - `ow2ds_tool.exe`, a small checking tool (see below).
+   - `ue4ss/Mods/OW2DualSense/`, the UE4SS mod. It does nothing until UE4SS is installed.
+
+   If your UE4SS puts its mods folder somewhere else (older UE4SS releases use `Win64/Mods`), move the `OW2DualSense` folder into the mods folder your UE4SS uses.
+
+3. Optional, for triggers, light bar and glyphs: install UE4SS from the [RE-UE4SS releases page](https://github.com/UE4SS-RE/RE-UE4SS/releases). Follow its own instructions, and use the custom game config for this game, found in that repository under `assets/CustomGameConfigs/The Outer Worlds 2`. Its settings include:
+
+   ```
+   bUseUObjectArrayCache=false
+   MajorVersion=5
+   MinorVersion=4
+   GuiConsoleEnabled=0
+   ```
+
+   Which UE4SS build works best with this game is not confirmed. One commenter on Nexus reported a crash at start-up with UE4SS. If the game crashes at launch after you add UE4SS, remove UE4SS first; the DLL part works on its own.
+
+4. Start the game. On first run the DLL creates `ow2ds.ini` (settings) and `ow2ds.log` beside itself.
+
+## Check it without the game
+
+`ow2ds_tool.exe` lets you check the controller without starting the game. Open a terminal in `Arkansas/Binaries/Win64/` and run:
+
+```
+ow2ds_tool list
+ow2ds_tool monitor
+echo trigger right weapon 2 5 8 | ow2ds_tool send
+```
+
+- `list` shows the controllers it can find.
+- `monitor` shows the controller's input as you press buttons and move sticks.
+- `send` reads command lines from standard input and sends them on. The example above gives the right trigger a click. Command lines are described in [architecture.md](architecture.md#the-pipe-protocol).
+- `pipe` is a fourth subcommand; run `ow2ds_tool` with no arguments for its usage.
+
+If `list` shows nothing, fix that before starting the game (see Troubleshooting).
+
+## Settings
+
+`ow2ds.ini` is created next to `xinput1_4.dll` the first time the DLL runs. Edit it with a text editor while the game is closed. A value that is missing, misspelled or out of range is ignored and the default is used. Yes/no values accept `yes`, `no`, `true`, `false`, `on`, `off`, `1` and `0`. Lines starting with `;` are comments.
+
+| Section | Key | Default | Meaning |
+|---|---|---|---|
+| `[general]` | `enabled` | `yes` | Set to `no` to make the DLL pass everything through to the real XInput. |
+| `[general]` | `log` | `yes` | Write `ow2ds.log` next to the DLL. |
+| `[input]` | `slot` | `auto` | XInput slot to present the DualSense in: `auto`, or `0` to `3`. |
+| `[input]` | `touchpad_as_back` | `yes` | Treat the touchpad click as the Back/View button. |
+| `[rumble]` | `enabled` | `yes` | Forward game vibration to the controller. |
+| `[rumble]` | `scale` | `1.0` | Multiplier on vibration strength, `0.0` to `2.0`. |
+| `[lightbar]` | `color` | `0,0,255` | Default light bar colour as `red,green,blue`, each `0` to `255`. |
+| `[lightbar]` | `player_leds` | `0` | Player indicator LEDs as a bit mask, `0` to `31`. |
+| `[triggers]` | `enabled` | `yes` | Enable adaptive trigger effects. |
+| `[triggers]` | `strength_scale` | `1.0` | Multiplier on trigger effect strength, `0.0` to `1.0`. |
+
+The game has its own settings for adaptive triggers, light bar and rumble (`bControllerAdaptiveTriggersEnabled`, `bControllerLightBarEnabled`, `bControllerRumbleEnabled` in its `GameUserSettings.ini`). If a feature does nothing, check those too.
+
+## Uninstall
+
+Delete these from `Arkansas/Binaries/Win64/`:
+
+- `xinput1_4.dll`
+- `ow2ds_tool.exe`
+- `ow2ds.ini`
+- `ow2ds.log`
+- the `OW2DualSense` folder inside the UE4SS mods folder (`ue4ss/Mods/OW2DualSense`)
+
+Then turn Steam Input back on for the game if you want it.
+
+## Troubleshooting
+
+The log is `ow2ds.log`, next to `xinput1_4.dll` in `Arkansas/Binaries/Win64/`. Look there first, and attach it to any bug report.
+
+**The game does not see the controller.**
+- Steam Input is still on for the game. Turn it off (see "What you need").
+- DSX, or another program that grabs the controller, is running. Close it.
+- Run `ow2ds_tool list`. If the controller is not listed, the problem is between Windows and the controller, not the game.
+- Check `enabled` in `ow2ds.ini` is not `no`.
+
+**An Xbox pad is also connected.** The DualSense takes the first XInput slot, and calls for the other slots go to the real XInput, so the Xbox pad can still work, but it will not be player one. Set `slot` in `ow2ds.ini` to choose, or unplug the other pad.
+
+**Bluetooth.** Pair the controller in Windows Bluetooth settings first. Give it a few seconds after connecting before starting the game. If Bluetooth misbehaves, try a USB cable to see whether the problem is the wireless connection; USB is the better-understood path while this mod is untested in game.
+
+**Triggers, light bar or button prompts do nothing.** These need UE4SS with the `OW2DualSense` mod loaded. Check that UE4SS is installed and that its log shows the mod starting. Input and rumble work without it.
+
+**The game crashes at launch after installing UE4SS.** Remove UE4SS (keep the DLL); see the note in Install.
+
+## Build from source
+
+You need `cmake`, `ninja`, `lua` (5.4) and `x86_64-w64-mingw32-g++` (mingw-w64). Then:
+
+```sh
+scripts/gate.sh
+```
+
+This builds and runs the unit tests and Lua tests on your machine, then cross-builds the Windows DLL into `build/win`. To make the zip from a finished Windows build:
+
+```sh
+scripts/package.sh build/win
+```
+
+It writes `dist/OW2DualSense-<version>.zip`. `scripts/package.sh --self-test` checks the zip layout against a fake tree. The GitHub workflow in `.github/workflows/build.yml` also builds with MSVC and uploads the zip as an artifact.
+
+See [architecture.md](architecture.md) for how the pieces fit and [lua-mod.md](lua-mod.md) for the UE4SS mod.
+
+## License and credits
+
+MIT, see `LICENSE`.
+
+- Trigger effect encoding follows the gist by Nielk1 (MIT).
+- SDL and the Linux `hid-playstation` driver were used as protocol references.
+- Unit tests use doctest, by Viktor Kirilov (MIT), in `third_party/doctest`.

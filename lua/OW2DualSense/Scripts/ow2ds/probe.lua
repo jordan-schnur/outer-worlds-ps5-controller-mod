@@ -16,6 +16,9 @@ function M.new(env)
   local function value_text(v, depth)
     local t = type(v)
     if t == "number" or t == "boolean" or t == "string" or t == "nil" then return tostring(v) end
+    -- FName and FString values stringify through ToString().
+    local ok_s, s = pcall(function() return v:ToString() end)
+    if ok_s and type(s) == "string" then return s end
     if depth > 0 then
       local items = {}
       local ok = pcall(function()
@@ -78,6 +81,30 @@ function M.new(env)
       end
       out[#out + 1] = "  " .. e .. ": " .. (found or "not found")
     end
+
+    -- CommonInput objects: what the glyph switch needs from a real run.
+    local C = names.commonui
+    out[#out + 1] = ""
+    out[#out + 1] = "== CommonInput objects (every instance)"
+    local common = { C.subsystem_class }
+    for _, c in ipairs(C.platform_settings_classes) do common[#common + 1] = c end
+    for _, c in ipairs(C.controller_data_classes) do common[#common + 1] = c end
+    local seen = {}
+    for _, class in ipairs(common) do
+      for _, o in ipairs(g.find_all(class)) do
+        local id = describe(o)
+        if not seen[id] then
+          seen[id] = true
+          out[#out + 1] = "  " .. class .. ": " .. id
+          local gname = g.prop(o, C.gamepad_name_prop)
+          if gname ~= nil then out[#out + 1] = "    " .. C.gamepad_name_prop .. " = " .. value_text(gname, 1) end
+          local current = g.safe(C.get_name_fn, function() return o[C.get_name_fn](o) end)
+          if current ~= nil then out[#out + 1] = "    " .. C.get_name_fn .. "() = " .. value_text(current, 1) end
+          dump_values(o, out)
+        end
+      end
+    end
+    if next(seen) == nil then out[#out + 1] = "  none" end
 
     for _, class in ipairs{ names.recon.trigger_data_asset, names.recon.lightbar_data } do
       out[#out + 1] = ""

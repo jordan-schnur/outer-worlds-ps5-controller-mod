@@ -45,6 +45,7 @@ local function start()
     end,
   }
 
+  local glyphs  -- created below when enabled; polled from tick
   local KEEPALIVE_SECONDS = 2
   local last_keepalive = os.clock()
   local busy = false
@@ -58,6 +59,7 @@ local function start()
         for _, line in ipairs(state:handle(ev)) do pipe:send(line) end
       end
       -- A write is the only way to notice the DLL restarted; the keepalive is a harmless `hello`.
+      if glyphs then glyphs.maintain() end
       local now = os.clock()
       if now - last_keepalive >= KEEPALIVE_SECONDS then
         last_keepalive = now
@@ -95,9 +97,9 @@ local function start()
   end
 
   if cfg.glyphs then
-    local glyphs = require("ow2ds.glyphs").new{ game = game, log = L }
-    -- The UI may not exist at start-up, so retry once later if the first try finds nothing.
-    later(10000, function() if not glyphs.apply() then later(50000, glyphs.apply) end end)
+    glyphs = require("ow2ds.glyphs").new{ game = game, log = L, clock = os.clock }
+    -- The UI may not exist at start-up; `maintain` (run every poll) re-applies later when it is lost.
+    later(10000, glyphs.apply)
   end
 
   if cfg.probe then

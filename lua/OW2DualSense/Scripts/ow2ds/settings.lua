@@ -4,8 +4,9 @@ local M = {}
 M.DEFAULTS = {
   triggers = true,
   lightbar = true,
-  -- Off until the glyph strategies have been confirmed in game; they write to game objects.
-  glyphs = false,
+  -- The first strategy uses the engine's own switch and reads the result back, and restores the
+  -- original name when it is refused, so it is on by default despite being unverified in game.
+  glyphs = true,
   probe = false,
   probe_path = nil,
   log_level = "info",

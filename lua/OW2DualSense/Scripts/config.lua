@@ -2,7 +2,7 @@
 return {
   triggers = true,    -- adaptive triggers
   lightbar = true,    -- light bar states
-  glyphs = false,     -- try to switch button prompts to PlayStation glyphs (unverified; see docs/lua-mod.md)
+  glyphs = true,      -- switch button prompts to PlayStation glyphs through the engine's own CommonInput switch, with a read-back (unverified in game; see docs/lua-mod.md)
   probe = false,      -- write a report of what the game exposes, then see docs/lua-mod.md
   -- probe_path = "C:\\Users\\you\\Desktop\\ow2ds_probe.txt",  -- default: next to the mod
 

@@ -1,15 +1,20 @@
 // ow2ds_tool: checks the mod's pieces without the game. It drives the pad
 // through the same transport and Device as the DLL.
 
+#include "audio_capture.h"
+#include "haptics.h"
 #include "hid_transport.h"
 #include "pipe_server.h"
 #include "win_util.h"
 
 #include "ow2ds/command.h"
 #include "ow2ds/device.h"
+#include "ow2ds/haptics_pattern.h"
 #include "ow2ds/rate_limit.h"
 #include "ow2ds/version.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <iostream>
@@ -29,7 +34,11 @@ int usage() {
                  "  ow2ds_tool list             DualSense devices found\n"
                  "  ow2ds_tool monitor          print input changes and battery (Ctrl+C stops)\n"
                  "  ow2ds_tool send [--hold]    apply protocol lines from stdin to the pad\n"
-                 "  ow2ds_tool pipe             send protocol lines from stdin to a running game\n",
+                 "  ow2ds_tool pipe             send protocol lines from stdin to a running game\n"
+                 "  ow2ds_tool haptics-test     play a 5 s pattern on the actuators: 60 Hz left,\n"
+                 "                              right, both, then a 30-300 Hz sweep\n"
+                 "  ow2ds_tool haptics-capture  capture the default output device for 10 s and\n"
+                 "                              print the haptic level it would produce\n",
                  version());
     return 2;
 }
@@ -224,6 +233,82 @@ int pipe() {
 
 }  // namespace
 
+// Runs the pattern through the same sender the DLL uses, with the state
+// report's emulated-rumble flags cleared the same way.
+int haptics_test() {
+    auto transport = open_or_complain();
+    if (!transport) return 1;
+    const Config config = load_config(module_dir(nullptr));
+    HapticsShared shared(config);
+    Device device(config);
+    device.attach(*transport, now_seconds());
+
+    std::string why;
+    std::unique_ptr<HapticsSender> sender =
+        transport->connection() == Connection::Bluetooth
+            ? start_bluetooth_sender(*transport, make_pattern_source(), shared, why)
+            : start_usb_sender(transport->info(), make_pattern_source(), shared, why);
+    if (!sender) {
+        std::fprintf(stderr, "haptics did not start: %s\n", why.c_str());
+        return 1;
+    }
+    device.set_audio_haptics(true);
+    std::printf("playing through %s: 60 Hz left, right, both, then a 30-300 Hz sweep\n",
+                sender->description().c_str());
+    std::fflush(stdout);
+
+    const double end = now_seconds() + kHapticsTestSeconds + 0.3;
+    while (now_seconds() < end && device.connected() && !sender->failed()) {
+        device.poll(4);
+        device.update(now_seconds());
+    }
+    const bool failed = sender->failed();
+    sender.reset();
+    device.set_audio_haptics(false);
+    const double settle = now_seconds() + 0.1;
+    while (now_seconds() < settle && device.connected()) {
+        device.poll(4);
+        device.update(now_seconds());
+    }
+    std::printf("sent %llu %s, %llu write failures, peak level %.2f%s\n",
+                static_cast<unsigned long long>(shared.sent.load()),
+                transport->connection() == Connection::Bluetooth ? "reports" : "audio buffers",
+                static_cast<unsigned long long>(shared.write_failures.load()),
+                static_cast<double>(shared.take_peak()), failed ? "; the stream gave up" : "");
+    return failed || !device.connected() ? 1 : 0;
+}
+
+// The capture half on its own: what the default output device would make the
+// actuators do.
+int haptics_capture() {
+    Config config = load_config(module_dir(nullptr));
+    HapticsShared shared(config);
+    auto capture = AudioCapture::start(shared, HapticsSource::Endpoint, [](const std::string& text) {
+        std::printf("%s\n", text.c_str());
+        std::fflush(stdout);
+    });
+    if (!capture) {
+        std::fprintf(stderr, "the capture thread did not start\n");
+        return 1;
+    }
+    std::vector<StereoFrame> frames;
+    for (int tick = 0; tick < 20; ++tick) {
+        Sleep(500);
+        frames.assign(shared.ring.available(), StereoFrame{});
+        shared.ring.read(frames);
+        float left = 0.0f, right = 0.0f;
+        for (const StereoFrame& f : frames) {
+            left = std::max(left, std::fabs(f.left));
+            right = std::max(right, std::fabs(f.right));
+        }
+        std::printf("%5.1f s  %4zu frames  left %.3f  right %.3f%s\n", (tick + 1) * 0.5,
+                    frames.size(), static_cast<double>(left), static_cast<double>(right),
+                    shared.capture_running ? "" : "  (not capturing)");
+        std::fflush(stdout);
+    }
+    return 0;
+}
+
 int main(int argc, char** argv) {
     try {
         if (argc < 2) return usage();
@@ -233,6 +318,8 @@ int main(int argc, char** argv) {
         if (cmd == "send" && argc == 2) return send(false);
         if (cmd == "send" && argc == 3 && std::strcmp(argv[2], "--hold") == 0) return send(true);
         if (cmd == "pipe" && argc == 2) return pipe();
+        if (cmd == "haptics-test" && argc == 2) return haptics_test();
+        if (cmd == "haptics-capture" && argc == 2) return haptics_capture();
         return usage();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "error: %s\n", e.what());

@@ -1,6 +1,7 @@
 #include "hid_transport.h"
 
 #include <setupapi.h>
+#include <devpropdef.h>
 // hidsdi.h needs windows.h first and pulls in hidpi.h and hidusage.h.
 #include <hidsdi.h>
 
@@ -64,6 +65,21 @@ void request_full_reports(const HidDeviceInfo& info) {
     HidD_GetFeature(sync.h, feature.data(), length);
 }
 
+// DEVPKEY_Device_ContainerId, declared here so no GUID library is needed.
+const DEVPROPKEY kContainerIdKey = {
+    {0x8c7ed206, 0x3f8a, 0x4827, {0xb3, 0xab, 0xae, 0x9e, 0x1f, 0xae, 0xfc, 0x6c}}, 2};
+
+GUID container_id(HDEVINFO set, SP_DEVINFO_DATA& device) {
+    GUID id{};
+    DEVPROPTYPE type = 0;
+    if (!SetupDiGetDevicePropertyW(set, &device, &kContainerIdKey, &type,
+                                   reinterpret_cast<PBYTE>(&id), sizeof(id), nullptr, 0) ||
+        type != DEVPROP_TYPE_GUID) {
+        return GUID{};
+    }
+    return id;
+}
+
 std::optional<HidDeviceInfo> probe(const std::wstring& path) {
     // Access 0 queries attributes without needing the device to be free.
     Handle dev{CreateFileW(path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
@@ -122,7 +138,9 @@ std::vector<HidDeviceInfo> enumerate() {
         std::vector<std::uint8_t> storage(needed);
         auto* detail = reinterpret_cast<SP_DEVICE_INTERFACE_DETAIL_DATA_W*>(storage.data());
         detail->cbSize = sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W);
-        if (!SetupDiGetDeviceInterfaceDetailW(set, &iface, detail, needed, nullptr, nullptr)) {
+        SP_DEVINFO_DATA device{};
+        device.cbSize = sizeof(device);
+        if (!SetupDiGetDeviceInterfaceDetailW(set, &iface, detail, needed, nullptr, &device)) {
             continue;
         }
         std::wstring path(detail->DevicePath);
@@ -132,7 +150,10 @@ std::vector<HidDeviceInfo> enumerate() {
         std::transform(lower.begin(), lower.end(), lower.begin(),
                        [](wchar_t c) { return static_cast<wchar_t>(towlower(c)); });
         if (lower.find(L"054c") == std::wstring::npos) continue;
-        if (auto info = probe(path)) found.push_back(std::move(*info));
+        if (auto info = probe(path)) {
+            info->container_id = container_id(set, device);
+            found.push_back(std::move(*info));
+        }
     }
     return found;
 }
@@ -241,7 +262,18 @@ std::size_t HidTransport::fit_output(std::span<const std::uint8_t> report, std::
 }
 
 bool HidTransport::write(std::span<const std::uint8_t> report) noexcept {
-    if (write_buffer_.empty() || report.empty()) return false;
+    // A report longer than the driver's output length would lose its tail,
+    // and with it the Bluetooth CRC.
+    if (write_buffer_.empty() || report.empty() || report.size() > write_buffer_.size()) {
+        return false;
+    }
+    AcquireSRWLockExclusive(&write_lock_);
+    const bool ok = write_locked(report);
+    ReleaseSRWLockExclusive(&write_lock_);
+    return ok;
+}
+
+bool HidTransport::write_locked(std::span<const std::uint8_t> report) noexcept {
     const std::size_t length = fit_output(report, write_buffer_.data(), write_buffer_.size());
 
     ResetEvent(write_event_);

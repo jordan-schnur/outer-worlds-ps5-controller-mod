@@ -92,7 +92,9 @@ echo trigger right weapon 2 5 8 | ow2ds_tool send
 - `list` shows the controllers it can find.
 - `monitor` shows the controller's input as you press buttons and move sticks.
 - `send` reads command lines from standard input and sends them on. The example above gives the right trigger a click. Command lines are described in [architecture.md](architecture.md#the-pipe-protocol).
-- `pipe` is a fourth subcommand; run `ow2ds_tool` with no arguments for its usage.
+- `haptics-test` plays a 5-second pattern on the actuators (60 Hz left, right, both, then a sweep) through the same path the game uses, and reports what it sent.
+- `haptics-capture` captures the default output device for 10 seconds and prints the haptic level it would produce; play some sound while it runs.
+- `pipe` is another subcommand; run `ow2ds_tool` with no arguments for its usage.
 
 If `list` shows nothing, fix that before starting the game (see Troubleshooting).
 
@@ -113,6 +115,15 @@ If `list` shows nothing, fix that before starting the game (see Troubleshooting)
 | `[lightbar]` | `player_leds` | `0` | Player indicator LEDs as a bit mask, `0` to `31`. |
 | `[triggers]` | `enabled` | `yes` | Enable adaptive trigger effects. |
 | `[triggers]` | `strength_scale` | `1.0` | Multiplier on trigger effect strength, `0.0` to `1.0`. |
+| `[haptics]` | `mode` | `audio` | `audio`: the controller's actuators play the game's low-frequency sound plus its rumble, as DSX's audio-to-haptics does. `classic`: emulated rumble motors only. `off`: no rumble at all. |
+| `[haptics]` | `source` | `process` | Where the sound comes from in audio mode: `process` (this game only; needs Windows 10 build 20348 or later, and falls back to `endpoint` by itself), `endpoint` (everything playing on the default output device), or `none` (rumble only). |
+| `[haptics]` | `gain` | `1.0` | Strength of the sound in the actuators, `0.0` to `4.0`. |
+| `[haptics]` | `lowpass_hz` | `200` | Sound above this frequency is not felt, `40` to `1000`. |
+| `[haptics]` | `rumble_mix` | `1.0` | Strength of the game's own rumble in the actuators in audio mode, `0.0` to `2.0`. |
+| `[haptics]` | `rumble_low_hz` | `70` | Frequency standing in for the heavy rumble motor in audio mode, `20` to `500`. |
+| `[haptics]` | `rumble_high_hz` | `180` | Frequency standing in for the light rumble motor in audio mode, `20` to `500`. |
+
+Audio haptics over Bluetooth use a report format documented by the community (the SAxense and DualSenseY-v2 projects), not by Sony. It may not work on every controller firmware. If the stream fails, the DLL falls back to classic rumble and says so in `ow2ds.log`; set `mode = classic` to skip it. Over USB, the haptics play through the controller's own audio device (its speaker and headphone channels stay silent).
 
 The game has its own settings for adaptive triggers, light bar and rumble (`bControllerAdaptiveTriggersEnabled`, `bControllerLightBarEnabled`, `bControllerRumbleEnabled` in its `GameUserSettings.ini`). If a feature does nothing, check those too.
 

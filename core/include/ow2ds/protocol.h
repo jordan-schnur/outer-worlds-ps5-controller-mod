@@ -3,6 +3,7 @@
 #include "ow2ds/controller_state.h"
 #include "ow2ds/output_state.h"
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -31,5 +32,17 @@ std::vector<std::uint8_t> build_output_report(Connection connection, const Outpu
 // colour shows.
 std::vector<std::uint8_t> build_lightbar_setup_report(Connection connection,
                                                       std::uint8_t sequence);
+
+inline constexpr std::size_t kHapticsReportSize = 142;
+inline constexpr std::size_t kHapticsSamplesPerReport = 64;  // 32 stereo frames
+
+// One Bluetooth audio haptics report (id 0x32): 32 frames of signed 8-bit
+// stereo at 3 kHz. The layout is community-documented, not Sony's: SAxense
+// (github.com/egormanga/SAxense) and DualSenseY-v2
+// (github.com/WujekFoliarz/DualSenseY-v2) were the protocol references.
+// `sequence` keeps its low four bits; `counter` advances once per report.
+std::array<std::uint8_t, kHapticsReportSize> build_haptics_report_bt(
+    std::uint8_t sequence, std::uint8_t counter,
+    std::span<const std::int8_t, kHapticsSamplesPerReport> samples);
 
 }  // namespace ow2ds

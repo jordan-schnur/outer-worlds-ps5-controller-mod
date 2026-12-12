@@ -1,5 +1,7 @@
 #include "runtime.h"
 
+#include "audio_capture.h"
+#include "haptics.h"
 #include "hid_transport.h"
 #include "log.h"
 #include "pipe_server.h"
@@ -9,6 +11,7 @@
 #include "ow2ds/rate_limit.h"
 #include "ow2ds/slot.h"
 
+#include <cstdio>
 #include <cstring>
 #include <memory>
 #include <new>
@@ -61,14 +64,16 @@ int notify_device_change() {
     return ctx.posted;
 }
 
-void log_status(const DeviceStats& now, const DeviceStats& before, std::uint64_t calls) {
-    log().write("status: %llu successful XInputGetState answers as the DualSense, %llu reports read, %llu not parsed, "
-                "%llu writes, %llu write failures",
+void log_status(const DeviceStats& now, const DeviceStats& before, std::uint64_t calls,
+                const std::string& haptics) {
+    log().write("status: %llu successful XInputGetState answers as the DualSense, %llu reports "
+                "read, %llu not parsed, %llu writes, %llu write failures%s",
                 static_cast<unsigned long long>(calls),
                 static_cast<unsigned long long>(now.reports_read - before.reports_read),
                 static_cast<unsigned long long>(now.parse_failures - before.parse_failures),
                 static_cast<unsigned long long>(now.writes - before.writes),
-                static_cast<unsigned long long>(now.write_failures - before.write_failures));
+                static_cast<unsigned long long>(now.write_failures - before.write_failures),
+                haptics.c_str());
 }
 
 const char* connection_name(Connection c) { return c == Connection::Usb ? "USB" : "Bluetooth"; }
@@ -86,6 +91,10 @@ Runtime* Runtime::start(const Config& config) noexcept {
     if (rt == nullptr) return nullptr;
     rt->exit_event_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     rt->first_discovery_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (config.haptics_mode == HapticsMode::Audio) {
+        // Without it the mod still works with classic rumble.
+        rt->haptics_ = new (std::nothrow) HapticsShared(config);
+    }
     HANDLE worker = CreateThread(nullptr, 0, &Runtime::worker_main, rt, 0, nullptr);
     if (worker == nullptr) {
         delete rt;
@@ -156,7 +165,9 @@ PadSnapshot Runtime::snapshot() const noexcept {
 }
 
 void Runtime::set_rumble(const XInputVibration& vibration) noexcept {
-    const Rumble r = to_rumble(vibration, config_);
+    // mode = off: the game's rumble goes nowhere.
+    const Rumble r = config_.haptics_mode == HapticsMode::Off ? Rumble{0, 0}
+                                                              : to_rumble(vibration, config_);
     const double now = now_seconds();
     AcquireSRWLockExclusive(&lock_);
     rumble_.request(r, now);
@@ -169,6 +180,7 @@ void Runtime::set_xinput_enabled(bool enabled) noexcept {
     pad_.xinput_enabled = enabled;
     rumble_.set_enabled(enabled, now);
     ReleaseSRWLockExclusive(&lock_);
+    if (haptics_ != nullptr) haptics_->muted.store(!enabled, std::memory_order_relaxed);
 }
 
 void Runtime::post_command(const Command& command) noexcept {
@@ -218,6 +230,15 @@ void Runtime::worker_loop() {
         Runtime* rt;
         ~ClearExitReport() { rt->clear_exit_report(); }
     } clear_on_exit{this};
+    // After transport, so it is destroyed (and its thread stopped) before the
+    // transport it writes through.
+    std::unique_ptr<HapticsSender> haptics;
+    std::unique_ptr<AudioCapture> capture;
+    if (haptics_ != nullptr) {
+        capture = AudioCapture::start(*haptics_, config_.haptics_source,
+                                      [](const std::string& text) { log().write("%s", text.c_str()); });
+        if (!capture) log().write("audio capture thread did not start; haptics carry rumble only");
+    }
     double next_discovery = 0.0;
     bool first_attempt_done = false;
 
@@ -234,8 +255,11 @@ void Runtime::worker_loop() {
         log_first_answers();
 
         if (transport && !device.connected()) {
-            log_status(device.stats(), status_base, answers_for(true) - status_calls_base);
+            log_status(device.stats(), status_base, answers_for(true) - status_calls_base,
+                       haptics_status());
             log().write("controller disconnected");
+            haptics.reset();
+            device.set_audio_haptics(false);
             clear_exit_report();
             publish(device);
             transport.reset();
@@ -255,6 +279,7 @@ void Runtime::worker_loop() {
                     log().write("controller connected: %s over %s (input %u, output %u bytes)",
                                 pad_name(info.product_id), connection_name(info.connection),
                                 info.input_length, info.output_length);
+                    haptics = start_haptics(device, *transport);
                     prepare_exit_report(device, *transport);
                     publish(device);
                     first_report_logged = false;
@@ -303,18 +328,63 @@ void Runtime::worker_loop() {
 
         now = now_seconds();
         if (drain(device, now)) prepare_exit_report(device, *transport);
+        if (haptics_ != nullptr) haptics_->set_rumble(device.effective_rumble(now));
+        if (haptics && haptics->failed()) {
+            log().write("haptics stream (%s) failed; classic rumble for this connection",
+                        haptics->description().c_str());
+            haptics.reset();
+            device.set_audio_haptics(false);
+        }
         device.update(now);
         publish(device);
         tick_notifier(notifier, true, now);
 
         if (now >= next_status) {
             const std::uint64_t calls = answers_for(true);
-            log_status(device.stats(), status_base, calls - status_calls_base);
+            log_status(device.stats(), status_base, calls - status_calls_base, haptics_status());
             status_base = device.stats();
             status_calls_base = calls;
             next_status = now + kStatusInterval;
         }
     }
+}
+
+std::unique_ptr<HapticsSender> Runtime::start_haptics(Device& device, HidTransport& transport) {
+    if (haptics_ == nullptr) return nullptr;
+    std::string why;
+    std::unique_ptr<HapticsSender> sender =
+        transport.connection() == Connection::Bluetooth
+            ? start_bluetooth_sender(transport, make_game_source(*haptics_), *haptics_, why)
+            : start_usb_sender(transport.info(), make_game_source(*haptics_), *haptics_, why);
+    if (!sender) {
+        log().write("audio haptics unavailable (%s); classic rumble for this connection",
+                    why.c_str());
+        return nullptr;
+    }
+    log().write("audio haptics started: %s", sender->description().c_str());
+    device.set_audio_haptics(true);
+    haptics_sent_base_ = haptics_->sent.load();
+    haptics_failures_base_ = haptics_->write_failures.load();
+    haptics_underruns_base_ = haptics_->ring.underruns();
+    return sender;
+}
+
+std::string Runtime::haptics_status() {
+    if (haptics_ == nullptr) return {};
+    const std::uint64_t sent = haptics_->sent.load();
+    const std::uint64_t failures = haptics_->write_failures.load();
+    const std::uint64_t underruns = haptics_->ring.underruns();
+    char text[200];
+    std::snprintf(text, sizeof(text),
+                  "; haptics: %llu sent, %llu underruns, %llu write failures, peak %.3f",
+                  static_cast<unsigned long long>(sent - haptics_sent_base_),
+                  static_cast<unsigned long long>(underruns - haptics_underruns_base_),
+                  static_cast<unsigned long long>(failures - haptics_failures_base_),
+                  static_cast<double>(haptics_->take_peak()));
+    haptics_sent_base_ = sent;
+    haptics_failures_base_ = failures;
+    haptics_underruns_base_ = underruns;
+    return text;
 }
 
 bool Runtime::drain(Device& device, double now) {

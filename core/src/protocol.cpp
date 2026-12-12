@@ -124,8 +124,8 @@ ControllerState decode_common(const std::uint8_t* c) {
     return s;
 }
 
-// Returns the block start, with the report header and (for Bluetooth) the
-// sequence and tag already written.
+// Returns the zeroed report with its header (and, for Bluetooth, sequence and
+// tag) written; *common is pointed at the start of the 47-byte block.
 std::vector<std::uint8_t> begin_output(Connection connection, std::uint8_t sequence,
                                        std::uint8_t** common) {
     if (connection == Connection::Usb) {

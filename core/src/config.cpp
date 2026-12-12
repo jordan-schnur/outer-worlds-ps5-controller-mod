@@ -221,7 +221,14 @@ void apply(Config& c, std::string_view section, std::string_view key, std::strin
         else if (key == "strength_scale") {
             if (auto f = parse_float(value, 1.0f)) c.trigger_strength_scale = *f;
         } else if (key == "fire_at_break") set_bool(c.actuation.enabled);
-        else if (key == "zone_width") {
+        else if (key == "actuation") {
+            const std::string v = lower(value);
+            if (v == "status") c.actuation.mode = ActuationMode::Status;
+            else if (v == "raw") c.actuation.mode = ActuationMode::Raw;
+            else if (v == "off") c.actuation.mode = ActuationMode::Off;
+        } else if (key == "status_zones") {
+            if (auto n = parse_uint(value, 3)) c.actuation.status_zones = *n;
+        } else if (key == "zone_width") {
             if (auto f = parse_float_in(value, 1.0f, 128.0f)) c.actuation.zone_width = *f;
         } else if (key == "zone_offset") {
             if (auto f = parse_float_in(value, -128.0f, 128.0f)) c.actuation.zone_offset = *f;
@@ -309,13 +316,21 @@ std::string default_config_text() {
         "; click lets go, so the shot lines up with the click. Off: the game sees the\n"
         "; raw trigger, and fires well before the click.\n"
         "fire_at_break = yes\n"
-        "; The pad splits the trigger travel into ten zones. A zone's raw value (0 to\n"
-        "; 255) is zone_offset + zone * zone_width. The even split is a default, not a\n"
-        "; measurement: calibrate with `ow2ds_tool trigger-cal`.\n"
-        "zone_width = 25.5\n"
-        "zone_offset = 0\n"
-        "; Steady-resistance effects (melee) press this many raw units past their zone.\n"
-        "feedback_offset = 13\n"
+        "; How the break is found. status: from the controller's own report of the\n"
+        "; trigger zone and effect status, with the raw mapping below as the fallback.\n"
+        "; raw: the raw mapping only. off: no actuation (same as fire_at_break = no).\n"
+        "actuation = status\n"
+        "; Status method, for effects without a click (melee): press this many zones\n"
+        "; past the first resisting zone, 0 to 3.\n"
+        "status_zones = 1\n"
+        "; The raw mapping: the pad splits the trigger travel into ten zones, and a\n"
+        "; zone's raw value (0 to 255) is zone_offset + zone * zone_width. The default\n"
+        "; is a fit measured on one DualSense; `ow2ds_tool trigger-cal` measures yours.\n"
+        "zone_width = 36\n"
+        "zone_offset = -25\n"
+        "; Steady-resistance effects (melee) press this many raw units past their zone\n"
+        "; in the raw mapping.\n"
+        "feedback_offset = 18\n"
         "; scaled: the pressed value runs from min_pressed to 255 over the rest of the\n"
         "; pull. full: always 255. min_pressed must clear the game's own threshold.\n"
         "pressed_value = scaled\n"

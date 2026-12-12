@@ -29,6 +29,14 @@ enum Button : std::uint32_t {
     kDpadRight = 1u << 18,
 };
 
+// The pad reports each trigger's state next to its analog value: the high
+// nibble is the effect status (a Weapon effect: 0 before its zone, 1 inside
+// it, 2 once snapped; Feedback: 1 under load), the low nibble the zone the
+// trigger motor sits in, 0-9, which follows the trigger. 0x09 is idle with no
+// effect. Sources: docs/architecture.md, "Trigger status".
+constexpr std::uint8_t trigger_status(std::uint8_t byte) { return byte >> 4; }
+constexpr std::uint8_t trigger_zone(std::uint8_t byte) { return byte & 0x0F; }
+
 // One decoded DualSense input report. Sticks keep the pad's own convention:
 // 0..255 with 0x80 at rest, and Y growing downward.
 struct ControllerState {
@@ -39,6 +47,14 @@ struct ControllerState {
     std::uint8_t l2 = 0;
     std::uint8_t r2 = 0;
     std::uint32_t buttons = 0;
+    // The pad's trigger status bytes as sent, and the byte naming the active
+    // effect kinds (R2 low nibble, L2 high: 0 none, 1 feedback, 2 weapon, 3
+    // vibration). Diagnostics and actuation only; the game never sees them.
+    std::uint8_t l2_status = 0;
+    std::uint8_t r2_status = 0;
+    std::uint8_t trigger_effects = 0;
+    std::uint8_t r2_effect() const { return trigger_effects & 0x0F; }
+    std::uint8_t l2_effect() const { return trigger_effects >> 4; }
     std::uint8_t battery_percent = 0;
     bool charging = false;
 

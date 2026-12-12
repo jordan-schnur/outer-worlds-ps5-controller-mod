@@ -74,6 +74,16 @@ public:
     // The press and release points of the effect on each trigger.
     const ActuationPoints& left_points() const noexcept { return left_actuation_.points(); }
     const ActuationPoints& right_points() const noexcept { return right_actuation_.points(); }
+    ActuationMethod left_method() const noexcept { return left_actuation_.method(); }
+    ActuationMethod right_method() const noexcept { return right_actuation_.method(); }
+    // Once per effect on that trigger, when enough of a pull has been seen:
+    // the raw range of each status and zone, the measured zone mapping.
+    std::optional<TravelSummary> take_travel(bool left) {
+        return (left ? left_actuation_ : right_actuation_).take_travel();
+    }
+    const TravelSummary& travel(bool left) const noexcept {
+        return (left ? left_actuation_ : right_actuation_).travel();
+    }
     // Increments only when state() changes, as XInput's dwPacketNumber must.
     std::uint32_t packet() const noexcept { return packet_; }
 

@@ -32,6 +32,15 @@ namespace {
 
 const char* connection_name(Connection c) { return c == Connection::Usb ? "USB" : "Bluetooth"; }
 
+// "0x27 status 2 zone 7": the pad's own report of where the trigger is. 0x09
+// is what it sends with no effect applied.
+std::string describe_trigger_status(std::uint8_t byte) {
+    char text[40];
+    std::snprintf(text, sizeof(text), "0x%02X st %u zone %u", byte, trigger_status(byte),
+                  trigger_zone(byte));
+    return text;
+}
+
 int usage() {
     std::fprintf(stderr,
                  "ow2ds_tool %s\n"
@@ -145,8 +154,10 @@ int monitor() {
         }
         if (changed) {
             const ControllerState& s = device.raw_state();
-            std::printf("#%u  L(%3u,%3u) R(%3u,%3u) L2 %3u R2 %3u ", device.packet(), s.left_x,
-                        s.left_y, s.right_x, s.right_y, s.l2, s.r2);
+            std::printf("#%u  L(%3u,%3u) R(%3u,%3u) L2 %3u [%s] R2 %3u [%s] ", device.packet(),
+                        s.left_x, s.left_y, s.right_x, s.right_y, s.l2,
+                        describe_trigger_status(s.l2_status).c_str(), s.r2,
+                        describe_trigger_status(s.r2_status).c_str());
             print_buttons(s.buttons);
             std::printf("\n");
             if (s.battery_percent != last_battery || s.charging != last_charging) {
@@ -248,6 +259,7 @@ int trigger_cal(int argc, char** argv) {
     std::fflush(stdout);
 
     int shown = -1000;
+    int shown_status = -1;
     while (device.connected() && !g_stop.load()) {
         device.poll(4);
         device.update(now_seconds());
@@ -255,15 +267,28 @@ int trigger_cal(int argc, char** argv) {
         const ControllerState& game = device.state();
         const int value = left ? raw.l2 : raw.r2;
         const int reported = left ? game.l2 : game.r2;
-        // One line per few units, so a slow pull stays readable.
-        if (std::abs(value - shown) < 3 && !(value == 0 && shown != 0)) continue;
+        const std::uint8_t status = left ? raw.l2_status : raw.r2_status;
+        // One line per few units, or per change of what the pad reports, so a
+        // slow pull stays readable and every status step shows.
+        if (std::abs(value - shown) < 3 && status == shown_status && !(value == 0 && shown != 0))
+            continue;
         shown = value;
+        shown_status = status;
         const char* mark = "";
         if (pts.active) mark = value >= pts.press ? " <= press point reached"
                               : value < pts.release ? " (below release point)" : "";
-        std::printf("raw %3d  game sees %3d%s\n", value, reported, mark);
+        std::printf("raw %3d  pad %s  game sees %3d%s\n", value,
+                    describe_trigger_status(status).c_str(), reported, mark);
         std::fflush(stdout);
     }
+    const TravelSummary& travel = device.travel(left);
+    std::printf("\nsummary of %d reports under this effect: ", travel.samples);
+    const std::string seen = describe_travel(travel);
+    std::printf("%s\n", seen.empty() ? "nothing seen (was the trigger pulled?)" : seen.c_str());
+    if (!seen.empty())
+        std::printf("Read it as: a zone starts at the lowest raw value listed for it. Compare with\n"
+                    "zone_width/zone_offset in ow2ds.ini (raw = offset + zone * width), and tell us\n"
+                    "the numbers if they differ.\n");
     std::printf("releasing the trigger\n");
     device.apply(ResetCommand{}, now_seconds());
     pump(device, 0.2);

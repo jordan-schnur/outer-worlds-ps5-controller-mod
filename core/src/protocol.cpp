@@ -31,6 +31,7 @@ constexpr std::uint8_t kOutputCrcSeed = 0xA2;
 // Offsets inside the common input state.
 constexpr std::size_t kInLx = 0, kInLy = 1, kInRx = 2, kInRy = 3, kInL2 = 4, kInR2 = 5;
 constexpr std::size_t kInButtons0 = 7, kInButtons1 = 8, kInButtons2 = 9;
+constexpr std::size_t kInTriggerStatusR2 = 41, kInTriggerStatusL2 = 42, kInTriggerEffects = 47;
 constexpr std::size_t kInBattery = 52;
 constexpr std::size_t kInputCommonNeeded = kInBattery + 1;
 
@@ -89,6 +90,9 @@ ControllerState decode_common(const std::uint8_t* c) {
     s.right_y = c[kInRy];
     s.l2 = c[kInL2];
     s.r2 = c[kInR2];
+    s.r2_status = c[kInTriggerStatusR2];
+    s.l2_status = c[kInTriggerStatusL2];
+    s.trigger_effects = c[kInTriggerEffects];
 
     const std::uint8_t b0 = c[kInButtons0];
     const std::uint8_t b1 = c[kInButtons1];

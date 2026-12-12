@@ -21,6 +21,7 @@ struct Fields {
     std::uint8_t l2 = 0, r2 = 0;
     std::uint8_t b0 = 0x08, b1 = 0, b2 = 0;
     std::uint8_t battery = 0;
+    std::uint8_t r2_status = 0, l2_status = 0, effects = 0;
 };
 
 void fill_common(std::uint8_t* c, const Fields& f) {
@@ -33,6 +34,9 @@ void fill_common(std::uint8_t* c, const Fields& f) {
     c[7] = f.b0;
     c[8] = f.b1;
     c[9] = f.b2;
+    c[41] = f.r2_status;
+    c[42] = f.l2_status;
+    c[47] = f.effects;
     c[52] = f.battery;
 }
 
@@ -350,4 +354,36 @@ TEST_CASE("protocol: Bluetooth haptics report layout and CRC") {
                                  static_cast<std::uint32_t>(r[140]) << 16 |
                                  static_cast<std::uint32_t>(r[141]) << 24;
     CHECK(stored == crc);
+}
+
+TEST_CASE("protocol parses the trigger status bytes over USB and Bluetooth") {
+    // Offsets 41 (R2) and 42 (L2) of the common block, 47 for the effect kinds:
+    // DualSense-Windows reads 0x29 and 0x2A, openpuck measured the same on a pad.
+    Fields f;
+    f.r2_status = 0x27;  // status 2, zone 7
+    f.l2_status = 0x19;  // status 1, zone 9
+    f.effects = 0x32;    // L2 vibration (3), R2 weapon (2)
+    const auto usb = parse_input_report(Connection::Usb, usb_report(f));
+    const auto bt = parse_input_report(Connection::Bluetooth, bt_report(f));
+    REQUIRE(usb.has_value());
+    REQUIRE(bt.has_value());
+    CHECK(*usb == *bt);
+    CHECK(usb->r2_status == 0x27);
+    CHECK(usb->l2_status == 0x19);
+    CHECK(trigger_status(usb->r2_status) == 2);
+    CHECK(trigger_zone(usb->r2_status) == 7);
+    CHECK(trigger_status(usb->l2_status) == 1);
+    CHECK(trigger_zone(usb->l2_status) == 9);
+    CHECK(usb->r2_effect() == 2);
+    CHECK(usb->l2_effect() == 3);
+}
+
+TEST_CASE("protocol: trigger status of a pad with no effect is the idle value as sent") {
+    Fields f;
+    f.r2_status = 0x09;
+    f.l2_status = 0x09;
+    const auto s = parse_input_report(Connection::Usb, usb_report(f));
+    REQUIRE(s.has_value());
+    CHECK(s->r2_status == 0x09);
+    CHECK(s->r2_effect() == 0);
 }

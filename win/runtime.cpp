@@ -310,6 +310,28 @@ void Runtime::worker_loop() {
             device.poll(timeout);
             timeout = 0;
         }
+        // The measured zone mapping of this pad, once per effect, so a play
+        // session calibrates the raw fallback.
+        for (const bool left : {true, false}) {
+            if (const auto travel = device.take_travel(left))
+                log().write("%s trigger travel: %s", left ? "left" : "right",
+                            describe_travel(*travel).c_str());
+        }
+        // The method can also change here (the status stopped being believable).
+        {
+            const ActuationMethod now_l = device.left_method();
+            const ActuationMethod now_r = device.right_method();
+            if (now_l != logged_method_[0]) {
+                log().write("left trigger actuation method now %s",
+                            now_l == ActuationMethod::Status ? "status" : now_l == ActuationMethod::Raw ? "raw" : "none");
+                logged_method_[0] = now_l;
+            }
+            if (now_r != logged_method_[1]) {
+                log().write("right trigger actuation method now %s",
+                            now_r == ActuationMethod::Status ? "status" : now_r == ActuationMethod::Raw ? "raw" : "none");
+                logged_method_[1] = now_r;
+            }
+        }
         const DeviceStats& stats = device.stats();
         if (!first_report_logged && device.last_report()) {
             first_report_logged = true;
@@ -406,6 +428,8 @@ bool Runtime::drain(Device& device, double now) {
 
     const ActuationPoints left_before = device.left_points();
     const ActuationPoints right_before = device.right_points();
+    const ActuationMethod left_method_before = device.left_method();
+    const ActuationMethod right_method_before = device.right_method();
     for (const auto& e : events) {
         if (e) {
             device.apply(*e, now);
@@ -417,17 +441,24 @@ bool Runtime::drain(Device& device, double now) {
     if (rumble) device.set_rumble(rumble->rumble, rumble->time);
     // Once per effect change, so the log shows where the game is told the
     // trigger is pressed (calibration, docs/install.md).
-    const auto log_points = [](const char* side, const ActuationPoints& before,
-                               const ActuationPoints& after) {
-        if (before == after) return;
+    const auto method_name = [](ActuationMethod m) {
+        return m == ActuationMethod::Status ? "status" : m == ActuationMethod::Raw ? "raw" : "none";
+    };
+    const auto log_points = [&](const char* side, const ActuationPoints& before,
+                                const ActuationPoints& after, ActuationMethod method_before,
+                                ActuationMethod method) {
+        if (before == after && method_before == method) return;
         if (after.active)
-            log().write("%s trigger actuation: press at raw %d, release below raw %d", side,
-                        after.press, after.release);
+            log().write("%s trigger actuation (%s): raw fallback presses at %d, releases below %d", side,
+                        method_name(method), after.press, after.release);
         else
             log().write("%s trigger actuation: raw value passes through", side);
     };
-    log_points("left", left_before, device.left_points());
-    log_points("right", right_before, device.right_points());
+    log_points("left", left_before, device.left_points(), left_method_before, device.left_method());
+    log_points("right", right_before, device.right_points(), right_method_before,
+               device.right_method());
+    logged_method_[0] = device.left_method();
+    logged_method_[1] = device.right_method();
     return !events.empty();
 }
 

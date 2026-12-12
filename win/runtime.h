@@ -9,6 +9,7 @@
 #include <windows.h>
 
 #include "ow2ds/command.h"
+#include "ow2ds/actuation.h"
 #include "ow2ds/config.h"
 #include "ow2ds/controller_state.h"
 #include "ow2ds/pipe_events.h"
@@ -133,6 +134,8 @@ private:
     // Audio haptics; null unless [haptics] mode = audio. Created before the
     // threads start and never freed.
     HapticsShared* haptics_ = nullptr;
+    // Worker only: the actuation method last written to the log, [left, right].
+    ActuationMethod logged_method_[2]{};
     // Worker only: bases for the status line's differences.
     std::uint64_t haptics_sent_base_ = 0;
     std::uint64_t haptics_failures_base_ = 0;

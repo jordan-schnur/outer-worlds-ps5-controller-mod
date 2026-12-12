@@ -555,6 +555,22 @@ Bytes usb_input_r2(std::uint8_t r2) {
     return r;
 }
 
+// The even split the raw tests were written for.
+Config raw_config() {
+    Config c = test_config();
+    c.actuation.mode = ActuationMode::Raw;
+    c.actuation.zone_width = 25.5f;
+    c.actuation.zone_offset = 0.0f;
+    c.actuation.feedback_offset = 13;
+    return c;
+}
+
+Bytes usb_input_r2s(std::uint8_t r2, std::uint8_t r2_status) {
+    Bytes r = usb_input_r2(r2);
+    r[1 + 41] = r2_status;
+    return r;
+}
+
 Command pipe_line(const char* text) {
     auto c = parse_command(text);
     REQUIRE(c.has_value());
@@ -564,7 +580,7 @@ Command pipe_line(const char* text) {
 }  // namespace
 
 TEST_CASE("device actuation: the game sees the press at the break, diagnostics see raw") {
-    Device d(test_config());
+    Device d(raw_config());
     FakeTransport t(Connection::Usb);
     d.attach(t, 0.0);
     d.apply(pipe_line("trigger right weapon 4 6 4"), 0.0);
@@ -581,7 +597,7 @@ TEST_CASE("device actuation: the game sees the press at the break, diagnostics s
 }
 
 TEST_CASE("device actuation: raw movement the game cannot see does not bump the packet") {
-    Device d(test_config());
+    Device d(raw_config());
     FakeTransport t(Connection::Usb);
     d.attach(t, 0.0);
     d.apply(pipe_line("trigger right weapon 4 6 4"), 0.0);
@@ -596,7 +612,7 @@ TEST_CASE("device actuation: raw movement the game cannot see does not bump the 
 }
 
 TEST_CASE("device actuation: left and right are independent") {
-    Device d(test_config());
+    Device d(raw_config());
     FakeTransport t(Connection::Usb);
     d.attach(t, 0.0);
     d.apply(pipe_line("trigger right weapon 4 6 4"), 0.0);
@@ -610,7 +626,7 @@ TEST_CASE("device actuation: left and right are independent") {
 }
 
 TEST_CASE("device actuation: reset releases a held trigger to passthrough without a press") {
-    Device d(test_config());
+    Device d(raw_config());
     FakeTransport t(Connection::Usb);
     d.attach(t, 0.0);
     d.apply(pipe_line("trigger right weapon 4 6 4"), 0.0);
@@ -634,7 +650,7 @@ TEST_CASE("device actuation: disabled triggers or fire_at_break off show the raw
     d.poll(5);
     CHECK(d.state().r2 == 120);
 
-    Config e = test_config();
+    Config e = raw_config();
     e.actuation.enabled = false;
     Device d2(e);
     FakeTransport t2(Connection::Usb);
@@ -646,7 +662,7 @@ TEST_CASE("device actuation: disabled triggers or fire_at_break off show the raw
 }
 
 TEST_CASE("device actuation: reconnect starts released") {
-    Device d(test_config());
+    Device d(raw_config());
     FakeTransport t(Connection::Usb);
     d.attach(t, 0.0);
     d.apply(pipe_line("trigger right weapon 4 6 4"), 0.0);
@@ -658,4 +674,58 @@ TEST_CASE("device actuation: reconnect starts released") {
     CHECK(d.state().r2 == 0);
     CHECK(d.raw_state().r2 == 0);
     CHECK(d.right_points().active);
+}
+
+TEST_CASE("device actuation: the status byte decides in status mode, raw stays visible") {
+    Device d(test_config());  // defaults: status mode
+    FakeTransport t(Connection::Usb);
+    d.attach(t, 0.0);
+    d.apply(pipe_line("trigger right weapon 4 6 4"), 0.0);
+    CHECK(d.right_points() == ActuationPoints{true, 191, 119});
+
+    t.queue(usb_input_r2s(200, 0x16));  // raw well into the click, status not snapped
+    d.poll(5);
+    CHECK(d.raw_state().r2 == 200);
+    CHECK(d.raw_state().r2_status == 0x16);
+    CHECK(d.state().r2 == 0);
+    CHECK(d.state().r2_status == 0);  // the game never sees the status
+
+    t.queue(usb_input_r2s(205, 0x27));  // snapped
+    CHECK(d.poll(5));
+    CHECK(d.state().r2 >= 64);
+    CHECK(d.right_method() == ActuationMethod::Status);
+}
+
+TEST_CASE("device actuation: status changes alone do not wake the game") {
+    Device d(test_config());
+    FakeTransport t(Connection::Usb);
+    d.attach(t, 0.0);
+    d.apply(pipe_line("trigger right weapon 4 6 4"), 0.0);
+    t.queue(usb_input_r2s(50, 0x24));
+    d.poll(5);
+    const std::uint32_t before = d.packet();
+    t.queue(usb_input_r2s(50, 0x14));
+    CHECK_FALSE(d.poll(5));
+    CHECK(d.packet() == before);
+}
+
+TEST_CASE("device actuation: travel summary is available once a pull has been seen") {
+    Device d(test_config());
+    FakeTransport t(Connection::Usb);
+    d.attach(t, 0.0);
+    d.apply(pipe_line("trigger right weapon 4 6 4"), 0.0);
+    CHECK_FALSE(d.take_travel(false).has_value());
+    for (int v = 0; v <= 255; ++v) {
+        t.queue(usb_input_r2s(static_cast<std::uint8_t>(v), static_cast<std::uint8_t>(v < 121 ? 0x04 : 0x15)));
+        d.poll(5);
+    }
+    for (int i = 0; i < 20; ++i) {
+        t.queue(usb_input_r2s(255, 0x27));
+        d.poll(5);
+    }
+    const auto left = d.take_travel(true);
+    CHECK_FALSE(left.has_value());
+    const auto right = d.take_travel(false);
+    REQUIRE(right.has_value());
+    CHECK(right->by_status[1].min == 121);
 }

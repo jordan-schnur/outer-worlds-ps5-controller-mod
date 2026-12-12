@@ -49,8 +49,13 @@ void Device::attach(IHidTransport& transport, double) {
 
 bool Device::refresh_state() {
     ControllerState next = raw_;
-    next.l2 = left_actuation_.report(raw_.l2);
-    next.r2 = right_actuation_.report(raw_.r2);
+    next.l2 = left_actuation_.report(raw_.l2, raw_.l2_status);
+    next.r2 = right_actuation_.report(raw_.r2, raw_.r2_status);
+    // Diagnostics only: a status change the game cannot see must not look
+    // like new input to it.
+    next.l2_status = 0;
+    next.r2_status = 0;
+    next.trigger_effects = 0;
     if (next == state_) return false;
     state_ = next;
     ++packet_;

@@ -243,8 +243,13 @@ TEST_CASE("config: actuation keys and defaults") {
     CHECK(d.actuation.enabled);
     CHECK(d.actuation.min_pressed == 64);
     CHECK(d.actuation.max_press_point == 235);
+    CHECK(d.actuation.mode == ActuationMode::Status);
+    CHECK(d.actuation.zone_width == doctest::Approx(36.0f));
+    CHECK(d.actuation.zone_offset == doctest::Approx(-25.0f));
+    CHECK(d.actuation.feedback_offset == 18);
+    CHECK(d.actuation.status_zones == 1);
     const Config c = parse_config(
-        "[triggers]\nfire_at_break = no\nzone_width = 20\nzone_offset = -5.5\n"
+        "[triggers]\nfire_at_break = no\nactuation = RAW\nstatus_zones = 2\nzone_width = 20\nzone_offset = -5.5\n"
         "feedback_offset = 9\nmin_pressed = 40\npressed_value = FULL\nmax_press_point = 200\n");
     CHECK_FALSE(c.actuation.enabled);
     CHECK(c.actuation.zone_width == doctest::Approx(20.0f));
@@ -253,12 +258,16 @@ TEST_CASE("config: actuation keys and defaults") {
     CHECK(c.actuation.min_pressed == 40);
     CHECK(c.actuation.pressed_full);
     CHECK(c.actuation.max_press_point == 200);
+    CHECK(c.actuation.mode == ActuationMode::Raw);
+    CHECK(c.actuation.status_zones == 2);
+    CHECK(parse_config("[triggers]\nactuation = off\n").actuation.mode == ActuationMode::Off);
+    CHECK(parse_config("[triggers]\nactuation = status\n").actuation.mode == ActuationMode::Status);
 }
 
 TEST_CASE("config: bad actuation values keep the defaults") {
     const Config c = parse_config(
         "[triggers]\nzone_width = 0\nzone_offset = 9999\nmin_pressed = 300\n"
-        "pressed_value = maybe\nmax_press_point = -4\nfeedback_offset = x\n");
+        "pressed_value = maybe\nmax_press_point = -4\nfeedback_offset = x\nactuation = sideways\nstatus_zones = 9\n");
     CHECK(c.actuation == ActuationConfig{});
 }
 

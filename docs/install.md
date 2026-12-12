@@ -118,9 +118,11 @@ If `list` shows nothing, fix that before starting the game (see Troubleshooting)
 | `[triggers]` | `enabled` | `yes` | Enable adaptive trigger effects. |
 | `[triggers]` | `strength_scale` | `1.0` | Multiplier on trigger effect strength, `0.0` to `1.0`. |
 | `[triggers]` | `fire_at_break` | `yes` | Tell the game the trigger is pressed only where the adaptive trigger's click lets go, so the shot lines up with the click. `no`: the game sees the raw trigger and fires well before the click. |
-| `[triggers]` | `zone_width` | `25.5` | Raw trigger units (0-255) per adaptive trigger zone, `1` to `128`. The pad has ten zones; an even split is our default, not a measurement. |
-| `[triggers]` | `zone_offset` | `0` | Raw value of the start of zone 0, `-128` to `128`. A zone starts at `zone_offset + zone * zone_width`. |
-| `[triggers]` | `feedback_offset` | `13` | Steady-resistance effects (melee) report pressed this many raw units past their zone, `0` to `100`. |
+| `[triggers]` | `actuation` | `status` | How the break is found. `status`: from the controller's own report of the trigger zone and effect status, with the raw mapping below as the fallback. `raw`: the raw mapping only. `off`: no actuation. `fire_at_break = no` turns all of it off. |
+| `[triggers]` | `status_zones` | `1` | Status method, effects without a click (melee): press this many zones past the first resisting zone, `0` to `3`. |
+| `[triggers]` | `zone_width` | `36` | The raw mapping: raw trigger units (0-255) per adaptive trigger zone, `1` to `128`. The default is a fit measured on one DualSense, not a spec. |
+| `[triggers]` | `zone_offset` | `-25` | Raw value of the start of zone 0, `-128` to `128`. A zone starts at `zone_offset + zone * zone_width`. |
+| `[triggers]` | `feedback_offset` | `18` | Raw mapping: steady-resistance effects (melee) report pressed this many raw units past their zone, `0` to `100`. |
 | `[triggers]` | `pressed_value` | `scaled` | `scaled`: once pressed, the game sees `min_pressed` rising to 255 over the rest of the pull. `full`: always 255. |
 | `[triggers]` | `min_pressed` | `64` | The smallest value the game sees while pressed, `1` to `255`. Keep it above the game's own threshold (XInput's conventional one is 30). |
 | `[triggers]` | `max_press_point` | `235` | No press point is set above this raw value, so a full pull always fires. |
@@ -166,13 +168,15 @@ Audio haptics over Bluetooth use a report format documented by the community (th
 
 ### Calibrating the trigger break
 
-The game fires as soon as the trigger passes its own small threshold, long before the click of a weapon's adaptive trigger lets go, so with `fire_at_break = yes` the DLL reports the trigger as released until the physical trigger passes the point where the effect releases, then reports it pressed. Where that point sits in the 0-255 travel is our estimate (`zone_width`, `zone_offset`). To check it, close the game and run, with the pad connected:
+The game fires as soon as the trigger passes its own small threshold, long before the click of a weapon's adaptive trigger lets go, so with `fire_at_break = yes` the DLL reports the trigger as released until the break, then pressed. The first version found the break from the raw analog value against an even split of the travel into zones; the owner's play test (2026-12-11) found it fired before the resistance. The pad itself reports where the trigger is: with each input report, a status byte per trigger (zone 0-9 and an effect status), so `actuation = status` (the default) presses a Weapon effect when the pad says the click has snapped and releases it when the pad says the trigger is back before the click. Effects without a click (melee, ramps) press `status_zones` zones into the resistance. The raw mapping stays as the fallback, used when the pad's byte is not believable (zero for about a second of pulling, or the idle value, meaning the effect is not applied) and a full pull always fires.
+
+To see what your pad reports, close the game and run, with the pad connected:
 
 ```
 ow2ds_tool trigger-cal right weapon 4 6 4
 ```
 
-That applies the effect (the same arguments as on the pipe; `left` works too) and prints the raw trigger as you pull, one line per few units, with the computed press and release points marked. Pull slowly and note the raw value where the click lets go. If it is not near the press point, change `zone_width` and `zone_offset` in `ow2ds.ini` (the tool reads the same file) and tell us the numbers. Ctrl+C releases the trigger. `ow2ds.log` also records the computed points once per effect change.
+That applies the effect (the same arguments as on the pipe; `left` works too) and prints the raw trigger as you pull, one line per few units or per change of the pad's status, with the pad's status byte and the raw press and release points marked. Pull slowly, then let go and press Ctrl+C. It releases the trigger and prints a summary: the raw range each status and zone was seen over. That is the measured zone-to-travel mapping; if it differs from `zone_width` and `zone_offset` in `ow2ds.ini` (raw = offset + zone * width), tell us the numbers. `ow2ds_tool monitor` shows the same status bytes beside L2 and R2. In the game, `ow2ds.log` records, once per effect, the actuation method, the raw fallback points, and after a pull the same summary (`right trigger travel: ...`), so a play session also calibrates the fallback.
 
 The game has its own settings for adaptive triggers, light bar and rumble (`bControllerAdaptiveTriggersEnabled`, `bControllerLightBarEnabled`, `bControllerRumbleEnabled` in its `GameUserSettings.ini`). If a feature does nothing, check those too.
 

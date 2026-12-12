@@ -388,3 +388,16 @@ Format: ID, URL, type, date, what it supports. "thin" = little usable content.
 - Nexus Mods (Control mod 108, Cyberpunk 4156, Skyrim 66165, Phantom Blade Zero 463), Dot Esports (Fortnite, BF6), EA forums (BF6, BF2042, Apex), Gaming Nexus Avowed, Gfinity, X post on DualSense latency (402), Hawxtech Steam Input guide, PCGamingWiki, PSU Rift Apart, TrueTrophies, GameFAQs: 403 or paywall.
 - Web Archive: blocked for this tool, so no archive routes were possible.
 - Sony developer documentation, Wwise, Steamworks input trigger pages: not located or restricted.
+
+
+## Trigger status (added for T29)
+
+The input report carries each trigger's state. Offsets are in the common block (the report after its id; USB byte +1, Bluetooth +2):
+
+| Offset | Meaning | Sources |
+|---|---|---|
+| 41 | R2: high nibble effect status, low nibble the zone (0-9) of the trigger motor; 0x09 idle | DualSense-Windows `DS5_Input.cpp` (`rightTriggerFeedback = hidInBuffer[0x29]`, marked experimental); openpuck `docs/DUALSENSE_HAPTICS.md` section 10 (measured, USB) |
+| 42 | L2, the same | same (`leftTriggerFeedback = hidInBuffer[0x2A]`) |
+| 47 | active effect kinds, R2 low nibble, L2 high: 0 none, 1 feedback, 2 weapon, 3 vibration | openpuck only |
+
+Values (openpuck, one pad over USB): a Weapon effect over zones 4-7 reports status 0 before its zone, 1 from raw about 121, 2 from about 228, and holds 2 until the trigger is let back out past the start. Feedback reports 1 under load. The zone follows the trigger and rests at the effect's start zone; on release it steps back about one zone per 10 ms. Zone boundaries against the analog value fit raw = 36z - 25, so zone 8 and 9 edges lie past 255. SDL (`SDL_hidapi_ps5.c`) and Linux (`hid-playstation.c`) do not define these bytes: both treat that part of the report as unknown. Nielk1's gist could not be read for this note, so its status values are unconfirmed here.

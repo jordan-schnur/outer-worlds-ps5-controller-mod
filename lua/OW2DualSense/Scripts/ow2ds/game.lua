@@ -35,14 +35,90 @@ local MAX_MAP_ENTRIES = 600
 local LOAD_RETRY_SECONDS = 30
 local MAX_LOAD_ATTEMPTS = 10
 
+-- A feature flag that makes its reads: on, or "observe" (read, log what it would send, send nothing).
+-- The pause flags, by step id and member. The third field says whether the flag may hold the pause.
+-- bIsInConversation is set through ordinary play on PC about a second after each spawn (ow2ds.log and
+-- UE4SS.log, 2026-12-12, T37), which held both triggers off and the haptics paused for whole sessions.
+-- It is still read and logged by name, so a later session can tell whether it ever follows a real
+-- conversation.
+M.CONVERSATION_FLAGS = {
+  { "pause.conv", "bIsInConversation", false }, { "pause.pconv", "bIsInPlayerConversation", true },
+  { "pause.tconv", "bIsInTerminalConversation", true },
+}
+M.CINEMATIC_FLAG = { "pause.cine", "bIsInCinematicMode", true }
+
+-- The pause decision from the flag values read this poll ({ member = value }), shared with the trace
+-- replay (lua/tests/replay.lua). Returns known (any flag read as a boolean), paused, the members that
+-- hold it, and the members that are set but do not hold.
+function M.pause_decision(values, cinematic)
+  local known, any, why, unused = false, false, {}, {}
+  local flags = {}
+  for _, f in ipairs(M.CONVERSATION_FLAGS) do flags[#flags + 1] = f end
+  if cinematic then flags[#flags + 1] = M.CINEMATIC_FLAG end
+  for _, f in ipairs(flags) do
+    local v = values[f[2]]
+    if type(v) == "boolean" then
+      known = true
+      if v then
+        if f[3] then any = true; why[#why + 1] = f[2] else unused[#unused + 1] = f[2] end
+      end
+    end
+  end
+  return known, any, why, unused
+end
+
+local function reads(v) return v == true or v == "observe" end
+
+-- How a read's result appears in the signal trace. Objects by class and short name only: the two
+-- name lookups are the only calls made on them, and nothing behind them is read. Plain tables (struct
+-- fields, class chains, lists) are spelled out, short.
+-- Long enough for a weapon mode's class chain, so the recording can carry the melee/ranged decision.
+local MAX_TRACE_TEXT = 600
+function M.trace_text(v, status)
+  if v == nil then return status and ("nil (" .. tostring(status) .. ")") or "nil" end
+  local t = type(v)
+  if t == "number" then
+    if v == math.floor(v) and math.abs(v) < 1e15 then return ("%d"):format(v) end
+    return ("%.9g"):format(v)
+  end
+  if t == "boolean" then return tostring(v) end
+  if t == "string" then return v:sub(1, MAX_TRACE_TEXT) end
+  if t == "table" and getmetatable(v) == nil then
+    local parts = {}
+    if #v > 0 then
+      -- A list of objects (an object lookup) is counted, not named: no call per element.
+      for i = 1, #v do
+        local et = type(v[i])
+        if et == "userdata" or (et == "table" and getmetatable(v[i]) ~= nil) then return ("[%d objects]"):format(#v) end
+      end
+      for i = 1, #v do parts[#parts + 1] = M.trace_text(v[i]) end
+      return ("[%s]"):format(table.concat(parts, ",")):sub(1, MAX_TRACE_TEXT)
+    end
+    local ks = {}
+    for k in pairs(v) do ks[#ks + 1] = tostring(k) end
+    table.sort(ks)
+    for _, k in ipairs(ks) do parts[#parts + 1] = k .. "=" .. M.trace_text(v[k]) end
+    return ("{%s}"):format(table.concat(parts, ",")):sub(1, MAX_TRACE_TEXT)
+  end
+  -- The same validity check every read makes first; an object that is not valid is not named.
+  local vok, valid = pcall(function() return v:IsValid() end)
+  if not vok or valid ~= true then return "object (not valid)" end
+  local cok, cls = pcall(function() return v:GetClass():GetFName():ToString() end)
+  local nok, nm = pcall(function() return v:GetFName():ToString() end)
+  if cok and nok and type(cls) == "string" and type(nm) == "string" then return cls .. " " .. nm end
+  return "object"
+end
+
 -- env: ue (the UE4SS globals), log, clock, bc (breadcrumb, optional), trigger_feel (read the fire
--- mode's timing for the triggerfeel line)
+-- mode's timing for the triggerfeel line), signal (a trace.lua trace, optional: every read result,
+-- by step id and member, when it changes)
 function M.new(env)
   local ue, log, bc = env.ue or {}, env.log, env.bc
+  local signal = env.signal
   local trigger_feel = env.trigger_feel == true
-  local follow_rechamber = env.rechamber == true
+  local follow_rechamber = reads(env.rechamber)
   local beam_continuous = env.beam_continuous == true
-  local follow_poison, follow_medkit = env.lightbar_poison == true, env.lightbar_medkit == true
+  local follow_poison, follow_medkit = reads(env.lightbar_poison), reads(env.lightbar_medkit)
   local poison, medkit = signals.new_poison(), signals.new_medkit()
   local clock = env.clock or os.clock
   local self = {}
@@ -62,6 +138,7 @@ function M.new(env)
   local function acc(id, detail, fn)
     if bc and not bc:enter(id, detail) then
       if trace then trace[#trace + 1] = { id = id, detail = detail, result = "DENIED (previous crash)" } end
+      if signal and signal.on then pcall(signal.value, signal, id, detail, "DENIED") end
       return nil
     end
     local ok, a, b = pcall(fn)
@@ -70,6 +147,13 @@ function M.new(env)
       a, b = nil, nil
     end
     if trace then trace[#trace + 1] = { id = id, detail = detail, result = describe_result(a) .. (b ~= nil and (" (" .. tostring(b) .. ")") or "") } end
+    if signal and signal.on then
+      -- The trace must never cost a read its result.
+      pcall(function()
+        local tok, txt = pcall(M.trace_text, a, b)
+        signal:value(id, detail, tok and txt or "?")
+      end)
+    end
     return a, b
   end
 
@@ -482,14 +566,7 @@ function M.new(env)
   -- and conversations"). Every object is reached from the pawn within this poll; each read has its own
   -- step so a crash disables only itself. A value that cannot be read is left out, so the last one stands.
   -- opts.cinematic: also read the third-person instance's cinematic flag.
-  -- The third field says whether the flag may hold the pause. bIsInConversation is set through ordinary
-  -- play on PC about a second after each spawn (ow2ds.log and UE4SS.log, 2026-12-12, T37), which held
-  -- both triggers off and the haptics paused for whole sessions. It is still read and logged by name,
-  -- so a later session can tell whether it ever follows a real conversation.
-  local CONVERSATION_FLAGS = {
-    { "pause.conv", "bIsInConversation", false }, { "pause.pconv", "bIsInPlayerConversation", true },
-    { "pause.tconv", "bIsInTerminalConversation", true },
-  }
+  local CONVERSATION_FLAGS = M.CONVERSATION_FLAGS
   -- A pause that cannot be read for UNKNOWN_LIMIT polls in a row while the player is there is let go,
   -- so a cutscene that ends while its flag is unreadable cannot hold the triggers off for good.
   local UNKNOWN_LIMIT = 3
@@ -500,24 +577,20 @@ function M.new(env)
     if not pc then return snap end
     local _, pawn = player(pc)
     if not pawn then snap.paused = false; return snap end
-    local any, known, why, unused = false, false, {}, {}
-    local function take(v, name, holds)
-      if type(v) ~= "boolean" then return end
-      known = true
-      if not v then return end
-      if holds == false then unused[#unused + 1] = name; return end
-      any = true; why[#why + 1] = name
-    end
+    local values = {}
     local fpv = self.read("pause.fpvmesh", pawn, "FPVMesh")
     local anim = fpv and self.read("pause.fpvanim", fpv, "AnimScriptInstance")
     if anim then
-      for _, f in ipairs(CONVERSATION_FLAGS) do take((self.read(f[1], anim, f[2])), f[2], f[3]) end
+      for _, f in ipairs(CONVERSATION_FLAGS) do values[f[2]] = (self.read(f[1], anim, f[2])) end
     end
-    if opts and opts.cinematic then
+    local cinematic = opts and opts.cinematic
+    if cinematic then
       local mesh = self.read("pause.mesh", pawn, "Mesh")
       local tpv = mesh and self.read("pause.tpvanim", mesh, "AnimScriptInstance")
-      if tpv then take((self.read("pause.cine", tpv, "bIsInCinematicMode")), "bIsInCinematicMode") end
+      local c = M.CINEMATIC_FLAG
+      if tpv then values[c[2]] = (self.read(c[1], tpv, c[2])) end
     end
+    local known, any, why, unused = M.pause_decision(values, cinematic)
     if known then
       pause_unknown = 0
       snap.paused = any

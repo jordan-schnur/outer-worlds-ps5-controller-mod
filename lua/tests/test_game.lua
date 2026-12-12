@@ -761,4 +761,51 @@ do
   H.eq(ok, false, "an error in the call is a refusal, not a raise")
 end
 
+-- 1e. the signal trace: every read through the one access point, change-only; observe still reads (T39) --------
+do
+  local trace = require("ow2ds.trace")
+  local store = { text = "" }
+  local tr = trace.new{ open = function() return { write = function(_, x) store.text = store.text .. x; return true end, close = function() end } end,
+    path = "p", now = function() return 0 end, wall = function() return "w" end }
+  local w = world()
+  local g = make(w, nil, { signal = tr, lightbar_medkit = "observe", lightbar_poison = "observe" })
+  local function has(s) return store.text:find(s, 1, true) ~= nil end
+  g.group_pause((g.controller()), { cinematic = true })
+  H.truthy(has("\tV\tpause.conv\tbIsInConversation\t-\tfalse\n"), "a bool read is traced by step id and member")
+  H.truthy(has("\tV\tpause.cine\tbIsInCinematicMode\t-\tfalse\n"), "the cinematic flag too")
+  H.truthy(has("\tV\tpause.fpvmesh\tFPVMesh\t-\t"), "an object read is traced")
+  local n = #store.text
+  g.group_pause((g.controller()), { cinematic = true })
+  H.eq(#store.text, n, "the same values again: nothing written")
+  w.conv = true; g.group_pause((g.controller()), { cinematic = true })
+  H.truthy(has("\tV\tpause.conv\tbIsInConversation\tfalse\ttrue\n"), "a change: old and new")
+  with_data(g, { lightbar = { states = { MedKit = { PresentationEffect = 2, ColorCycleDuration = 0.2 } }, damage = {} } })
+  w.tox = 5; g.group_lightbar((g.controller()))
+  H.truthy(has("\tV\tlightbar.toxicity\tGetCurrentToxicity\t-\t5\n"), "observe still makes the med kit read, and a number is traced")
+  H.truthy(has("\tV\tlightbar.rad\tGetNormalizedRadToxicity\t"), "and the poisoning read")
+  H.truthy(has("\tV\tplayer.equip\tEquipmentComponent\t-\tEquipmentComponent "), "an object by class and short name")
+  -- rechamber = "observe" still follows the weapon's rechamber (its reads run)
+  local w3 = world()
+  local g3 = make(w3, nil, { signal = tr, rechamber = "observe" })
+  g3.group_weapon((g3.controller()))
+  H.truthy(has("\tV\tweapon.rechamber.req\tbRequiresReChamberOnFire\t"), "observe: the rechamber reads run")
+  -- with the trace off, results are unchanged and nothing is written
+  local g2 = make(world(), nil, {})
+  H.eq(g2.group_pause((g2.controller()), { cinematic = true }).paused, false, "no trace: same result")
+end
+
+-- the trace's spelling of values
+do
+  local t = game_mod.trace_text
+  H.eq(t(true), "true", "bool"); H.eq(t(3), "3", "integer"); H.eq(t(0.25), "0.25", "float")
+  H.eq(t(nil, "absent"), "nil (absent)", "a failed read says why"); H.eq(t(nil), "nil", "plain nil")
+  H.eq(t({ "A", "B" }), "[A,B]", "a list"); H.eq(t({ StringID = 2, StringTableID = 1 }), "{StringID=2,StringTableID=1}", "a struct's fields, sorted")
+  H.eq(#t({ string.rep("x", 900) }), 600, "long text is cut")
+  H.eq(#t(string.rep("y", 900)), 600, "a long string too")
+  H.eq(t(0.123456789), "0.123456789", "small changes survive")
+  H.eq(t({ F.object({}, { path = "A /a", cls = F.class("Class /S.A", {}) }), F.object({}, { path = "B /b", cls = F.class("Class /S.B", {}) }) }), "[2 objects]", "a list of objects is counted, not named")
+  H.eq(t(F.object({}, { path = "Gone /g", invalid = true, cls = F.class("Class /S.G", {}) })), "object (not valid)", "an invalid object is not named")
+  local o = F.object({}, { path = "MedKitComponent /Game/X.Y:MedKit_1", cls = F.class("Class /Script/Arkansas.MedKitComponent", {}) })
+  H.truthy(t(o):find("^MedKitComponent "), "an object: class first")
+end
 H.done("game")

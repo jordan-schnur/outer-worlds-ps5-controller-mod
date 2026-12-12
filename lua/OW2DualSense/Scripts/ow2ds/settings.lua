@@ -32,6 +32,11 @@ M.DEFAULTS = {
   -- tested it: a new read of a game object (docs/settings-integration.md).
   game_settings = false,
   probe = false,
+  -- Write every value the mod reads to ow2ds_trace_<n>.txt when it changes (docs/lua-mod.md,
+  -- "Recording a session"). No new reads: only what the enabled features already read.
+  trace = false,
+  -- The key that writes MARK <n> into the trace. F7 and F8 belong to the mod; U and J to the game.
+  trace_mark_key = "F6",
   -- Developer command ow2ds_give (docs/lua-mod.md, "Giving items"): adds an item to the player's inventory, which
   -- changes the save. Off: nothing is registered and nothing is looked up.
   dev_give = false,
@@ -46,6 +51,16 @@ M.DEFAULTS = {
   load_assets_in_game = false,
 }
 
+M.MARK_KEYS = { F1 = true, F2 = true, F3 = true, F4 = true, F6 = true, F9 = true, F10 = true, F11 = true, F12 = true, NUM_ZERO = true }
+
+M.OBSERVABLE = { pause = true, rechamber = true, lightbar_poison = true, lightbar_medkit = true }
+
+-- "on", "off" or "observe" for a feature flag's resolved value.
+function M.mode(v)
+  if v == "observe" then return "observe" end
+  return v and "on" or "off"
+end
+
 local LEVELS = { debug = true, info = true, warn = true, error = true, off = true }
 
 local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
@@ -55,9 +70,15 @@ function M.resolve(user)
   for k, v in pairs(M.DEFAULTS) do s[k] = v end
   if type(user) ~= "table" then return s end
 
-  for _, k in ipairs{ "data", "triggers", "release", "trigger_feel", "beam_continuous", "lightbar", "pause", "pause_cinematic", "rechamber", "lightbar_poison", "lightbar_medkit", "block_feel", "glyphs", "game_settings", "probe", "dev_give", "load_assets_in_game" } do
+  for _, k in ipairs{ "data", "triggers", "release", "trigger_feel", "beam_continuous", "lightbar", "pause", "pause_cinematic", "rechamber", "lightbar_poison", "lightbar_medkit", "block_feel", "glyphs", "game_settings", "probe", "dev_give", "load_assets_in_game", "trace" } do
     if type(user[k]) == "boolean" then s[k] = user[k] end
   end
+  -- These four can also run every read and only log what they would send, so an unproven read
+  -- can be recorded without acting on it.
+  for k in pairs(M.OBSERVABLE) do
+    if user[k] == "observe" then s[k] = "observe" end
+  end
+  if type(user.trace_mark_key) == "string" and M.MARK_KEYS[user.trace_mark_key] then s.trace_mark_key = user.trace_mark_key end
   if type(user.probe_path) == "string" and user.probe_path ~= "" then s.probe_path = user.probe_path end
   if LEVELS[user.log_level] then s.log_level = user.log_level end
   if type(user.poll_ms) == "number" and user.poll_ms == user.poll_ms then

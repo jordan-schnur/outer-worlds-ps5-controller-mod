@@ -10,3 +10,5 @@ tools/extract-data/obj/
 AdaptiveTriggerProfiles.json
 ArkansasLightBar_DA.json
 ow2ds_feel.lua
+# Signal trace recordings (game data; docs/lua-mod.md, "Recording a session")
+ow2ds_trace_*.txt

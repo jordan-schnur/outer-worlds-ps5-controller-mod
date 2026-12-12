@@ -17,6 +17,19 @@ H.eq(settings.resolve{ default_lightbar = { 1, 2 } }.default_lightbar, nil, "sho
 H.eq(settings.resolve("garbage").triggers, true, "non-table config")
 H.eq(settings.resolve{ settle_seconds = 999 }.settle_seconds, 60, "settle clamped"); H.eq(settings.resolve{ settle_seconds = -3 }.settle_seconds, 0, "settle clamped at 0"); H.eq(settings.resolve{ load_assets_in_game = true }.load_assets_in_game, true, "flag")
 
+-- T39: four features may run their reads without acting ("observe"); the trace is off by default
+H.eq(d.trace, false, "trace default off")
+for _, k in ipairs{ "pause", "rechamber", "lightbar_poison", "lightbar_medkit" } do
+  H.eq(settings.resolve{ [k] = "observe" }[k], "observe", k .. " accepts observe")
+  H.eq(settings.resolve{ [k] = false }[k], false, k .. " still accepts false")
+  H.eq(settings.resolve{ [k] = "watch" }[k], d[k], k .. ": another word is ignored")
+end
+H.eq(settings.resolve{ triggers = "observe" }.triggers, true, "observe is only for the four features")
+H.eq(settings.resolve{ trace = true }.trace, true, "trace on")
+H.eq(d.trace_mark_key, "F6", "marker key default"); H.eq(settings.resolve{ trace_mark_key = "F9" }.trace_mark_key, "F9", "another free key")
+H.eq(settings.resolve{ trace_mark_key = "F8" }.trace_mark_key, "F6", "the probe's key is refused"); H.eq(settings.resolve{ trace_mark_key = "U" }.trace_mark_key, "F6", "a game key is refused")
+H.eq(settings.mode("observe"), "observe", "mode: observe"); H.eq(settings.mode(true), "on", "mode: on"); H.eq(settings.mode(false), "off", "mode: off")
+
 -- the shipped config.lua parses and yields the defaults
 local chunk = assert(loadfile((arg[0]:match("^(.*)[/\\]") or ".") .. "/../OW2DualSense/Scripts/config.lua"))
 local shipped = settings.resolve(chunk())

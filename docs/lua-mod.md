@@ -36,6 +36,8 @@ Run 4 crashed the game about a second after the player loaded in: an access viol
 | `Scripts/ow2ds/game.lua` | The only reader of game objects, and the only writer: `game.set` (the icon swap) and `game.give` (the `dev_give` command). |
 | `Scripts/ow2ds/give.lua` | The `ow2ds_give` console command: item short names, argument checks, and the decision to try. Built only with `dev_give` on. |
 | `Scripts/ow2ds/glyphs.lua`, `probe.lua` | The icon swap; the read-only probe. |
+| `Scripts/ow2ds/trace.lua`, `observe.lua` | The signal trace file (change-only, capped); observe mode's split snapshot and shadow state machine ("Recording a session"). Pure. |
+| `lua/tests/replay.lua` | Replays a recorded trace through the decision code and prints what would have been sent. A tool for the Mac, not a test. |
 
 ## Access paths, with evidence
 
@@ -204,6 +206,38 @@ Evidence points at the player's own inhaler, not Inez's thrown med kit; moderate
 - **The `inhaler` item.** `InhalerCharge_Crafting` is the only non-test inhaler charge class in the dump that is not Inez's experimental one; that it is the charge the game's inhaler consumes is a guess from the header (`UInhalerChargeItem`, `ChargeAmount`) and the path.
 - **Weight, slots and quest flags.** The item arrives through the same function quest scripts use, so it should behave like a normal pickup; whether the notification and pickup sound play is unknown.
 - **If the game dies in a step**, the next start names the step in the log (`give.cdo`, `give.class`, `give.load`, `give.call`) and denies it. Delete `ow2ds_denylist.txt` to re-enable it. Do not use the command on a save you care about until it has run once on a separate save.
+
+## Recording a session
+
+One launch should answer as many questions as possible, so the mod can record every value it reads and replay that recording on the Mac. Nothing here reads the game more than the features that are on already do.
+
+**Turn it on.** In `config.lua` set `trace = true`. Each launch writes `ow2ds_trace_<n>.txt` beside the other reports (the folder above `Scripts`), numbered like the probe reports. `UE4SS.log` names the file (`trace: writing ...`).
+
+**What is in it.** Every result that goes through the mod's one access point (`game.lua`, `acc`: property reads, zero-parameter getters, object lookups, full names and class chains) is written when it changes, by breadcrumb step id and member. Each line is tab-separated: wall time with milliseconds, seconds since start, the kind, then its fields:
+
+| Kind | Fields | Meaning |
+|---|---|---|
+| `V` | step id, member, old value (`-` the first time), new value | A read whose result changed. Numbers, bools and text as read; a failed read as `nil (absent)` and so on; an object as its class and short name (only after the same validity check every read makes; nothing behind it is read), a list of objects only counted; a struct as its fields; a step the denylist blocks as `DENIED`. |
+| `MARK` | number | The marker key was pressed. |
+| `WOULD` | `observe`, message | What a feature in observe mode would have done (below). |
+| `DROPPED` | count, why | Lines over the cap of 200 a second were dropped. A dropped change is written the next time the value is read. A burst at the very end of a launch is not reported. |
+| `STOP` | why | The file reached about 8 MB (the count ignores Windows line endings, so the file can be a little larger). Nothing more is written this launch. |
+
+Text is cut at 600 characters, and numbers keep nine significant digits. The file is written a line at a time. If a write fails, the trace turns itself off for the rest of the launch and logs nothing.
+
+**Marking a moment.** With the trace on, press F6 (`trace_mark_key`; F7, F8, U and J are taken) to write `MARK 1`, `MARK 2` and so on, for example as a conversation starts. The key only counts the press; the next poll writes the line, and the log says `trace: MARK <n>`.
+
+**Observe mode.** `pause`, `rechamber`, `lightbar_poison` and `lightbar_medkit` also take `"observe"`. The feature makes all its reads, so they are in the trace, but nothing it decides is sent to the DLL. A shadow copy of the state machine, fed the whole snapshot, logs at info what would have happened: `observe: hold starts: pause`, `observe: light bar state enters: MedKit`, `observe: would send: trigger right off`. `true` and `false` mean what they always did. Use observe for any read that has not been proven in play.
+
+**Replaying on the Mac.** Copy the trace off the PC (it is game data: never commit it) and run:
+
+```bash
+cd lua && lua tests/replay.lua /path/to/ow2ds_trace_1.txt
+```
+
+The replay feeds the recorded pause flags, rechamber state, radiation and med kit readings through the mod's own decision code: `game.pause_decision`, `signals.lua`, the poller and the state machine. It prints each hold, light bar state and line that would have been sent, with its wall time, plus the marks and the recorded `WOULD` lines. Add `--cinematic` to count the cutscene flag, as `pause_cinematic` does. Add `--data <ow2ds_data.lua>` for the real light bar colours.
+
+The weapon is a stand-in: any recorded weapon arms `weapon 4 6 6`. The med kit hold is checked only when a line arrives, so with no lines its end shows late. Where the live mod lets a pause go after a few unreadable polls, or at once when the player is gone, the replay lets it go at the first such read. A poisoning reading that stays unreadable is not replayed, and light bar cycles are not stretched to the flash-rate limit. The game's own decision of what to read, such as the weapon group choosing to follow a rechamber, is in the trace only as the reads it made.
 
 ## Run the tests
 

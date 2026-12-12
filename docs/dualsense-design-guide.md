@@ -1,139 +1,299 @@
 # DualSense design guide
 
-Research date: 2026-12-11. Basis labels on every rule: **documented** (a first-party or developer statement), **reported** (press or player reports, often secondhand), **ours** (our judgement; no public evidence either way). Numbers are given only where a public source has them; everything else is ours to tune.
+Read this before you design or tune anything the player feels. Its appendix is the three research files in `docs/research/`. Research date: 2026-12-11.
 
-## 1. Summary
+## 1. Purpose and how to use this guide
 
-The well-regarded implementations treat the controller as a channel for information, not a constant effect. They keep most output at a middle level and save the strongest effects for rare, important moments (Returnal). They give each weapon a distinct trigger feel, and put real function on the trigger only where it saves a button (Returnal's L2 stages, Rift Apart's two-stage weapons). They release the triggers whenever resistance would carry no meaning (empty gun in Deathloop). The badly-regarded ones apply heavy, uniform resistance to a fast, repetitive action (Call of Duty multiplayer), so players turn everything off at system level. Our extra risk is audio-derived haptics: it will buzz on dialogue and music unless gated. For this mod: trust the game's per-weapon data for what it means, apply our own caps for how hard and how long, default the speaker to silent, and give every feature its own scale and off switch.
+- Work in this order of priority: adaptive triggers, rumble and haptics, light bar, speaker.
+- The speaker rule is fixed by the owner. The speaker plays only specific diegetic sounds from an allowlist (the owner's example is a game that plays only police radio). It never plays a copy of game audio.
+- Every rule has a grade: strong (several independent sources, one primary), moderate, weak (one source or inference), or our judgement.
+- "Ours to tune" means no source gives the value. Set it by playtest and record it here.
+- Numbers from a community mod or tool preset are labelled. No shipped game publishes its trigger or haptic values.
 
-## 2. Design rules
+## 2. Principles
+
+Terms used below. The **break** is the point in a trigger pull where the shot fires. **Main fire** and **alternative fire** are the game's two trigger profiles per weapon. The **audio path** is haptics derived from the game's audio. The **rumble path** is our synthesised version of the game's two-motor rumble. The **haptic gate** decides when the audio path may reach the actuators.
+
+1. **Carry information, not a constant effect.** Returnal kept output at a middle level and saved peaks for rare events (`research/haptics.md` section 1).
+2. **Give every effect a job.** Praised effects carry a second stage or a signal, such as Returnal's aim then alt-fire (`research/triggers.md` section 2.1).
+3. **Show state by absence.** A limp trigger means empty in Deathloop (`research/triggers.md` section 2.1).
+4. **Do not mirror the game mix into the actuators.** Returnal's audio team tried and said it failed. In a CHI 2026 study, 14 of 15 raters disliked haptics from continuous loud sound (`research/haptics.md` sections 0 and 2.2).
+5. **One stream owns the actuators.** SDL, a macOS tool and a hobby project report that legacy rumble locks out audio haptics (`research/haptics.md` section 0).
+6. **Fatigue is the documented complaint.** Reports name heavy resistance on frequent pulls. Nobody measured it (`research/triggers.md` section 2.2).
+7. **Keep a few legible families.** The first Outer Worlds on PS5 uses flame, automatic and single-shot (`research/triggers.md` section 2.1).
+8. **Players need an off switch and a real strength scale.** Sony, Doom Eternal and Vanguard provide them (`research/lightbar-speaker-options.md` section 3).
+
+## 3. Rules
 
 ### Adaptive triggers
 
-1. Release both triggers while paused, in a menu, in a conversation, on a loading screen, and while dead. *Why: resistance with no action behind it is noise; the game already carries `EPausedTriggerReason`.* Basis: ours.
-2. Make an empty magazine feel different from a loaded one by releasing the fire trigger. *Deathloop: the trigger goes limp when out of ammo.* Basis: documented ([Deathloop](https://www.playstation.com/en-us/editorial/how-deathloop-harnesses-the-power-of-ps5/)).
-3. Put the resistance at the point where the shot fires, not across the whole pull. *Vanguard's team describes four stages (take-up, break, over-travel, reset) with feedback mainly at the break.* Basis: documented ([Vanguard](https://blog.playstation.com/2021/10/25/the-tactile-experience-of-playing-call-of-duty-vanguard-on-ps5/)).
-4. Give each weapon type a different feel, but keep the differences few and legible (semi-auto click, automatic rolling pulse, charge ramp). *Insomniac, Deathloop, Cold War all tune per weapon.* Basis: documented.
-5. Use a second stage only if the game has a second function for it (half-press aim, alt-fire). *Returnal and Rift Apart's Enforcer and Burst Pistol.* Basis: documented ([Returnal](https://blog.playstation.com/2021/05/13/how-housemarque-created-returnals-immersive-dualsense-controller-effects/), [Rift Apart](https://www.gamesradar.com/au/ratchet-and-clank-rift-apart-uses-dualsense-to-take-each-weapons-unique-personality-even-further)). If this game has none, do not invent one.
-6. Keep the aim trigger (L2) light. *Modern Warfare 2 is reported to use light L2 resistance and heavy R2.* Basis: reported.
-7. For full-auto fire, use vibration on the trigger and cap its amplitude and frequency range. *Deathloop and Vanguard use rumble or rolling jolts for automatics.* Basis: documented; the cap is ours.
-8. Cap total trigger strength below the hardware maximum by default, and scale every effect by one user strength setting. *Fatigue after roughly an hour was the main complaint about Call of Duty.* Basis: reported ([Kotaku](https://kotaku.com/my-hands-don-t-like-ps5-call-of-duty-s-adaptive-trigger-1845670412)); the cap value is ours.
-9. Never lock the trigger for longer than a short, game-signalled moment. *Deathloop's jam locks R2 halfway as an event, not a state.* Basis: documented. Our mod has no jam; do not add one.
-10. Re-send the effect after any reconnect, and send Off on any state change you cannot classify. *A stuck effect is worse than none.* Basis: ours.
+Evidence pointers in this subsection are to `research/triggers.md` unless named.
+
+- **T1.** Release both triggers while the game is initialising, loading a level, paused, in a menu or conversation, and while the player is dead. Why: resistance with no action behind it is noise. Evidence: strong, section 5 (R10).
+- **T2.** Release the fire trigger when the magazine is empty. Why: absence is the clearest empty-gun cue. Evidence: strong, section 5 (R8).
+- **T3.** Release the fire trigger during reload and while holstered, and restore it when the reload ends or is interrupted. Why: the game pauses triggers for both. Evidence: moderate, section 5 (R9).
+- **T4.** Give SemiAutomatic weapons one break with a release, early in the pull. Why: single-shot weapons fire before full travel. Evidence: strong for break and release, weak for positions, section 5 (R1).
+- **T5.** Give Automatic weapons light feedback at the break plus a per-round vibration, with no sustained heavy resistance. Why: fatigue complaints concentrate on sustained resistance. Evidence: strong, section 5 (R2).
+- **T6.** Build a per-shot kick as a short vibration burst, then restore the base effect. Why: the hardware cannot layer two effects. Evidence: moderate, section 5 (R3).
+- **T7.** Give Charge weapons a rising resistance ramp, a felt cue at full charge, and a release on fire. Why: Metro, Doom Eternal and Horizon show charge this way. Evidence: strong for ramp and cue, weak for slope numbers, section 5 (R4).
+- **T8.** Give Burst weapons one break per burst, and BurstCharge a charge ramp then one break per burst. Why: no shipped game describes these modes, so this builds on T4 and T7. Evidence: weak, section 5 (R5, R6).
+- **T9.** Give Melee a brief resistance or kick tied to the swing, and never hold resistance. Why: Avowed and Callisto use swing-length effects. Evidence: moderate, weak on values, section 5 (R7). The first version said Off, which the research does not support.
+- **T10.** Keep the aim or alternative-fire trigger light or unmodified unless the weapon has a second stage. Why: no source says players like L2 resistance. Evidence: moderate, section 5 (R11).
+- **T11.** Signal alternative-fire or recharge readiness with a brief trigger pulse where such a state exists. Why: Returnal and Rift Apart do. Evidence: moderate, section 5 (R17).
+- **T12.** Cap resistance magnitude, not only scale it, on any effect active during a held or repeated pull. Why: a scale alone leaves the strongest profile strong. Evidence: moderate that capping matters, weak on where, section 5 (R13).
+- **T13.** Do not rely on trigger positions 7 to 9 as the only cue. Why: Sony says effects stop at medium and shallow DualSense Edge stops. Evidence: moderate, section 5 (R14).
+- **T14.** Keep the game's own fire threshold reachable, and make any locked or very heavy state rare, short and game-signalled. Why: players report resistance causing missed input. Evidence: weak, section 5 (R15).
+- **T15.** Send an effect only on a state change, skip identical effects, re-send after a reconnect, and send Off for any state you cannot classify. Why: a stuck effect is worse than none. Evidence: weak to moderate for dedupe and reconnect (section 5, R16), our judgement for Off on unknown states.
 
 ### Haptics and rumble
 
-11. Keep the baseline at a middle level and reserve peak intensity for rare events (explosions, big hits, damage). *Returnal's team says it reserved power for when it was needed.* Basis: documented.
-12. Give distinct events distinct signatures (damage versus ambient). *Returnal uses a different tightening sensation for parasite damage.* Basis: documented.
-13. Let the game's own rumble events override audio-derived haptics and duck the audio path while they play. *Two sources at once muddies both.* Basis: ours.
-14. Never produce continuous output when nothing is happening; silence must be silent. *Constant buzz is the typical audio-to-haptics failure.* Basis: reported.
-15. Vibration must stop on pause, death and level transition within one frame of the state change. Basis: ours.
+Evidence pointers in this subsection are to `research/haptics.md` section 6.1 unless named.
+
+- **H1.** Band-limit the captured audio before any other processing, and never send the full mix. Why: Returnal's mirroring attempt failed and high frequencies make the controller audible. Evidence: strong as a principle, weak as a value (R1).
+- **H2.** Drive the audio path from onsets and energy change, not level alone. Why: sustained content never crosses an onset test repeatedly. Evidence: moderate (R2).
+- **H3.** Mute the audio path on pause, menu, loading and conversation from game state, and keep speech haptics opt-in. Why: state is the only reliable stop for dialogue. Evidence: moderate (R3).
+- **H4.** Keep the audio path's baseline below full scale and below the rumble path, and reserve peaks for events. Why: a mid baseline makes peaks readable. Evidence: moderate (R4).
+- **H5.** Duck the audio path while synthesised rumble plays. Why: Assassin's Creed Shadows ducks by priority. Evidence: moderate as a principle, weak on values (R5).
+- **H6.** Synthesise game rumble into the haptic stream, and never send the legacy rumble report while the audio path is active. If legacy is the only option, send only the compatible-vibration flag and zero the motors afterwards. Why: three sources report a lockout. Evidence: strong (R6), moderate for the fallback (R7).
+- **H7.** Shape synthesised rumble as low-frequency carriers with short ramps and decays, and lift weak values with a compressive curve. Why: flat blocks feel mushy and 8-bit output rounds faint effects away. Evidence: moderate for shaping (R8), weak for the curve (R9).
+- **H8.** Open the haptic gate only when something needs the actuators, and hold it briefly after it closes. Why: back-to-back transients blur. Evidence: moderate for gating (R18), weak for the hold (R12).
+- **H9.** Bound latency with a drop-oldest queue so delay never grows. Why: DSX users report delay growing over a session. Evidence: moderate (R10).
+- **H10.** Lower gain after sustained high drive. Why: Saros limits fatiguing output. Evidence: weak (R13).
+- **H11.** Treat Bluetooth as a degraded mode with its own gain and cutoff. Why: its haptic stream is 3 kHz and 8-bit. Evidence: moderate (R16).
 
 ### Light bar
 
-16. Treat the light bar as a status display with few states, and use the game's own colours for them (`LightBarStates`). *Resident Evil Village's health colour is the clearest cited use.* Basis: reported.
-17. Keep changes slow (use `TwoStateCycle` periods from the data) and never flash faster than three times a second. *WCAG 2.x criterion 2.3.1 (three-flash threshold); not fetched this session.* Basis: ours.
-18. Respect the PS5 "brightness of controller indicators" idea: expose a brightness scale and an off switch. *Sony offers Bright, Medium, Dim system-wide; reported that it cannot be turned fully off there.* Basis: reported.
-19. Reset to the configured default colour whenever no state is active. Basis: ours.
+Evidence pointers in this subsection are to `research/lightbar-speaker-options.md` section 5.2 unless named.
+
+- **L1.** Answer player damage with a brief flash that returns to the previous state. Why: Hogwarts Legacy does, and Sony's DualShock 4 launch post names damage. Evidence: strong for the concept, timing is ours (L1).
+- **L2.** Pulse hazards and scanners faster with nearness where a distance signal exists. Why: Subnautica: Below Zero and Alien: Isolation do. Evidence: strong (L2).
+- **L3.** Hold a steady colour while a gadget is active. Why: Jedi: Survivor and Transistor tie colour to the item. Evidence: moderate (L3).
+- **L4.** Show health and status as a colour, not a flash. Why: Killzone: Shadow Fall and Resident Evil 4 do. Evidence: moderate for health, weak for poison (L5).
+- **L5.** Give time dilation a distinct slow cycle. Why: no other state moves slowly. Evidence: weak, no game precedent (L6).
+- **L6.** Return to the default colour when no state is active. Why: Hogwarts Legacy keeps a baseline. Evidence: moderate (L4).
+- **L7.** Resolve overlapping states with the order in section 4c. Why: players need one reading at a time. Evidence: weak (L7).
+- **L8.** Change colour no more than three times per second, prefer slower, and avoid alternating red and blue strobing. Why: WCAG, Xbox and Game Accessibility Guidelines all use three, and red flashes get a stricter definition. Evidence: strong for the number, weak for applicability because those rules cover screens (L8, L9).
+- **L10.** Provide an off switch, a brightness scale and a way to turn flashing off. Why: Sony's system cannot turn the bar off, but developers may. Evidence: strong for in-game off (L10), moderate for the flashing option (section 2.2).
 
 ### Speaker
 
-20. Route only an allowlist of diegetic sounds to the speaker (radio and comms, a held device, short pickup or UI confirmations if the owner wants them). Never route the game mix. *Owner requirement.* Basis: ours. Examples of the allowlist idea: Spider-Man 2 phone calls ([Twinfinite](https://twinfinite.net/features/top-ways-spider-man-2-uses-dualsense-controller/)), STALKER 2 radio (reported).
-21. Default the speaker to off until the player enables a category. *Digital Trends calls the speaker more annoying than useful; the owner ranks it last.* Basis: reported plus ours.
-22. Play speaker audio only when the same sound is also audible in the room mix, or is unmistakably a held device. Basis: ours.
-23. Never play latency-sensitive cues (gunshots, whistles) on the speaker. *EA FC 26 players report whistle lag.* Basis: reported (single forum post).
-24. Expose speaker volume separately from everything else; the PS5 has its own speaker volume. Basis: documented ([Sony support](https://www.playstation.com/en-sk/support/hardware/adjust-general-controller-settings/)).
+Evidence pointers in this subsection are to `research/lightbar-speaker-options.md` section 5.1 unless named.
+
+- **S1.** Route only allowlisted sounds to the speaker, never the game mix. Why: owner rule. Evidence: strong against routing the mix (S7), our judgement for the allowlist.
+- **S2.** Never change the Windows default audio output. Why: plugging in a DualSense often makes it the default and moves the whole mix. Evidence: strong, section 1.2 and (S7).
+- **S3.** Start the allowlist with radio, comms and call audio, and band-limit it so it sounds like a device. Why: GTA V, Resident Evil 4, Deathloop, Cyberpunk 2077 and Dead Space do, and Resident Evil 4's call is radio-processed. Evidence: strong for the category (S1), weak for band-limiting (S2).
+- **S5.** Add gadget cues and pickup confirmations only when each is short, non-looping and tied to a held or worn device. Why: Returnal scans and Ratchet bolts work so. Evidence: moderate for gadget cues (S3), weak for pickup tuning (S4) and non-looping (S12).
+- **S6.** Keep speech-length audio such as logs off the speaker until you have heard it on the controller. Why: voice lines are reported too quiet on PC. Evidence: weak (S5).
+- **S7.** Keep weapon fire, spells, footsteps, UI sounds and music off the speaker. Why: owner rule. Evidence: our judgement. Other games route these, so the research does not support the exclusion.
+- **S8.** When the speaker is off or unavailable, play the same line in the normal mix. Why: Deathloop's Julianna goes missing with the speaker off. Evidence: moderate (S8).
+- **S9.** Give the speaker a master switch and a per-category switch. Why: GTA VI splits its scanner from other speaker audio. Evidence: moderate (S9).
+- **S10.** Give the speaker its own volume and ceiling. Why: complaints run both ways. Evidence: moderate (S10).
+- **S11.** Default every speaker category to off. Why: the speaker is the owner's last priority. Evidence: our judgement. The research rates the default weak either way (S11).
+- **S12.** Require USB for speaker audio, and log it when unavailable. Why: community documents say the audio device exists over USB only. Evidence: moderate (S13).
 
 ### Options and accessibility
 
-25. Expose four independent controls: trigger strength, vibration strength, light bar brightness, speaker volume, each with an off value. *Sony exposes the first, second and fourth system-wide; the third differs.* Basis: documented.
-26. Make a lower level actually lower. *A Battlefield 6 beta thread reports that "Weak" did not reduce resistance.* Basis: reported (one forum thread). Test each level by feel.
-27. Apply setting changes live, without a restart. *Vanguard lets players toggle in the Settings.* Basis: documented.
-28. Provide a one-switch "off" for triggers, because players disable them for competitive or fatigue reasons. *AbleGamers' Greg Haynes said triggers can be hard or dangerous for muscle and joint problems.* Basis: reported ([Tom's Guide](https://www.tomsguide.com/news/ps5-dualsense-features-can-be-turned-off-and-thats-a-good-thing)).
-29. Honour the game's own settings (`bControllerAdaptiveTriggersEnabled`, `bControllerLightBarEnabled`, `bControllerRumbleEnabled`) as well as ours; either one off means off. Basis: ours.
+Evidence pointers in this subsection are to `research/lightbar-speaker-options.md` section 5.3 unless named.
 
-## 3. This game's situations
+- **O1.** Offer four independent controls with an off value each: trigger strength, vibration strength, light bar brightness, speaker volume. Why: Sony and GTA VI split them so. Evidence: strong (O1).
+- **O2.** Offer one switch that turns off all triggers and haptics. Why: AbleGamers warned about joint problems. Evidence: strong (O3).
+- **O3.** Apply every setting change live. Why: Vanguard toggles live. Evidence: moderate (O2).
+- **O4.** Never let triggers, haptics, light bar or speaker carry information that has no other channel. Why: Xbox guideline 110 requires redundancy. Evidence: strong (O5).
+- **O5.** Keep trigger resistance and trigger vibration on separate scales. Why: Doom Eternal separates them. Evidence: moderate, `research/triggers.md` section 5 (R12).
+- **O6.** Honour the game's own settings (`bControllerAdaptiveTriggersEnabled`, `bControllerLightBarEnabled`, `bControllerRumbleEnabled`) as well as ours, and treat either one off as off. Why: the player sees two menus. Evidence: our judgement (O6).
+- **O7.** Test each strength level by feel so a lower level is lower. Why: one Battlefield 6 report says it was not. Evidence: weak, not re-verified (O4).
 
-Trust the game's `AdaptiveTriggerProfiles` for which mode and which positions a weapon uses, because OEI authored them on PS5 with the weapon in hand. Apply our own strength scale and cap to whatever the data requests, and our own overrides in the states the data does not cover. Parameter ranges below are Sony's as documented by the community (positions 0-9, strengths 0-8); no public values exist for what is "right", so every number stays ours to tune.
+## 4. This game
 
-| Situation | Behaviour | Trust the game's data? |
+The game's data was authored on PS5. Trust it for which effect a weapon uses and where. Apply our own scale, cap and release rules on top.
+
+### 4a. Fire mode by trigger
+
+Main fire is assumed to be the right trigger and alternative fire the left. The research and recon do not confirm that mapping. Positions and strengths use Sony's ranges (positions 0 to 9, strengths 0 to 8), documented by the community, not by Sony.
+
+| Fire mode | Right trigger (main fire) | Left trigger (alternative fire) | Trust the game profile? | Limits we add |
+|---|---|---|---|---|
+| SemiAutomatic | One break with a release, early in the pull (T4). Community mods use a Weapon effect starting at position 2 and ending at 4 to 6 | Light or unmodified (T10) | Yes for effect type. Check the break is early | Strength scale and cap (T12) |
+| Automatic | Light feedback at the break, then a per-round vibration (T5). One community mod kicks with vibration at amplitude 7 and frequency 32 for 40 ms, then restores. A tool document advises frequency 40 or less | Light or unmodified | Yes for mode. Not for strength | Cap amplitude and frequency, values ours |
+| Burst | One break per burst (T8) | Light or unmodified | Yes | Same cap |
+| Charge | Rising ramp, cue at full charge, release on fire (T7) | Light, or the charge input if the game puts it there | Mode yes, slope ours | Cap the top of the ramp |
+| BurstCharge | Charge ramp, then one break per burst (T8) | As Charge | Mode only. No shipped precedent | Cap the top of the ramp |
+| Melee | Brief swing-length resistance or kick (T9). Community mods use strength 2 to 3 of 8 (Abiotic) and 1 to 3 (Skyrim) | Light or unmodified | Ours. Treat any long profile as suspect | Never hold resistance |
+| Disabled | Off | Off | Yes | None |
+| Custom | Use the data and log it | Use the data and log it | Data, capped | Same cap and strength scale |
+
+### 4b. Trigger release conditions
+
+| Condition | Action | Covered by game data? | Evidence |
+|---|---|---|---|
+| Initialisation | Release both | Yes, pause reason `Initialisation` | Strong, T1 |
+| Level transition | Release both | Yes, `LevelTransition` | Strong, T1 |
+| Game paused | Release both | Yes, `GamePaused` | Strong, T1 |
+| Death | Release both, restore on revive | Yes, `Death`. Recon lists `OnPlayerRevive` | Strong, T1 |
+| Holster | Release both fire triggers | Yes, `Holster` | Moderate, T3 |
+| Reload | Release the fire trigger, restore on end or interrupt | Reason `Reload` and `OnWeaponEndReload` exist. Interrupt handling unverified | Moderate, T3 |
+| Empty magazine | Release the fire trigger | No. Needs an ammo signal we do not have | Strong, T2 |
+| Menu other than pause, inventory | Release both | Unknown whether `GamePaused` covers it | Strong, T1 |
+| Conversation or cutscene | Release both | No signal known. Cutscene is our judgement | Strong for conversation, T1 |
+| Controller reconnect | Re-send the current effect | No, handled in the DLL | Weak to moderate, T15 |
+| State we cannot classify | Send Off | No | Our judgement, T15 |
+
+### 4c. Light bar
+
+From the game's data: the default colour, the colour per damage type, each state's effect type (Solid, TwoStateCycle, Rainbow), its two colours and cycle duration, and the events (time dilation start and end, player damage, med kit use, hazard change, gadget activated and deactivated). From our design: the priority order, rate limiting, restore-after-flash, fades and brightness.
+
+Priority runs from the top row down. A higher row hides a lower one while it lasts. The order is our judgement, weakly supported (L7).
+
+| Priority | State or event | Presentation | From data | From our design |
+|---|---|---|---|---|
+| 1 | Player damage | Brief flash in the damage type's colour, then restore the prior state (L1) | Colour per damage type | Flash length and the three-per-second limit |
+| 2 | ZyraniumPoisoning | Cycle in the data's colours (L4) | Effect, colours, duration | Overrides rows 3 to 8 |
+| 3 | ZyraniumProximity | Cycle in the data's colours. Faster with nearness only if a distance signal exists (L2) | Effect, colours, duration | The distance scaling needs a signal not in the data |
+| 4 | MedKit | Short colour, slow fade back, no flash (L4) | Colours | Fade |
+| 5 | Tactical time dilation | Slow cycle for the duration of the effect (L5) | Effect, colours, duration | Whether it competes with damage |
+| 6 | ShieldProjector | Steady while active, clear on deactivate (L3) | Colour | Equal-rank gadgets: latest activated wins |
+| 7 | NRayScanner | Steady while active, clear on deactivate (L3) | Colour | As row 6 |
+| 8 | Default | The default colour (L6) | Default colour, and the ini default | Brightness scale and off |
+
+Flash-rate limit: no more than three colour changes per second (L8). A TwoStateCycle changes twice per cycle, so stretch or reject any cycle duration under 0.67 seconds. That arithmetic is ours. Apply the same limit to Rainbow and to damage flashes.
+
+### 4d. Speaker allowlist candidates
+
+Every candidate is off by default (S11). Grades are from section 5.1 of the light bar and speaker file.
+
+| Candidate | Precedent | Evidence | Notes |
+|---|---|---|---|
+| Radio, comms, holocalls | GTA V and VI, Resident Evil 4, Deathloop, Cyberpunk 2077, Dead Space | Strong | First category. Band-limit it. Fall back to the mix |
+| Suit or ship computer cues | Dead Space RIG cues | Moderate | Short cues only |
+| Scanner and detector pings (N-ray scanner, hazard detector) | Returnal scan sweeps, Dead Space locator | Moderate | Tie each to the held device |
+| Pickup confirmations | Ratchet and Clank bolts, Dead Space pickups | Moderate for category, weak for tuning | Quiet. The owner decides |
+| Audio logs and recordings | Killzone: Shadow Fall (search summary only) | Weak | Long speech is the weakest fit |
+| Mechanical cue such as an empty-weapon click | Deathloop | Weak | Conflicts with S7. The owner decides |
+
+## 5. Audio-derived haptics
+
+The chain is the research's recommendation for a captured mix. It is untested on this game. The Basis column says which values come from research and which are ours to tune.
+
+| Stage | Starting value | Basis |
 |---|---|---|
-| `Automatic` | Resistance at break plus vibration while firing; amplitude capped | Mode yes; strength capped by us |
-| `SemiAutomatic` | Single click at break (Weapon-type effect) | Yes |
-| `Burst` | One break per burst, not per round | Yes |
-| `Charge` | Resistance that rises across the pull; release on fire (Returnal: low vibration that rises with recharge) | Mode yes; slope ours |
-| `BurstCharge` | Charge ramp, then burst break | Same as above |
-| `Melee` | Off or a very light click; no sustained resistance | Ours; heavy melee resistance causes fatigue |
-| `Disabled` | Off | Yes |
-| `Custom` | Use the data, always under our cap; log it | Data, capped |
-| Empty magazine | Release the fire trigger | Ours (Deathloop precedent) |
-| Reloading | Release the fire trigger until it completes | Ours |
-| Holstered | Off | Ours |
-| Paused (`EPausedTriggerReason`) | Off both triggers | Yes, same intent |
-| Dead | Off both triggers | Ours |
-| Level transition / loading | Off both triggers | Ours |
+| 0. Capture | In-process capture of the game's audio | The research assumed process loopback of the whole process. Ours is in-process, and the research does not say whether that gives separate buses |
+| 1. State mute | Pause, menu, loading, conversation, 50 ms fade | Ours to tune |
+| 2. Stereo width | 0.5 between mono and full stereo | Ours to tune |
+| 3. High-pass | 25 Hz, second order | Ours to tune |
+| 4. Low-pass | 150 Hz, fourth order, user range 80 to 250 Hz | Ours to tune. A community dongle offers 80 to 400 Hz with 80 as default |
+| 5. Envelopes | Fast: attack 1 ms, release 80 ms. Slow: attack 150 ms, release 1.2 s | Fast from a community dongle. Slow ours |
+| 6. Onset gain | Gain from the fast to slow ratio, with a sustain floor of 0.3 (user 0 to 1) | Idea from two patents. Values ours |
+| 7. Haptic gate | Open at -34 dBFS and at -20 dB re a 10 s rolling peak. Close 6 dB lower. Hold 50 ms | Hold from a patent example. Thresholds ours |
+| 8. Strength | User 0 to 150%, default 70%, audio ceiling 0.6 of full scale | Ours to tune |
+| 9. Soft clip | x / (1 + abs(x)) | Community dongle |
+| 10. Fatigue guard | Rolling 10 s RMS over 0.35 of full scale cuts gain 4 dB over 1 s, recovers over 5 s | Ours, weak |
+| 11. Sum with rumble | Rumble ducks the audio path 6 to 9 dB, 5 ms attack, 150 ms release | Principle from Shadows. Values ours |
+| 12. Final limiter | 0.98 of full scale | Ours to tune |
+| 13. Transport | USB: channels 3 and 4 of a 4-channel 48 kHz device. Bluetooth: decimate by 16 to 3 kHz, 8-bit, report 0x32 | Community reverse engineering. Decimation is safe only because stage 4 removes content above 150 Hz (ours) |
 
-| Light bar state | Behaviour (all ours, using the game's colours) |
+Synthesised rumble starts as follows. Left (heavy) carrier 45 Hz, allowed 34 to 60. Right (light) carrier 100 Hz, allowed 85 to 120. Attack ramp 4 to 5 ms. Minimum pulse 16 ms. Drop input older than 100 ms. Output equals input to the power 0.7. The carrier pairs come from community projects and none was measured against a real DualShock 4. A/B test 34/85, 45/100 and 80/200.
+
+**What must never reach the actuators:**
+
+- Legacy rumble reports while the audio path is active (H6).
+- Anything above the cutoff, and drift below 25 Hz.
+- The audio path at full level while game rumble plays.
+- Audio during pause, menus, loading and conversation (H3).
+- Peaks above the 0.6 audio ceiling and the 0.98 final limit.
+- A queue backlog older than 40 ms (ours).
+- Dialogue as haptics, unless the player opted in. Dialogue in normal play still passes the filter, and the gate and sustain floor only reduce it.
+
+**Rumble priority.** Game rumble always wins. Synthesise it into the same stream, duck the audio path under it, and never hand it to the legacy path while audio is on.
+
+**Latency budget.** No measured figure exists for our pipeline. Tolerance figures range from about 24 ms (search summary only) through 63.5 ms to 88 to 123 ms in a driving study. Audio leading haptics is the less tolerated direction, and our haptics trail the game audio. The one Bluetooth estimate, 35 to 60 ms, is unmeasured. The only limit we set is a 40 ms drop-oldest queue (ours). Measure capture-to-felt-onset with the controller's accelerometer, on USB and Bluetooth, before setting a target.
+
+**Tune by playtest.** Ask these, in order.
+
+| Ask the player | If yes, change |
 |---|---|
-| `MedKit` | Short use; slow fade back; no flash |
-| `NRayScanner`, `ShieldProjector` | Steady while the gadget is active; clear on deactivate |
-| Tactical time dilation | Slow `TwoStateCycle`; avoid it where it would compete with damage |
-| `ZyraniumPoisoning` | Slow cycle in the data's colours; hazard overrides gadget states |
-| `ZyraniumProximity` | Steady, changed by distance if the data supports it; no strobe |
-| Damage (`DamageLightBarData`) | Brief flash, rate-limited, then restore the previous state |
+| Do you feel anything during talk or music? | Lower the sustain floor, raise the gate threshold, lower the cutoff, check state mute |
+| Do hits feel like one smear? | Raise the hold, shorten the slow release, raise the onset ratio |
+| Does anything feel late, or does it get later? | Check the queue limit, compare USB with Bluetooth, measure |
+| Are left and right the same? | Raise the stereo width |
+| Is it tiring or numb after a long session? | Lower strength, tighten the fatigue guard |
+| Can you tell game rumble from the audio path? | Deepen the duck |
+| Can you hear the controller buzz? | Lower the cutoff |
+| Are quiet events missing? | Lower the gate, raise strength, lower the curve exponent |
 
-Priority when states overlap is ours to decide; suggested order is damage, poisoning, proximity, time dilation, gadgets, default.
+## 6. Defaults and settings
 
-## 4. Audio-derived haptics
+Key names live in `docs/install.md`. A setting marked "not yet" has no key there. Defaults are ours unless the reason says otherwise.
 
-The haptic actuators are voice-coil motors. They reproduce low frequencies well, and speech and most music do not belong there. No public source gave defaults for this problem, so these are our design, not a recipe.
+| Setting | Recommended default | Reason | In install.md now |
+|---|---|---|---|
+| Adaptive triggers on or off | On | Owner's first priority. The player chose to install. Weak evidence (`research/triggers.md` R19) | Yes |
+| Trigger strength | Below 1.0, value set at first playtest | Fatigue evidence supports a conservative start. No source gives the value | Yes, default now 1.0 |
+| Trigger resistance and vibration scales, separate | Equal to the main strength | Doom Eternal precedent | Not yet |
+| Rumble on or off | On | Game rumble is authored | Yes |
+| Rumble strength | 1.0, range to 2.0 | The game's own values. Avowed raised its cap to 2.0 | Yes |
+| Audio haptics on or off | On once the haptic gate ships, off before | Unfiltered, it buzzes on music and dialogue | Not yet |
+| Audio haptics strength | 70%, maximum 150% | Conservative, ours | Not yet |
+| Audio haptics detail (cutoff) | 150 Hz, range 80 to 250 | Ours | Not yet |
+| Audio haptics sensitivity and sustain | Sustain 0.3, range 0 to 1 | Ours | Not yet |
+| Stereo width | 0.5 | Ours | Not yet |
+| Speech haptics | Off | Accessibility opt-in in The Last of Us Part I | Not yet |
+| All haptics and triggers off | One switch, not engaged | O2 | Not yet |
+| Light bar on or off | On | Owner priority. Sony allows developers an in-game off | Not yet |
+| Light bar brightness | Full | Players dim for dark rooms. Sony's standard level is Bright | Not yet |
+| Light bar flashing on or off | On | Game Accessibility Guidelines advise an option | Not yet |
+| Light bar default colour | As in install.md | Existing setting | Yes |
+| Speaker master | Off | Owner rule, S11 | Not yet |
+| Speaker per category | Each off | Owner rule, S9 | Not yet |
+| Speaker volume | Set at first playtest, with a ceiling | Complaints in both directions | Not yet |
+| Comms in the normal mix when the speaker is off | On | Nothing is lost (S8) | Not yet |
 
-- **Source selection beats filtering.** If we can tap per-bus audio, take only sound effects (weapons, impacts, explosions, footsteps, ambience you want) and exclude dialogue, music and UI. If we can only capture the final mix, expect bleed and lean harder on the next three points.
-- **Low-pass the signal.** A third-party DualSense dongle project offers 80, 160, 250 and 400 Hz low-pass options, and sources agree the right cutoff depends on the actuator and taste. Treat the cutoff as a tuning parameter and start at the low end.
-- **Gate on onset, not level.** Trigger on a rising edge above a threshold, then follow the envelope down and stop. Sustained mid-level energy (music, voices) never crosses an onset threshold repeatedly, so it stays silent. A noise floor below which output is zero removes constant buzz.
-- **Cap duration and rate.** Limit how long one event can drive the motors and how often events retrigger, so a dense soundtrack cannot hold the motors on.
-- **Rumble takes priority.** When the game sends its own rumble, duck the audio path (rule 13).
-- **Mute on state.** No audio haptics while paused, in menus or conversations, or on loading screens.
-- **Latency.** We found no published figures. Measure ours end to end; an effect that arrives late reads as wrong rather than weak.
-- **Settings to expose:** audio-haptics strength (separate from rumble), an off switch, and a sensitivity or threshold control. Keep cutoff and gating constants in the config file, not the UI. Defaults are ours to tune; ship them conservative.
+## 7. Anti-patterns
 
-## 5. Anti-patterns
+- **Uniform heavy resistance on a rapid action.** Call of Duty: Black Ops Cold War. Kotaku's writer tired after about an hour and turned it off.
+- **Repeated heavy pulls.** Ratchet and Clank: Rift Apart, called painful by one Digital Trends reviewer.
+- **No in-game control.** Battlefield 6 on PC points players at the PS5 system setting.
+- **Mirroring all audio into the actuators.** Returnal's team dropped it. Elden Ring's menu music gave strong bass in a DSX review.
+- **Delay that grows.** DSX audio-to-haptics users report 300 ms growing over an hour.
+- **Legacy rumble beside audio haptics.** SDL disables audio haptics whenever rumble is nonzero.
+- **The speaker as the only channel.** Deathloop loses Julianna with the speaker off (search summary only).
+- **The controller becoming the default audio device.** Documented by Corsair for PC.
+- **Speaker with no volume control or too quiet.** GTA VI has no in-game speaker volume. Spider-Man Remastered is reported too quiet.
 
-- **Uniform heavy resistance on a rapid action**: Call of Duty on PS5 and PC. Players report slower shots and tired fingers and turn it off (Kotaku, PC Gamer headline).
-- **Mirroring all audio into rumble**: no source documents a named game; the failure is reported for audio-to-haptics tools in general (unverified, see section 6).
-- **A setting that does not scale**: Battlefield 6 "Weak" reportedly stays heavy (forum report).
-- **No in-game toggle on PC**: reported for Battlefield 6 on PC, forcing a Steam-level workaround.
-- **Everything at maximum**: Returnal's team names this as the thing to avoid.
-- **Broken half-press behaviour through a wrapper**: Rift Apart on PC, where Steam Input reportedly breaks the Enforcer's two stages (player reports).
-- **Speaker gimmicks and low volume**: reported as annoying (Digital Trends) and as too quiet (Spider-Man Remastered, Steam thread).
-- **Battery drain claims**: unproven. A report ties it to Astro Bot's use of triggers, speaker and vibration, but the article says there is no concrete answer.
+## 8. What we do not know
 
-## 6. Not verified
+**Triggers**
+- No shipped game publishes per-weapon values. Every number here is from a mod, a tool or an API definition.
+- No measured trigger latency or actuation data with effects on versus off. Competitive-disadvantage claims are assertions.
+- Unreal documents trigger positions 1 to 9, the hardware layout is 0 to 9, and the mapping is unknown.
+- This game's PS5 trigger behaviour per weapon is undescribed.
+- Which physical trigger carries alternative fire in this game. Ours is an assumption.
+- Trigger Effect Intensity levels. Sony lists none. Press lists Strong, Medium, Weak, Off, and one source omits Weak.
+- Current Steam Input trigger support. Nothing current was found.
 
-- Sony's own developer documentation and any GDC talks (the Astro Bot GDC 2025 session is mentioned by a secondary source; its content was not found).
-- Public numeric trigger values for particular weapons, and DSX preset values: DSX's store page names no modes or values. The Sony effect types and ranges come from a community reverse-engineering gist; only Off, Feedback, Weapon and Vibration are believed official there, the rest (including Bow, Galloping, Machine) are unofficial.
-- Alan Wake 2, Final Fantasy XVI, Ghost of Tsushima, Death Stranding Director's Cut and Cyberpunk semi-auto specifics: nothing reliable found.
-- Light bar guidance from Sony; the health-colour example is one article's description.
-- Community recommendations for audio-to-haptics filtering: none found; section 4 is our design.
-- Trigger Effect Intensity levels: one source lists Strong, Medium, Weak, Off; another lists Strong, Medium, Off. Sony's page does not list levels.
-- Many sources are pre-launch or launch-period coverage and may not match current builds.
+**Haptics**
+- No measured actuator response curve, resonance or acceleration. The 40 to 100 Hz band and the 55 to 90 Hz resonance claim are single-source.
+- No measured USB or Bluetooth haptic latency anywhere.
+- No source documents a Sony feature that derives haptics from audio for PS4 games on PS5. The premise is unsupported.
+- Carrier frequencies for emulating the two classic motors. Four proposals conflict.
+- Whether in-process capture can separate buses, and what its latency is.
+- Every value in the chain is untested on this game's mix.
 
-## 7. Sources
+**Light bar and speaker**
+- No public Sony guideline for the light bar or speaker.
+- The Resident Evil Village health colour in the first version rests on a search summary. It was dropped.
+- Photosensitivity standards address screens. Their use for a small light in a dark room is by analogy.
+- Speaker driver size and response. Channel layout conflicts: mono on channel 2 or stereo.
+- Whether a PC mod can detect headphones.
+- How the PS5 system settings behave on PC.
+- No light bar or speaker use found for Outer Worlds 1 or 2.
 
-- https://blog.playstation.com/2021/05/13/how-housemarque-created-returnals-immersive-dualsense-controller-effects/ : Returnal L2 stages, haptics, restraint and baseline/spike philosophy.
-- https://www.playstation.com/en-us/editorial/how-deathloop-harnesses-the-power-of-ps5/ : Deathloop jam, empty trigger, automatics, accessibility options.
-- https://blog.playstation.com/2021/10/25/the-tactile-experience-of-playing-call-of-duty-vanguard-on-ps5/ : four trigger stages, per-weapon weight, live toggle.
-- https://www.gamesradar.com/au/ratchet-and-clank-rift-apart-uses-dualsense-to-take-each-weapons-unique-personality-even-further : Rift Apart two-stage weapons and Insomniac's rationale; also reports of PC regressions via Steam Input.
-- https://www.playstation.com/en-vn/editorial/how-gran-turismo-7-harnesses-the-power-of-ps5/ : Gran Turismo 7 ABS and tyre-slip description (via search result; not read in full).
-- https://kotaku.com/my-hands-don-t-like-ps5-call-of-duty-s-adaptive-trigger-1845670412 : fatigue and slower shots.
-- https://www.pcgamer.com/call-of-duty-cold-war-pc-now-supports-ps5-haptic-triggers-but-you-should-probably-turn-it-off : headline only; body not retrievable.
-- https://www.playstation.com/en-sk/support/hardware/adjust-general-controller-settings/ : PS5 system settings for speaker volume, vibration, trigger intensity, indicator brightness.
-- https://www.tomsguide.com/news/ps5-dualsense-features-can-be-turned-off-and-thats-a-good-thing : Sony said haptics and triggers can be reduced or disabled; AbleGamers concern (secondary).
-- https://www.tomsguide.com/opinion/horizon-forbidden-west-has-me-loving-the-ps5-dualsense-again : Horizon bow haptics and "doesn't overdo it" opinion.
-- https://twinfinite.net/features/top-ways-spider-man-2-uses-dualsense-controller/ : Spider-Man 2 speaker uses (phone calls, suit sounds).
-- https://www.levelup.com/en/news/players-claim-the-ps5-dualsense-battery-drains-faster-could-one-of-2024s-best-games-be-to-blame/ : unconfirmed battery claims.
-- https://gist.github.com/Nielk1/6d54cc2c00d2201ccb8c2720ad7538db : trigger effect types, parameters and ranges (community-documented).
-- https://store.steampowered.com/app/1812620/DSX/ : DSX feature list; no mode names or values.
-- https://github.com/loteran/DS5Dongle : example low-pass options for audio haptics (seen only in a search summary).
-- https://www.laptopmag.com/news/ps5-dualsense-gets-more-advanced-support-on-steam-heres-what-works : Steam Input scope and its limits for triggers.
-- https://forums.ea.com/discussions/battlefield-6-beta-technical-issues-en/ps5-dualsense-adaptive-triggers-suddenly-get-more-intense-throughout-play-/12426760 : Battlefield 6 intensity complaint (single thread).
+**Options**
+- The first version's Battlefield 6 "Weak does not reduce resistance" claim, the EA FC whistle lag claim and the Steam Input Rift Apart claim were not re-verified, so they are not rules here.
+
+## 9. Evidence
+
+The three files were written on 2026-12-11 from web search and a fetch tool. The tool returns an extraction against a question, not the raw page, so "read" means read at extraction level. Some sites returned 403, paywalls or headlines only, and the web archive was blocked. Claims seen only in search summaries are labelled and were not used as evidence. Sony's developer documentation is under NDA. Sources mix primary (developer, Sony, engine, patent, paper), press and community. Most game-level claims are press-level, and most numbers come from community mods or tool presets. No file measured anything on a controller.
+
+- `research/triggers.md`: adaptive triggers. 92 sources.
+- `research/haptics.md`: haptics, rumble and audio-derived haptics. 79 sources.
+- `research/lightbar-speaker-options.md`: light bar, speaker, options and accessibility. 106 sources.

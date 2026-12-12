@@ -8,12 +8,15 @@ local M = {}
 -- Run 1 showed that reading a property a class does not have returns a non-nil
 -- placeholder that prints as "TrivialObject: <address>", so a nil check is not enough.
 -- A value is real unless it is nil, that placeholder, or an object that says it is invalid.
-function M.is_real(v)
+-- keep_invalid: accept an object that reports itself invalid, as an unloaded soft or asset
+-- reference may; the placeholder is still rejected.
+function M.is_real(v, keep_invalid)
   if v == nil then return false end
   local t = type(v)
   if t ~= "userdata" and t ~= "table" then return true end
   local ok, s = pcall(tostring, v)
   if ok and type(s) == "string" and s:find("^TrivialObject") then return false end
+  if keep_invalid then return true end
   local vok, valid = pcall(function() return v:IsValid() end)
   if vok and valid == false then return false end
   return true
@@ -114,10 +117,10 @@ function M.new(env)
   end
 
   -- The one way every property is read: absent for a missing property, a placeholder or an invalid object.
-  local function prop(o, name)
+  local function prop(o, name, keep_invalid)
     if o == nil or not has_prop(o, name) then return nil end
     local v = unwrap(safe("read " .. name, function() return o[name] end))
-    if M.is_real(v) then return v end
+    if M.is_real(v, keep_invalid) then return v end
     return nil
   end
 
@@ -167,6 +170,8 @@ function M.new(env)
   local assets = { triggers = nil, lightbar = nil }
   local last_load = {}
   local LOAD_RETRY_SECONDS = 30
+  local MAX_LOAD_ATTEMPTS = 10
+  local attempts = {}
 
   local function loaded_instance(class)
     for _, o in ipairs(find_all(class)) do
@@ -194,7 +199,8 @@ function M.new(env)
     local a = loaded_instance(names.recon.trigger_data_asset)
     if not a then
       local cdo = static_find(names.recon.trigger_settings_cdo)
-      local v = prop(cdo, names.recon.trigger_settings_prop)
+      -- An unloaded soft reference may report itself invalid, so read it without that check.
+      local v = prop(cdo, names.recon.trigger_settings_prop, true)
       local path, how = soft_path(v)
       log.once("info", ("data: trigger asset path from %s.%s = %s (read via %s)"):format(names.recon.trigger_settings_cdo, names.recon.trigger_settings_prop, tostring(path), tostring(how)))
       if path then try_load(path); a = loaded_instance(names.recon.trigger_data_asset) end
@@ -209,12 +215,18 @@ function M.new(env)
     local a = loaded_instance(names.recon.lightbar_data)
     if not a then
       local cdo = static_find(names.recon.lightbar_subsystem_cdo)
-      local v = prop(cdo, names.recon.lightbar_asset_prop)
+      local v = prop(cdo, names.recon.lightbar_asset_prop, true)
       if v ~= nil then
-        log.once("info", "data: light bar asset reference on the subsystem default object: " .. tostring(text(safe("GetFullName", function() return v:GetFullName() end))))
-        if valid(v) then a = v end
+        if valid(v) then
+          a = v
+          log.once("info", "data: light bar asset already loaded: " .. tostring(text(safe("GetFullName", function() return v:GetFullName() end))))
+        else
+          local path, how = soft_path(v)
+          log.once("info", ("data: light bar asset path from %s.%s = %s (read via %s)"):format(names.recon.lightbar_subsystem_cdo, names.recon.lightbar_asset_prop, tostring(path), tostring(how)))
+          if path then try_load(path); a = loaded_instance(names.recon.lightbar_data) end
+        end
       else
-        log.once("info", "data: no light bar asset reference on the subsystem default object")
+        log.once("info", "data: no light bar asset reference on the subsystem default object; the probe lists loaded objects by name")
       end
     end
     if a then
@@ -227,8 +239,11 @@ function M.new(env)
   function self.ensure_assets()
     local now = clock()
     for label, fn in pairs{ triggers = ensure_triggers, lightbar = ensure_lightbar } do
-      if not assets[label] and (not last_load[label] or now - last_load[label] >= LOAD_RETRY_SECONDS) then
+      if not assets[label] and (attempts[label] or 0) >= MAX_LOAD_ATTEMPTS then
+        log.once("warn", "data: giving up on loading the " .. label .. " asset after " .. MAX_LOAD_ATTEMPTS .. " attempts")
+      elseif not assets[label] and (not last_load[label] or now - last_load[label] >= LOAD_RETRY_SECONDS) then
         last_load[label] = now
+        attempts[label] = (attempts[label] or 0) + 1
         local ok, err = pcall(fn)
         if not ok then log.once("warn", "loading " .. label .. " data: " .. tostring(err)) end
       end

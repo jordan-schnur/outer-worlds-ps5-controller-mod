@@ -3,7 +3,7 @@ local H = require("helper")
 
 local MAIN = (arg[0]:match("^(.*)[/\\]") or ".") .. "/../OW2DualSense/Scripts/main.lua"
 local real_open, real_print = io.open, print
-local GLOBALS = { "FindFirstOf", "FindAllOf", "StaticFindObject", "RegisterHook", "NotifyOnNewObject", "LoopAsync",
+local GLOBALS = { "FindFirstOf", "FindAllOf", "StaticFindObject", "LoadAsset", "ForEachUObject", "RegisterHook", "NotifyOnNewObject", "LoopAsync",
   "ExecuteInGameThread", "ExecuteWithDelay", "RegisterKeyBind", "RegisterConsoleCommandHandler", "Key" }
 
 -- Runs main.lua with the given UE4SS stubs. Returns what was printed, written to the
@@ -120,6 +120,19 @@ local waiting = 0
 for _, p in ipairs(env.printed) do if p:find("waiting on data", 1, true) then waiting = waiting + 1 end end
 H.eq(waiting, 1, "waiting-on-data is logged exactly once")
 
+-- 5c. LoadAsset and ForEachUObject are passed through to the code that uses them.
+do
+  local settings = obj{ AdaptiveTriggerData = "/Game/Data/Profiles.Profiles" }
+  local loads = {}
+  env = run({
+    FindFirstOf = function() end, FindAllOf = function() return {} end,
+    StaticFindObject = function(p) if p:find("Default__AdaptiveTriggerSettings", 1, true) then return settings end end,
+    LoadAsset = function(p) loads[#loads + 1] = p end,
+  })
+  ticks(env, 1)
+  H.eq(loads[1], "/Game/Data/Profiles.Profiles", "LoadAsset reaches the loader")
+end
+
 -- 6. Pipe absent: no raise, and a burst of ticks does not hammer the pipe.
 pc = obj{ Pawn = obj{ CurrentWeapon = weapon } }
 env = run({ FindFirstOf = world, FindAllOf = function() return nil end }, { no_pipe = true })
@@ -138,10 +151,12 @@ end
 local class_name = "OwMainMenuPlayerController_BP_C"
 local function named(n) return { IsValid = function() return true end, GetFullName = function() return "Controller /Fake" end, GetClass = function() return { GetFName = function() return { ToString = function() return n end } end, GetFullName = function() return "Class " .. n end, ForEachProperty = function() end, ForEachFunction = function() end } end } end
 local binds = {}
+local scanned = false
 env = run({
   FindFirstOf = function(c) if c == "PlayerController" then return named(class_name) end end,
   FindAllOf = function() return {} end,
   Key = { F8 = 119 },
+  ForEachUObject = function() scanned = true end,
   RegisterKeyBind = function(key, cb) binds[key] = cb end,
 })
 H.eq(env.raised, nil, "loads with the probe on")
@@ -162,6 +177,7 @@ binds[119]()
 H.truthy(env.files["R/ow2ds_probe_2.txt"], "F8 wrote a second, numbered report")
 binds[119]()
 H.truthy(env.files["R/ow2ds_probe_3.txt"], "and a third")
+H.eq(scanned, true, "ForEachUObject reaches the probe's scan")
 os.clock, _G.loadfile = real_clock, real_loadfile
 
 io.open, _G.print = real_open, real_print

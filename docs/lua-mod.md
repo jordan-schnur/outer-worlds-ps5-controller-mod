@@ -80,6 +80,7 @@ Guessed names (`names.guess`), tried in order; the placeholder fix means a wrong
 - How the game decides pause, death, reload and the active light bar state without the subsystems. No source for any of these is wired yet, so only the guessed flags above feed the state machine.
 - The glyph mechanism. The settings are `OEIUserSetting` objects under `/Game/UI/Menus/SettingsMenu/...`; the probe dumps those with a Gamepad, Controller, Icon, Glyph, Hotkey or Input name, and any object named `SonyControllerIcons`, `XboxOneControllerIcons`, `GamepadGlyphSet`, `GamepadSelector` or `ControllerMappings`.
 - Whether `os.clock` is wall time (it is the pipe's retry clock), opening the pipe with `io.open(path, "w")` (worked in run 1: the DLL logged the connection), the DLL tolerating the 2 second `hello 1` keepalive.
+- A weapon that exposes a fire mode under one of the guessed names gets the built-in fallback effect for that mode, which is this mod's own taste call, not game data; with no readable mode nothing is sent. Loading a data asset is tried every 30 seconds, ten times at most, then logged once as given up.
 - Fallback effect numbers are a taste call. `low_health` and `default_lightbar` are this mod's own features, off unless configured.
 
 ## UE4SS APIs, against docs.ue4ss.com

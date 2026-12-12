@@ -37,6 +37,8 @@ function M.new_budget(opts)
     return self.why ~= nil
   end
 
+  function b:remaining() return math.max(0, opts.max_seconds - (clock() - start)) end
+
   function b:add(line)
     if self:exhausted() then return false end
     if self.bytes + #line + 1 > opts.max_bytes then self.why = "size cap"; return false end

@@ -23,8 +23,8 @@ local function start()
   if not chunk then L.warn("config.lua not found next to main.lua; using defaults") end
 
   local ue = {}
-  for _, n in ipairs{ "FindFirstOf", "FindAllOf", "StaticFindObject", "RegisterHook", "NotifyOnNewObject",
-    "LoopAsync", "ExecuteInGameThread", "ExecuteWithDelay", "RegisterKeyBind" } do
+  for _, n in ipairs{ "FindFirstOf", "FindAllOf", "StaticFindObject", "LoadAsset", "ForEachUObject",
+    "LoopAsync", "ExecuteInGameThread", "RegisterKeyBind" } do
     ue[n] = _G[n]
   end
   ue.Key = _G.Key

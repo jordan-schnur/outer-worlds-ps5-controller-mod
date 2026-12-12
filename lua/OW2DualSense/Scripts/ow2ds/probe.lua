@@ -39,11 +39,11 @@ function M.new(env)
   end
 
   -- One pass over every live object, capped by time, collecting what several sections need.
-  local function scan(pawn_full)
+  local function scan(pawn_full, seconds)
     local pawn_path = pawn_full and pawn_full:match("^%S+%s+(.*)$")
     local s = { count = 0, finished = false, asset_hits = {}, oei = { classes = {}, input_objects = {} }, weapon = nil, supported = type(ue.ForEachUObject) == "function" }
     if not s.supported then return s end
-    local deadline = clock() + SCAN_SECONDS
+    local deadline = clock() + seconds
     local stopped = false
     local ok = pcall(ue.ForEachUObject, function(obj)
       if stopped then return true end
@@ -155,7 +155,7 @@ function M.new(env)
         end
       end
 
-      local s = scan(pawn_full)
+      local s = scan(pawn_full, math.min(SCAN_SECONDS, math.max(0, budget:remaining() - 2)))
       out(0, "")
       out(0, ("== object scan: %d objects, %s"):format(s.count, not s.supported and "ForEachUObject is not available" or (s.finished and "finished" or "stopped at the time cap")))
       out(0, "== weapon owned by the pawn")

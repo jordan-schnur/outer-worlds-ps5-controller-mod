@@ -95,6 +95,22 @@ local snap = gw.snapshot{ triggers = true, lightbar = true, colour = "auto" }
 H.eq(snap.weapon, nil, "placeholder is not mistaken for a weapon")
 H.eq(snap.health, nil, "no max health: no fraction")
 
+-- keep_invalid: an unloaded reference reports invalid but still has a path
+local invalid_ref = setmetatable({}, { __index = function(_, k)
+  if k == "IsValid" then return function() return false end end
+  if k == "ToString" then return function() return "/Game/Data/Unloaded.Unloaded" end end
+  return placeholder()
+end })
+H.eq(game_mod.is_real(invalid_ref), false, "invalid object is absent by default")
+H.eq(game_mod.is_real(invalid_ref, true), true, "invalid object kept when asked")
+H.eq(game_mod.is_real(placeholder(), true), false, "placeholder never kept")
+do
+  local holder = fake_obj("Settings", { Soft = invalid_ref })
+  local gk = layers({})
+  H.eq(gk.prop(holder, "Soft"), nil, "default read drops the invalid reference")
+  H.eq((gk.soft_path(gk.prop(holder, "Soft", true))), "/Game/Data/Unloaded.Unloaded", "keep_invalid read reaches the path")
+end
+
 -- soft path readings
 local gs = layers({})
 H.eq((gs.soft_path("/Game/A/B.B")), "/Game/A/B.B", "string path")
@@ -135,6 +151,28 @@ do
   H.eq(#loads, 2, "retried after 30 s")
   H.eq(gb.assets().triggers, nil, "still not loaded")
 
+  -- an unloaded soft reference (reports invalid) still loads
+  local settings2 = fake_obj("AdaptiveTriggerSettings", { AdaptiveTriggerData = setmetatable({}, { __index = function(_, k)
+    if k == "IsValid" then return function() return false end end
+    if k == "ToString" then return function() return "/Game/Data/Soft.Soft" end end
+    return placeholder()
+  end }) })
+  local loads2, loaded2 = {}, false
+  local ue2 = {
+    StaticFindObject = function(p) if p:find("Default__AdaptiveTriggerSettings", 1, true) then return settings2 end end,
+    LoadAsset = function(p) loads2[#loads2 + 1] = p; loaded2 = true end,
+    FindAllOf = function(c) if c == "AdaptiveTriggerDataAsset" and loaded2 then return { asset } end return {} end,
+  }
+  layers(ue2).ensure_assets()
+  H.eq(loads2[1], "/Game/Data/Soft.Soft", "invalid-looking soft reference is still loaded")
+
+  -- gives up after ten attempts
+  local n3, t3 = 0, 0
+  local ue3 = { StaticFindObject = ue.StaticFindObject, LoadAsset = function() n3 = n3 + 1 end, FindAllOf = function() return {} end }
+  local g3 = layers(ue3, function() return t3 end)
+  for i = 1, 30 do g3.ensure_assets(); t3 = t3 + 31 end
+  H.eq(n3, 10, "stops retrying after ten attempts")
+
   -- LoadAsset missing or raising: no raise
   ue.LoadAsset = function() error("boom") end
   local gc = layers(ue, function() return 0 end)
@@ -153,6 +191,18 @@ do
   local gn = layers({ StaticFindObject = function() return fake_obj("ArkansasLightBarSubsystem", {}) end, FindAllOf = function() return {} end })
   gn.ensure_assets()
   H.eq(gn.assets().lightbar, nil, "no reference: stays unloaded")
+  -- a soft reference on the subsystem default object is loaded by path
+  local lb_loaded, lb_loads = false, {}
+  local cdo2 = fake_obj("ArkansasLightBarSubsystem", { LightBarDataAsset = setmetatable({}, { __index = function(_, k)
+    if k == "IsValid" then return function() return false end end
+    if k == "ToString" then return function() return "/Game/Data/ArkansasLightBar_DA.ArkansasLightBar_DA" end end
+    return placeholder()
+  end }) })
+  local gs2 = layers({ StaticFindObject = function() return cdo2 end, LoadAsset = function(p) lb_loads[#lb_loads + 1] = p; lb_loaded = true end,
+    FindAllOf = function(c) if c == "ArkansasLightBarData" and lb_loaded then return { bar } end return {} end })
+  gs2.ensure_assets()
+  H.eq(lb_loads[1], "/Game/Data/ArkansasLightBar_DA.ArkansasLightBar_DA", "light bar soft path loaded")
+  H.eq(gs2.assets().lightbar, bar, "light bar asset cached after loading")
 end
 
 -- the probe: safe with nothing, raises never, writes numbered files, writes nothing to the game
@@ -198,8 +248,9 @@ do
   -- a populated fake world
   writes = 0
   local enum = { ForEachName = function(self, cb) cb({ ToString = function() return "Feedback" end }, 1); cb({ ToString = function() return "Weapon" end }, 2) end, IsValid = function() return true end, GetFullName = function() return "Enum /Script/D11AdaptiveTriggers.EAdaptiveTriggerProfileType" end }
+  local ref_target = fake_obj("OwWeaponData", { Damage = 9 }, { path = "/Game/Data/RifleData.RifleData" })
   local map = {
-    ForEach = function(self, cb) cb("Rifle", { get = function() return 11 end }); cb("Pistol", { get = function() return 22 end }) end,
+    ForEach = function(self, cb) cb("Rifle", { get = function() return 11 end }); cb("Pistol", { get = function() return 22 end }); cb("Data", ref_target) end,
     Contains = function() return true end,
   }
   setmetatable(map, { __len = function() return 2 end })
@@ -221,6 +272,7 @@ do
   local text = table.concat(files[path].buf)
   H.truthy(text:find("Feedback = 1", 1, true) and text:find("Weapon = 2", 1, true), "enum names and values")
   H.truthy(text:find('["Rifle"] = 11', 1, true) and text:find('["Pistol"] = 22', 1, true), "every map key and value of a data asset")
+  H.truthy(text:find('["Data"] = object OwWeaponData /Game/Data/RifleData.RifleData', 1, true), "an object value in a map is an object, not a container")
   H.truthy(text:find("Health = 80", 1, true), "pawn property matching a keyword")
   H.truthy(text:find("bIsDead = false", 1, true), "false value kept")
   H.eq(text:find("Unrelated", 1, true), nil, "non-matching controller property omitted")

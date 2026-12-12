@@ -8,6 +8,7 @@ local is_real = require("ow2ds.game").is_real
 local M = {}
 
 -- Property types handled by name; any other type word falls back to looking at the value.
+local OBJECT_TYPES = { ObjectProperty = true, ObjectPtrProperty = true, WeakObjectProperty = true, LazyObjectProperty = true, ClassProperty = true, InterfaceProperty = true }
 local KNOWN = { ArrayProperty = true, MapProperty = true, StructProperty = true, SoftObjectProperty = true, SoftClassProperty = true }
 
 
@@ -45,6 +46,16 @@ function M.new(g, budget, opts)
   local function is_object(v)
     if type(v) ~= "userdata" and type(v) ~= "table" then return false end
     return g.safe("GetClass", function() return v:GetClass() end) ~= nil
+  end
+
+  -- A member counts only if it is a function: on a UObject, reading a member it lacks gives
+  -- the non-nil placeholder, which would otherwise make every object look like a container.
+  local function has_methods(v, ...)
+    for _, name in ipairs{ ... } do
+      local ok, m = pcall(function() return v[name] end)
+      if not ok or type(m) ~= "function" then return false end
+    end
+    return true
   end
 
   local function prim(v)
@@ -97,14 +108,15 @@ function M.new(g, budget, opts)
     local ptype = ctx.type
     local pv = prim(v)
     if pv then out(indent, label .. " = " .. pv); return end
-    if not is_real(v) then out(indent, label .. " = <absent>"); return end
+    -- Invalid objects stay: an unloaded reference is information. Only nil and the placeholder are absent.
+    if not is_real(v, true) then out(indent, label .. " = <absent>"); return end
 
     if ptype == "SoftObjectProperty" or ptype == "SoftClassProperty" then
       local path, how = g.soft_path(v)
       out(indent, ("%s = soft %s (read via %s)"):format(label, tostring(path), tostring(how)))
       return
     end
-    if ptype == "ArrayProperty" or (not KNOWN[ptype] and g.safe("is array", function() return v.ForEach ~= nil and v.GetArrayNum ~= nil end)) then
+    if ptype == "ArrayProperty" or (not KNOWN[ptype] and not OBJECT_TYPES[ptype] and has_methods(v, "ForEach", "GetArrayNum")) then
       local n = g.safe("array length", function() return #v end)
       out(indent, ("%s = array of %s"):format(label, tostring(n)))
       if depth >= max_depth then return end
@@ -118,7 +130,7 @@ function M.new(g, budget, opts)
       end)
       return
     end
-    if ptype == "MapProperty" or (not KNOWN[ptype] and g.safe("is map", function() return v.ForEach ~= nil and v.Contains ~= nil end)) then
+    if ptype == "MapProperty" or (not KNOWN[ptype] and not OBJECT_TYPES[ptype] and has_methods(v, "ForEach", "Contains")) then
       local n = g.safe("map length", function() return #v end)
       out(indent, ("%s = map of %s"):format(label, tostring(n)))
       if depth >= max_depth then return end
@@ -136,7 +148,7 @@ function M.new(g, budget, opts)
     end
     if is_object(v) then
       local fn = full_name(v)
-      out(indent, ("%s = object %s"):format(label, tostring(fn)))
+      out(indent, ("%s = object %s%s"):format(label, tostring(fn), g.valid(v) and "" or " (invalid or not loaded)"))
       if follow and depth < max_depth and fn and not seen[fn] then
         seen[fn] = true
         dump_object(v, indent + 1, { depth = depth + 1, follow = false, seen = seen })
@@ -177,7 +189,7 @@ function M.new(g, budget, opts)
           if budget:exhausted() then return true end
           local nm = g.text(g.safe("property name", function() return p:GetFName():ToString() end))
           if nm and (not o.filter or o.filter(nm)) then
-            value(nm, g.prop(obj, nm), { prop = p, type = type_of(p) }, o.depth or 1, indent, o.follow, seen)
+            value(nm, g.prop(obj, nm, true), { prop = p, type = type_of(p) }, o.depth or 1, indent, o.follow, seen)
           end
         end)
       end)

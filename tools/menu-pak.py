@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
-"""Builds the mod's settings pak from the player's own copy of the game: a fixed recipe, no judgement at run time.
+"""Builds the mod's menu pak from a copy of the game: a fixed recipe, no judgement at run time.
 
     menu-pak.py build --extracted DIR --usmap game.usmap --assetjson PATH --pakfile PATH --retoc PATH \\
-        --work DIR -o OUTDIR [--rows FILE]
+        --work DIR -o OUTDIR --game-build ID [--rows FILE] [--all-rows]
     menu-pak.py diff ORIGINAL.json REBUILT.json
 
-`build` reads three of the game's assets from DIR, a legacy (.uasset/.uexp) extraction in the game's own
-folder layout (`retoc to-legacy` writes one): the menu list, the settings collection, and one boolean
-setting used as the template for ours. For every row in the rows file it
-  - writes a new boolean setting asset, a copy of the template with our name, tag, strings and default;
+`build` reads the game's assets from DIR, a legacy (.uasset/.uexp) extraction in the game's own folder
+layout (`retoc to-legacy` writes one): the menu list, the settings collection, and one of the game's own
+settings per row kind (bool, float) used as the template for ours. For every row marked to ship (every
+row with --all-rows) it
+  - writes a new setting asset, a copy of the template with our name, tag, strings, default and range;
   - registers it in the settings collection, so the settings subsystem creates and saves its value;
-  - adds a SubsystemAsset item for it to the menu list, right after the row's `after` setting.
+  - adds a SubsystemAsset item for it to the menu list after the row's `after` setting (rows behind the
+    same setting keep the rows file's order).
 It then writes a Gameplay Tags ini naming each row's tag (the tag must be registered before the asset's
-SettingTag loads), puts the ini in a legacy .pak, and packs the three assets into an IoStore container
-beside it: OUTDIR/<pak_name>.utoc, .ucas and .pak.
+SettingTag loads), puts the ini in a legacy .pak, and packs the assets into an IoStore container beside
+it: OUTDIR/<pak_name>.utoc, .ucas and .pak, plus <pak_name>.json recording the Steam build id the
+extraction came from, the rows, and the files' SHA-256.
 
 `diff` compares two UAssetAPI JSON files by meaning rather than bytes: references are compared by the
 path they point to, so a round trip that renumbers imports shows no difference. It prints one line per
@@ -21,12 +24,14 @@ difference and exits 1 when there is any.
 
 The helpers it runs are built from this repo: tools/game-menu/assetjson (UAssetAPI, .uasset <-> JSON) and
 tools/game-menu/pakfile (repak, the ini pak), plus retoc for the container. The output holds edited
-copies of the game's own assets: it is built on the player's machine, kept local, never committed or
-shipped. Python 3, standard library only.
+copies of two of the game's assets: it is a release artefact, never committed, rebuilt after every game
+patch, and the only thing from the game that ships (AGENTS.md, "Game files"). Python 3, standard library
+only.
 """
 import argparse
 import copy
 import difflib
+import hashlib
 import json
 import os
 import shutil
@@ -35,6 +40,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_ROWS = os.path.join(HERE, "menu-pak-rows.json")
+STEAM_APP = 1449110
+CLASSES = {"bool": "OEIBooleanSetting", "float": "OEIFloatSetting"}
 
 
 class BuildError(Exception):
@@ -75,12 +82,12 @@ def add_imports(asset, row, what):
         raise BuildError("%s already imports %s" % (what, row["package"]))
     n = len(asset["Imports"])
     asset["Imports"].append({"$type": "UAssetAPI.Import, UAssetAPI", "ObjectName": row["name"], "OuterIndex": -(n + 2),
-                             "ClassPackage": "/Script/OEISettings", "ClassName": "OEIBooleanSetting",
+                             "ClassPackage": "/Script/OEISettings", "ClassName": CLASSES[row["kind"]],
                              "PackageName": None, "bImportOptional": False})
     asset["Imports"].append({"$type": "UAssetAPI.Import, UAssetAPI", "ObjectName": row["package"], "OuterIndex": 0,
                              "ClassPackage": "/Script/CoreUObject", "ClassName": "Package",
                              "PackageName": None, "bImportOptional": False})
-    for name in (row["name"], row["package"], "/Script/OEISettings", "OEIBooleanSetting", "/Script/CoreUObject", "Package"):
+    for name in (row["name"], row["package"], "/Script/OEISettings", CLASSES[row["kind"]], "/Script/CoreUObject", "Package"):
         ensure_name(asset, name)
     # The loader must create the setting object before it can fill a reference to it.
     only_export(asset, what)["CreateBeforeSerializationDependencies"].append(-(n + 1))
@@ -89,17 +96,29 @@ def add_imports(asset, row, what):
 
 # -- rows --------------------------------------------------------------------------------------------
 
+def is_number(v):
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
 def check_row(row):
-    need = ("id", "tag", "kind", "default", "name", "package", "display_name", "description", "after")
+    need = ("id", "tag", "kind", "default", "name", "package", "display_name", "description", "after", "ship")
     missing = [k for k in need if k not in row]
     if missing:
         raise BuildError("row %s: missing %s" % (row.get("id"), ", ".join(missing)))
-    if row["kind"] != "bool":
-        raise BuildError("row %s: only bool rows are built so far" % row["id"])
-    # The template's default is true and only that form has been read back; a false default changes how
-    # the unversioned property is written, which this recipe has not checked.
-    if row["default"] is not True:
-        raise BuildError("row %s: only a true default is built so far" % row["id"])
+    if row["kind"] not in CLASSES:
+        raise BuildError("row %s: kind must be bool or float" % row["id"])
+    if not isinstance(row["ship"], bool):
+        raise BuildError("row %s: ship must be true or false" % row["id"])
+    if row["kind"] == "bool" and not isinstance(row["default"], bool):
+        raise BuildError("row %s: a bool row's default must be true or false" % row["id"])
+    if row["kind"] == "float":
+        for k in ("min", "max", "step"):
+            if not is_number(row.get(k)):
+                raise BuildError("row %s: a float row needs a number %s" % (row["id"], k))
+        if not is_number(row["default"]):
+            raise BuildError("row %s: a float row's default must be a number" % row["id"])
+        if not (row["min"] < row["max"] and row["step"] > 0 and row["min"] <= row["default"] <= row["max"]):
+            raise BuildError("row %s: needs min < max, step > 0 and min <= default <= max" % row["id"])
     if not row["tag"].startswith("OEIUserSetting.DualSense."):
         raise BuildError("row %s: tag must be under OEIUserSetting.DualSense." % row["id"])
     if not row["package"].startswith("/Game/") or not row["package"].endswith("/" + row["name"]):
@@ -109,6 +128,11 @@ def check_row(row):
         if not (isinstance(v, list) and len(v) == 2 and all(isinstance(x, int) for x in v)):
             raise BuildError("row %s: %s must be [string table id, string id]" % (row["id"], k))
     return row
+
+
+def selected(rows, all_rows):
+    """The rows to build: those marked to ship, or every row for a test build."""
+    return [r for r in rows if all_rows or r["ship"]]
 
 
 def load_rows(path):
@@ -121,18 +145,22 @@ def load_rows(path):
 
 # -- the three edits ---------------------------------------------------------------------------------
 
-TEMPLATE_PROPS = ["bDefaultValue", "DisplayName", "Description", "SettingTag"]
+TEMPLATE_PROPS = {
+    "bool": ["bDefaultValue", "DisplayName", "Description", "SettingTag"],
+    "float": ["DefaultValue", "MinValue", "MaxValue", "StepSize", "DisplayName", "Description", "SettingTag"],
+}
 
 
 def setting_asset(template, row):
-    """A new boolean setting asset: the template with our name, package, tag, strings and default."""
+    """A new setting asset: the template of the row's kind with our name, package, tag, strings and values."""
     a = copy.deepcopy(template)
     exp = only_export(a, "template")
     cls = a["Imports"][-exp["ClassIndex"] - 1] if exp["ClassIndex"] < 0 else None
-    if not cls or cls["ObjectName"] != "OEIBooleanSetting":
-        raise BuildError("template is not an OEIBooleanSetting")
-    if [p["Name"] for p in exp["Data"]] != TEMPLATE_PROPS:
-        raise BuildError("template properties are %s, expected %s" % ([p["Name"] for p in exp["Data"]], TEMPLATE_PROPS))
+    if not cls or cls["ObjectName"] != CLASSES[row["kind"]]:
+        raise BuildError("template is not an %s" % CLASSES[row["kind"]])
+    want = TEMPLATE_PROPS[row["kind"]]
+    if [p["Name"] for p in exp["Data"]] != want:
+        raise BuildError("template properties are %s, expected %s" % ([p["Name"] for p in exp["Data"]], want))
     old_tag = member(member(exp, "SettingTag"), "TagName")["Value"]
     renames = {old_tag: row["tag"], exp["ObjectName"]: row["name"], a["FolderName"]: row["package"]}
     a["NameMap"] = [renames.get(n, n) for n in a["NameMap"]]
@@ -140,7 +168,16 @@ def setting_asset(template, row):
         ensure_name(a, n)
     a["FolderName"] = row["package"]
     exp["ObjectName"] = row["name"]
-    member(exp, "bDefaultValue")["Value"] = row["default"]
+    if row["kind"] == "bool":
+        if row["default"]:
+            member(exp, "bDefaultValue")["Value"] = True
+        else:
+            # Unversioned properties leave out a value equal to the class default, so the game's own
+            # off-by-default settings (UseAlternateShoulder, UseXboxSaves) have no bDefaultValue at all.
+            exp["Data"] = [p for p in exp["Data"] if p["Name"] != "bDefaultValue"]
+    else:
+        for prop_name, key in (("DefaultValue", "default"), ("MinValue", "min"), ("MaxValue", "max"), ("StepSize", "step")):
+            member(exp, prop_name)["Value"] = float(row[key])
     for prop_name, key in (("DisplayName", "display_name"), ("Description", "description")):
         loc = member(exp, prop_name)
         member(loc, "StringTableID")["Value"], member(loc, "StringID")["Value"] = row[key]
@@ -175,11 +212,12 @@ def setting_fields(it):
     return {p["Name"]: p for p in member(it, "SettingToBuild")["Value"]}
 
 
-def add_row(lst, row):
+def add_row(lst, row, skip=0):
     """The menu list with a SubsystemAsset item for the row right after its `after` setting.
 
     The new item is a copy of one of the list's own SubsystemAsset items, so every flag the game's
-    writer set on it is kept; only the asset reference changes."""
+    writer set on it is kept; only the asset reference changes. `skip` places it that many items further
+    down, after rows already added behind the same anchor."""
     out = copy.deepcopy(lst)
     items = all_items(out)
     anchors = [(arr, i) for arr, i in items if setting_fields(arr[i])["UserSettingToBuild"]["Value"] == row["after"]]
@@ -194,10 +232,27 @@ def add_row(lst, row):
     new = copy.deepcopy(samples[0])
     setting_fields(new)["SettingAssetToBuild"]["Value"] = index
     arr, at = anchors[0]
-    arr.insert(at + 1, new)
+    arr.insert(at + 1 + skip, new)
     for i, it in enumerate(arr):
         it["Name"] = str(i)
     return out
+
+
+def add_rows(lst, rows):
+    """The menu list with every row added; rows behind the same anchor keep their order in the rows file."""
+    placed = {}
+    for row in rows:
+        lst = add_row(lst, row, placed.get(row["after"], 0))
+        placed[row["after"]] = placed.get(row["after"], 0) + 1
+    return lst
+
+
+def stamp(game_build, rows, files):
+    """What the release records beside the pak: the game build it was made from, its rows, and file hashes."""
+    if not (isinstance(game_build, str) and game_build.isdigit()):
+        raise BuildError("game build must be Steam's numeric build id, got %r" % game_build)
+    return {"game_build": game_build, "steam_app": STEAM_APP, "rows": [r["id"] for r in rows],
+            "files": {name: hashlib.sha256(data).hexdigest() for name, data in sorted(files.items())}}
 
 
 def tags_ini(rows):
@@ -332,7 +387,11 @@ def write_json(path, data):
 
 def build(args):
     spec = load_rows(args.rows)
-    rows, assets, project = spec["rows"], spec["assets"], spec["project"]
+    rows = selected(spec["rows"], args.all_rows)
+    if not rows:
+        raise BuildError("no rows to build")
+    assets, project = spec["assets"], spec["project"]
+    stamp(args.game_build, rows, {})
     if os.path.exists(args.work) and os.listdir(args.work):
         raise BuildError("work directory %s is not empty" % args.work)
     src_json = os.path.join(args.work, "json-in")
@@ -341,9 +400,12 @@ def build(args):
     os.makedirs(src_json)
     aj = tool_cmd(args.assetjson)
 
+    sources = {"list": assets["list"], "collection": assets["collection"]}
+    for k in sorted({r["kind"] for r in rows}):
+        sources["template-" + k] = assets["templates"][k]
     loaded = {}
-    for key in ("list", "collection", "template"):
-        src = os.path.join(args.extracted, assets[key])
+    for key, rel in sorted(sources.items()):
+        src = os.path.join(args.extracted, rel)
         if not os.path.isfile(src):
             raise BuildError("missing %s in the extraction: %s" % (key, src))
         dst = os.path.join(src_json, key + ".json")
@@ -353,9 +415,9 @@ def build(args):
     lst, coll = loaded["list"], loaded["collection"]
     made = {}
     for row in rows:
-        made[package_file(row["package"], project)] = setting_asset(loaded["template"], row)
+        made[package_file(row["package"], project)] = setting_asset(loaded["template-" + row["kind"]], row)
         coll = register(coll, row)
-        lst = add_row(lst, row)
+    lst = add_rows(lst, rows)
     made[assets["list"]] = lst
     made[assets["collection"]] = coll
 
@@ -371,15 +433,21 @@ def build(args):
         f.write(tags_ini(rows))
     os.makedirs(args.out, exist_ok=True)
     base = os.path.join(args.out, spec["pak_name"])
-    for ext in (".pak", ".utoc", ".ucas"):
+    for ext in (".pak", ".utoc", ".ucas", ".json"):
         if os.path.exists(base + ext):
             raise BuildError("%s exists; remove it or choose another output directory" % (base + ext))
     # retoc keeps a .pak already beside the .utoc and only creates an empty one when there is none,
     # so the ini pak goes first.
     run([args.pakfile, "write", base + ".pak", "%s=%s" % (spec["tags_ini"], ini)])
     run([args.retoc, "to-zen", "--version", spec["engine"], stage, base + ".utoc"])
+    files = {}
     for ext in (".pak", ".utoc", ".ucas"):
-        print("%s%s %d bytes" % (base, ext, os.path.getsize(base + ext)))
+        with open(base + ext, "rb") as f:
+            files[spec["pak_name"] + ext] = f.read()
+        print("%s%s %d bytes" % (base, ext, len(files[spec["pak_name"] + ext])))
+    # The installer compares game_build with the installed game's Steam build id and warns on a mismatch.
+    write_json(base + ".json", stamp(args.game_build, rows, files))
+    print("%s.json rows %s, game build %s" % (base, ", ".join(r["id"] for r in rows), args.game_build))
 
 
 def main(argv):
@@ -394,6 +462,9 @@ def main(argv):
     b.add_argument("--work", required=True)
     b.add_argument("-o", "--out", required=True)
     b.add_argument("--rows", default=DEFAULT_ROWS)
+    b.add_argument("--game-build", required=True,
+                   help="Steam build id of the install the extraction came from (buildid in appmanifest_1449110.acf)")
+    b.add_argument("--all-rows", action="store_true", help="build every row, not only those marked to ship (test paks)")
     d = sub.add_parser("diff")
     d.add_argument("a")
     d.add_argument("b")

@@ -53,6 +53,8 @@ local function start()
   -- Features set to "observe" make their reads and send nothing; the observer says what they would have sent.
   local observer = require("ow2ds.observe").new{ modes = cfg, state_opts = state_opts }
   local mirror = require("ow2ds.game_settings").new()
+  local menu = require("ow2ds.menu_rows").new()
+  local menu_mode = settings_mod.mode(cfg.game_menu)
   local poller_mod = require("ow2ds.poller")
   local poller = poller_mod.new()
   local game = require("ow2ds.game").new{ ue = ue, log = L, bc = bc, clock = os.clock, trigger_feel = cfg.trigger_feel, rechamber = cfg.rechamber, beam_continuous = cfg.beam_continuous,
@@ -69,6 +71,7 @@ local function start()
       p:send("hello 1")
       for _, line in ipairs(state:replay()) do p:send(line) end
       for _, line in ipairs(mirror:replay()) do p:send(line) end
+      if menu_mode == "on" then for _, line in ipairs(menu:replay()) do p:send(line) end end
     end,
   }
 
@@ -83,6 +86,7 @@ local function start()
     { id = "pause", enabled = cfg.pause, after = 30 },
     { id = "rechamber", enabled = cfg.rechamber, after = 35 },
     { id = "block", enabled = cfg.block_feel, after = 40 },
+    { id = "game_menu", enabled = cfg.game_menu ~= false, after = 45 },
     -- No delay: the swap must beat the menus (see glyph_auto.lua).
     { id = "glyphs", enabled = cfg.glyphs, after = 0 },
   }, start_time)
@@ -200,6 +204,24 @@ local function start()
     for _, line in ipairs(out.lines) do L.info("game settings: " .. line); pipe:send(line) end
   end
 
+  -- Our menu rows change only in the menu too. The rows exist only with the menu pak, so every value
+  -- read is the player's own; the first reading is sent, then every change (menu_rows.lua).
+  local last_game_menu = nil
+  local function stage_game_menu()
+    local r = game.group_menu_rows()
+    if not r then L.once("info", "menu rows: the game's settings subsystem is not there yet"); return end
+    if next(r) == nil then L.once("info", "menu rows: none of our rows in the game's settings (menu pak not installed?); nothing to send") end
+    for _, line in ipairs(menu:observe(r)) do
+      if menu_mode == "on" then
+        L.info("menu rows: " .. line)
+        pipe:send(line)
+      else
+        L.info("observe: would send: " .. line)
+        if signal then pcall(signal.note, signal, "WOULD", "observe", "would send: " .. line) end
+      end
+    end
+  end
+
   -- Pause is read as often as release: a conversation or cutscene should free the triggers quickly.
   local ROTATION = { "release", "pause", "weapon", "release", "lightbar" }
   if cfg.block_feel then ROTATION[#ROTATION + 1] = "block" end
@@ -229,7 +251,7 @@ local function start()
       -- world has settled. While it has not, the triggers are held released (the game's level-transition reason).
       -- The controller is watched from the time the data stage would start (5 s), so that the world has
       -- settled by the time the first stage that reads below it activates.
-      local needs_world = now - start_time >= 5 and (cfg.release or cfg.triggers or cfg.lightbar or cfg.game_settings or cfg.pause or cfg.block_feel or cfg.dev_give or (watch and not watch.fired))
+      local needs_world = now - start_time >= 5 and (cfg.release or cfg.triggers or cfg.lightbar or cfg.game_settings or cfg.game_menu or cfg.pause or cfg.block_feel or cfg.dev_give or (watch and not watch.fired))
       local pc, pc_id
       if needs_world then pc, pc_id = game.controller() end
       world_ready = needs_world and settle:observe(now, pc_id) or false
@@ -261,6 +283,11 @@ local function start()
           and (last_game_settings == nil or now - last_game_settings >= GAME_SETTINGS_SECONDS) then
         last_game_settings = now
         run_stage("game_settings", stage_game_settings)
+      end
+      if world_ready and stager:active("game_menu", now)
+          and (last_game_menu == nil or now - last_game_menu >= GAME_SETTINGS_SECONDS) then
+        last_game_menu = now
+        run_stage("game_menu", stage_game_menu)
       end
       if stager:active("lightbar", now) then
         local lb = game.data().lightbar
@@ -369,8 +396,8 @@ local function start()
     end
   end
 
-  L.info(("started (data=%s triggers=%s trigger_feel=%s release=%s lightbar=%s pause=%s rechamber=%s block_feel=%s glyphs=%s game_settings=%s probe=%s lightbar_poison=%s lightbar_medkit=%s trace=%s); stages activate 5 s apart; the glyph swap starts at once"):format(
-    tostring(cfg.data), tostring(cfg.triggers), tostring(cfg.trigger_feel), tostring(cfg.release), tostring(cfg.lightbar), tostring(cfg.pause), tostring(cfg.rechamber), tostring(cfg.block_feel), tostring(cfg.glyphs), tostring(cfg.game_settings), tostring(cfg.probe),
+  L.info(("started (data=%s triggers=%s trigger_feel=%s release=%s lightbar=%s pause=%s rechamber=%s block_feel=%s glyphs=%s game_settings=%s game_menu=%s probe=%s lightbar_poison=%s lightbar_medkit=%s trace=%s); stages activate 5 s apart; the glyph swap starts at once"):format(
+    tostring(cfg.data), tostring(cfg.triggers), tostring(cfg.trigger_feel), tostring(cfg.release), tostring(cfg.lightbar), tostring(cfg.pause), tostring(cfg.rechamber), tostring(cfg.block_feel), tostring(cfg.glyphs), tostring(cfg.game_settings), tostring(cfg.game_menu), tostring(cfg.probe),
     tostring(cfg.lightbar_poison), tostring(cfg.lightbar_medkit), tostring(cfg.trace)))
 end
 

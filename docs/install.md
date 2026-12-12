@@ -2,7 +2,7 @@
 
 OW2 DualSense gives The Outer Worlds 2 (PC, Steam) native PlayStation 5 DualSense support. It talks to the controller itself, so you do not need DSX or Steam Input.
 
-No game files are included in the download and none are needed to use it. It adds a few files next to the game and removes cleanly (see [Uninstall](#uninstall)).
+The download carries one thing built from the game: the menu pak (`z_OW2DualSense_P`, in `Arkansas/Content/Paks/~mods`), which adds the DualSense rows to the game's Options menu. It holds edited copies of two of the game's menu lists and is made for one game build; the installer warns when your game's build is different. Everything else is the mod's own. It adds a few files next to the game and removes cleanly (see [Uninstall](#uninstall)).
 
 ## Status
 
@@ -44,7 +44,8 @@ Options, from a terminal in the unzipped folder (`powershell -ExecutionPolicy By
 |---|---|
 | `-DryRun` | Show what would happen and change nothing. |
 | `-GameDir <path>` | Use this game folder instead of looking in Steam. |
-| `-NoUE4SS` | Install only the DLL: input and rumble, no triggers, light bar states or prompts. |
+| `-NoUE4SS` | Install only the DLL: input and rumble, no triggers, light bar states or prompts. Also leaves out the menu pak. |
+| `-NoMenuPak` | Leave the DualSense rows out of the game's Options menu (and remove them if an earlier install added them). |
 | `-UE4SSTag <tag>` | Which RE-UE4SS release to download. The default is `experimental-latest`, the rolling build, because its settings for this game are newer than the last stable release (`v4.0.0`) carries. |
 | `-Probe` | Turn on the Lua mod's probe. |
 | `-SkipCheck` | Do not run `ow2ds_tool` at the end. |
@@ -264,6 +265,8 @@ Delete these from `Arkansas/Binaries/Win64/`:
 - `ow2ds.ini`
 - `ow2ds.log`
 - the `OW2DualSense` folder inside the UE4SS mods folder (`ue4ss/Mods/OW2DualSense`)
+
+and from `Arkansas/Content/Paks/~mods/`, if they are there, the four `z_OW2DualSense_P` files (`.pak`, `.utoc`, `.ucas`, `.json`), then the `~mods` folder if it is empty.
 
 Then turn Steam Input back on for the game if you want it.
 

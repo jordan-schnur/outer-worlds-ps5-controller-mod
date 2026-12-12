@@ -19,6 +19,11 @@ to an OW2DualSense-*.zip beside it.
 Install only the DLL (input and rumble). Skips UE4SS and the Lua mod, so no
 adaptive triggers, light bar states or PlayStation prompts.
 
+.PARAMETER NoMenuPak
+Do not install the menu pak (the DualSense rows in the game's Options menu), and
+remove it if an earlier install put it there. -NoUE4SS implies this: without the
+Lua mod nothing reads the rows.
+
 .PARAMETER UE4SSTag
 The RE-UE4SS release to download when UE4SS is missing. Defaults to
 experimental-latest; pass v4.0.0 for the last stable release.
@@ -45,6 +50,7 @@ param(
     [string]$GameDir,
     [string]$Zip,
     [switch]$NoUE4SS,
+    [switch]$NoMenuPak,
     # The rolling build, because its settings for this game (with the signatures
     # the game needs) are newer than the last stable release carries.
     [string]$UE4SSTag = 'experimental-latest',
@@ -71,6 +77,12 @@ $UE4SSRepo = 'UE4SS-RE/RE-UE4SS'
 $UE4SSConfigFolder = 'The Outer Worlds 2'
 # Written into the game's Win64 folder so uninstall knows what this script added.
 $MarkerName = 'ow2ds-install.json'
+$SteamAppId = '1449110'
+# The menu pak (AGENTS.md, "Game files"): edited copies of two of the game's menu assets plus our rows,
+# built for one game build. The .json beside it records that build and the files' hashes.
+$MenuPakRel = 'Arkansas\Content\Paks\~mods'
+$MenuPakName = 'z_OW2DualSense_P'
+$MenuPakFiles = @("$MenuPakName.pak", "$MenuPakName.utoc", "$MenuPakName.ucas", "$MenuPakName.json")
 
 function Say([string]$Text) { Write-Host $Text }
 function Step([string]$Text) { Write-Host "==> $Text" -ForegroundColor Cyan }
@@ -224,6 +236,73 @@ function Set-ProbeFlag([string]$ConfigPath) {
     if ($new -ne $text) { Set-Content -LiteralPath $ConfigPath -Value $new -NoNewline -Encoding ASCII }
 }
 
+function Get-GameBuild([string]$Game) {
+    # Steam writes the installed build into steamapps\appmanifest_<app id>.acf, two folders above the
+    # game (steamapps\common\TheOuterWorlds2). Returns $null for a copy Steam does not manage.
+    $common = Split-Path -Parent $Game
+    $steamapps = Split-Path -Parent $common
+    if (-not $steamapps) { return $null }
+    $acf = Join-Path $steamapps "appmanifest_$SteamAppId.acf"
+    if (-not (Test-Path -LiteralPath $acf)) { return $null }
+    foreach ($line in Get-Content -LiteralPath $acf) {
+        if ($line -match '^\s*"buildid"\s+"(\d+)"\s*$') { return $Matches[1] }
+    }
+    return $null
+}
+
+function Remove-MenuPak([string]$Game) {
+    $dir = Join-Path $Game $MenuPakRel
+    foreach ($name in $MenuPakFiles) {
+        $path = Join-Path $dir $name
+        if (Test-Path -LiteralPath $path) { Invoke-Change "delete $MenuPakRel\$name" { Remove-Item -LiteralPath $path -Force } }
+    }
+    # Other mods share ~mods, so it goes only when nothing else is left in it.
+    if ((Test-Path -LiteralPath $dir) -and @(Get-ChildItem -LiteralPath $dir -Force).Count -eq 0) {
+        Invoke-Change "delete the empty $MenuPakRel folder" { Remove-Item -LiteralPath $dir -Force }
+    }
+}
+
+function Install-MenuPak([string]$Game, [string]$Payload) {
+    # Returns the game build the pak was made for, or $null when no pak was installed.
+    $source = Join-Path $Payload $MenuPakRel
+    if (-not (Test-Path -LiteralPath (Join-Path $source "$MenuPakName.utoc"))) {
+        Step 'This release has no menu pak; the DualSense rows stay out of the game menu'
+        return $null
+    }
+    if ($NoUE4SS -or $NoMenuPak) {
+        Step 'Skipping the menu pak'
+        Remove-MenuPak $Game
+        return $null
+    }
+    Step "Installing the menu pak into $MenuPakRel"
+    foreach ($name in $MenuPakFiles) {
+        if (-not (Test-Path -LiteralPath (Join-Path $source $name))) { throw "The release's menu pak is incomplete: $name is missing." }
+    }
+    $stamp = Get-Content -LiteralPath (Join-Path $source "$MenuPakName.json") -Raw | ConvertFrom-Json
+    foreach ($name in $MenuPakFiles | Where-Object { $_ -notlike '*.json' }) {
+        $recorded = $stamp.files.PSObject.Properties[$name]
+        $have = Get-FileHashOrNull (Join-Path $source $name)
+        if ($null -eq $recorded -or [string]$recorded.Value -ne $have.ToLowerInvariant()) { throw "The release's menu pak is damaged: $name does not match its recorded hash." }
+    }
+    $dest = Join-Path $Game $MenuPakRel
+    Invoke-Change "copy the four $MenuPakName files" {
+        New-Item -ItemType Directory -Path $dest -Force | Out-Null
+        foreach ($name in $MenuPakFiles) { Copy-Item -LiteralPath (Join-Path $source $name) -Destination (Join-Path $dest $name) -Force }
+    }
+    # The pak holds copies of two of the game's own menu assets, so after a game update it may hide the
+    # update's menu changes or fail to load. Warn and carry on: the player decides.
+    $built = [string]$stamp.game_build
+    $installed = Get-GameBuild $Game
+    if ($null -eq $installed) {
+        Warn "Could not read the game's Steam build (no appmanifest_$SteamAppId.acf), so the menu pak, made for build $built, is not checked against it."
+    } elseif ($installed -ne $built) {
+        Warn "The menu pak was made for game build $built, and this game is build $installed. If the game misbehaves in Options, run uninstall or install with -NoMenuPak, and look for a newer release."
+    } else {
+        Say "  made for this game build ($installed)"
+    }
+    return $built
+}
+
 function Install-Mod([string]$Game) {
     $bin = Join-Path $Game $BinRel
     $payload = Get-Payload
@@ -279,6 +358,8 @@ function Install-Mod([string]$Game) {
         if ($Probe) { Invoke-Change 'turn on the probe in config.lua' { Set-ProbeFlag $userConfig } }
     }
 
+    $menuPakBuild = Install-MenuPak $Game $payload
+
     if (-not $DryRun) {
         $record = [ordered]@{
             version        = (Get-Item -LiteralPath $dll).VersionInfo.FileVersion
@@ -286,6 +367,8 @@ function Install-Mod([string]$Game) {
             installedUE4SS = $installedUE4SS
             ue4ssTag       = $(if ($installedUE4SS) { $UE4SSTag } else { $null })
             installedAt    = (Get-Date).ToString('s')
+            menuPak        = ($null -ne $menuPakBuild)
+            menuPakBuild   = $menuPakBuild
         }
         $record | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $bin $MarkerName) -Encoding ASCII
     }
@@ -325,6 +408,7 @@ function Uninstall-Mod([string]$Game) {
     $layout = Get-UE4SSLayout $bin
     $modDest = Join-Path (Join-Path $layout.Root 'Mods') $ModName
     if (Test-Path -LiteralPath $modDest) { Invoke-Change "delete $modDest" { Remove-Item -LiteralPath $modDest -Recurse -Force } }
+    Remove-MenuPak $Game
 
     if ($RemoveUE4SS) {
         if (-not [bool](Get-MarkerValue $marker 'installedUE4SS')) {

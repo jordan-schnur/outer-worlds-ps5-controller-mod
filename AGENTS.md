@@ -23,5 +23,9 @@ Before designing or tuning anything the player feels (adaptive triggers, rumble 
 - Work test-first. `core/` code gets a failing doctest before the implementation.
 - C++20, standard library only. No exceptions across module boundaries: parsers return `std::optional` or an error enum.
 - The DLL runs inside someone's game. Nothing in it may throw out of an exported function, block the game thread on device I/O, or crash when the controller is missing or unplugged.
-- Never commit game files, extracted assets or the `.recon/` string dumps.
+- Game files. Nothing from the game is committed, and nothing from the game ships, with one exception. The repo and every release stay free of extracted data, recordings (`ow2ds_trace_*.txt`, captures), the `.recon/` dumps, the game's `.usmap`, and the Oodle library.
+  - The exception is the menu pak (`z_OW2DualSense_P.pak`, `.utoc`, `.ucas`). It carries edited copies of two of the game's assets, `CombinedSettingsList` and `DefaultSettings`, plus our own setting assets and tag ini, and ships prebuilt in the free public release by the IC's decision of 2026-12-12 ("We don't want people having to build the stuff themselves. It should be a one click mod install.").
+  - It is a release artefact: built by `tools/menu-pak.py` from a fresh extraction, rebuilt after every game patch, put in the zip by `scripts/package.sh`, never committed.
+  - Open caution: nobody has checked the publisher's policy on mods that redistribute edited game assets, and distributing it in a paid release (Patreon or otherwise) is not decided. Do not put it behind a paywall until both are settled.
+- Use the terms in `GLOSSARY.md` (and its Avoid lists) in code, docs and anything players read.
 - Comments say why, not what.

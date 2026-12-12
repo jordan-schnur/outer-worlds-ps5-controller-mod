@@ -1,6 +1,6 @@
 # OW2 DualSense
 
-Native PS5 DualSense support for The Outer Worlds 2 on PC (Steam). No DSX and no Steam Input: the mod talks to the controller over HID itself, over USB or Bluetooth. No game files are included or needed.
+Native PS5 DualSense support for The Outer Worlds 2 on PC (Steam). No DSX and no Steam Input: the mod talks to the controller over HID itself, over USB or Bluetooth. The one thing in the download built from the game is the small menu pak that adds the DualSense rows to the game's Options menu (see `docs/install.md`).
 
 - Controller input and rumble through a drop-in `xinput1_4.dll`.
 - Adaptive triggers and light bar, driven from the profiles and light bar states the game already ships for PS5 (needs UE4SS).

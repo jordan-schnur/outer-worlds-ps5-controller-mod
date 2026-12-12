@@ -123,7 +123,35 @@ def settings_list():
 
 ROW = {"id": "triggers.enabled", "tag": "OEIUserSetting.DualSense.TriggersEnabled", "kind": "bool", "default": True,
        "name": "DS_TriggersEnabled", "package": "/Game/Mods/OW2DualSense/DS_TriggersEnabled",
-       "display_name": [1, 6564], "description": [1, 6565], "after": "EnableLightbar"}
+       "display_name": [1, 6564], "description": [1, 6565], "after": "EnableLightbar", "ship": True}
+FLOAT_ROW = {"id": "haptics.shot_kick_gain", "tag": "OEIUserSetting.DualSense.ShotKickStrength", "kind": "float",
+             "default": 0.6, "min": 0.0, "max": 1.0, "step": 0.05,
+             "name": "DS_ShotKickStrength", "package": "/Game/Mods/OW2DualSense/DS_ShotKickStrength",
+             "display_name": [1, 526], "description": [1, 526], "after": "EnableLightbar", "ship": False}
+OFF_ROW = dict(ROW, id="haptics.shot_kick", tag="OEIUserSetting.DualSense.ShotKick", default=False,
+               name="DS_ShotKick", package="/Game/Mods/OW2DualSense/DS_ShotKick", display_name=[1, 258],
+               description=[1, 258], ship=False)
+
+
+def float_template():
+    """A float setting asset like the game's own ones."""
+    path = "/Game/Settings/Sample/SampleScale"
+    def f(name, v):
+        return prop("Objects.FloatPropertyData", name, v)
+    return {
+        "NameMap": ["OEIUserSetting.Sample.Scale", "SampleScale", path, "/Script/CoreUObject", "Package",
+                    "/Script/OEISettings", "Class", "OEIFloatSetting", "Default__OEIFloatSetting"],
+        "FolderName": path,
+        "Imports": [imp("OEIFloatSetting", -2, "/Script/CoreUObject", "Class"),
+                    imp("/Script/OEISettings", 0, "/Script/CoreUObject", "Package")],
+        "Exports": [export("SampleScale", [
+            f("DefaultValue", 1.0), f("MinValue", 0.7), f("MaxValue", 1.3), f("StepSize", 0.01),
+            locstring("DisplayName", 1, 200),
+            locstring("Description", 1, 201),
+            prop("Structs.StructPropertyData", "SettingTag",
+                 [prop("Objects.NamePropertyData", "TagName", "OEIUserSetting.Sample.Scale")], StructType="GameplayTag"),
+        ])],
+    }
 
 
 def controller_items(lst):
@@ -140,20 +168,35 @@ def setting_of(it):
 class Rows(unittest.TestCase):
     def test_shipped_rows_file_loads(self):
         rows = mp.load_rows(mp.DEFAULT_ROWS)
-        self.assertEqual([r["id"] for r in rows["rows"]], ["triggers.enabled"])
+        self.assertEqual([r["id"] for r in rows["rows"]],
+                         ["triggers.enabled", "haptics.shot_kick", "haptics.shot_kick_gain", "haptics.gain", "lightbar.enabled"])
+        # Only the row the one-launch test covers ships until that test passes in the game.
+        self.assertEqual([r["id"] for r in rows["rows"] if r["ship"]], ["triggers.enabled"])
 
-    def test_shipped_row_tags_match_the_lua_reader(self):
+    def test_shipped_rows_match_the_lua_reader(self):
         with open(LUA_ROWS, encoding="utf-8") as f:
             lua = f.read()
-        lua_tags = set(re.findall(r'tag = "([^"]+)"', lua))
+        lua_rows = {t: (i, k) for t, k, i in re.findall(r'tag = "([^"]+)", kind = "(\w+)", id = "([^"]+)"', lua)}
         for r in mp.load_rows(mp.DEFAULT_ROWS)["rows"]:
-            self.assertIn(r["tag"], lua_tags)
+            self.assertEqual(lua_rows.get(r["tag"]), (r["id"], r["kind"]), r["id"])
+
+    def test_good_rows_pass(self):
+        for good in (ROW, OFF_ROW, FLOAT_ROW, dict(FLOAT_ROW, min=0, max=4, default=0.5, step=0.1)):
+            mp.check_row(good)
 
     def test_bad_rows_are_refused(self):
-        for bad in [dict(ROW, kind="float"), dict(ROW, default=False), dict(ROW, package="Game/x"),
-                    dict(ROW, display_name=[1]), dict(ROW, tag="Other.Tag"), {k: v for k, v in ROW.items() if k != "after"}]:
-            with self.assertRaises(mp.BuildError):
+        for bad in [dict(ROW, kind="int"), dict(ROW, default=1), dict(ROW, package="Game/x"),
+                    dict(ROW, display_name=[1]), dict(ROW, tag="Other.Tag"), {k: v for k, v in ROW.items() if k != "after"},
+                    {k: v for k, v in ROW.items() if k != "ship"},
+                    dict(FLOAT_ROW, min=1, max=0), dict(FLOAT_ROW, default=2), dict(FLOAT_ROW, step=0),
+                    dict(FLOAT_ROW, default=True), {k: v for k, v in FLOAT_ROW.items() if k != "step"}]:
+            with self.assertRaises(mp.BuildError, msg=str(bad)):
                 mp.check_row(bad)
+
+    def test_selection_ships_only_ship_rows_unless_all(self):
+        rows = [ROW, OFF_ROW, FLOAT_ROW]
+        self.assertEqual([r["id"] for r in mp.selected(rows, False)], ["triggers.enabled"])
+        self.assertEqual([r["id"] for r in mp.selected(rows, True)], [r["id"] for r in rows])
 
 
 class SettingAsset(unittest.TestCase):
@@ -184,6 +227,54 @@ class SettingAsset(unittest.TestCase):
         t["Imports"][0]["ObjectName"] = "OEIFloatSetting"
         with self.assertRaises(mp.BuildError):
             mp.setting_asset(t, ROW)
+
+
+class OtherKinds(unittest.TestCase):
+    def test_off_by_default_bool_leaves_out_the_default_as_the_game_does(self):
+        a = mp.setting_asset(template(), OFF_ROW)
+        names = [p["Name"] for p in a["Exports"][0]["Data"]]
+        self.assertEqual(names, ["DisplayName", "Description", "SettingTag"])
+
+    def test_float_carries_range_step_and_default(self):
+        a = mp.setting_asset(float_template(), FLOAT_ROW)
+        d = {p["Name"]: p["Value"] for p in a["Exports"][0]["Data"]}
+        self.assertEqual((d["DefaultValue"], d["MinValue"], d["MaxValue"], d["StepSize"]), (0.6, 0.0, 1.0, 0.05))
+        self.assertEqual(d["SettingTag"][0]["Value"], FLOAT_ROW["tag"])
+        self.assertEqual(a["FolderName"], FLOAT_ROW["package"])
+
+    def test_kind_and_template_must_agree(self):
+        with self.assertRaises(mp.BuildError):
+            mp.setting_asset(template(), FLOAT_ROW)
+        with self.assertRaises(mp.BuildError):
+            mp.setting_asset(float_template(), ROW)
+
+    def test_float_import_names_the_float_class(self):
+        c = mp.register(collection(), FLOAT_ROW)
+        self.assertEqual(c["Imports"][4]["ClassName"], "OEIFloatSetting")
+        self.assertIn("OEIFloatSetting", c["NameMap"])
+
+    def test_several_rows_after_one_anchor_keep_file_order(self):
+        lst = mp.add_rows(settings_list(), [ROW, OFF_ROW, FLOAT_ROW])
+        items = controller_items(lst)
+        self.assertEqual([it["Name"] for it in items], [str(i) for i in range(7)])
+        refs = [setting_of(it)["SettingAssetToBuild"] for it in items]
+        self.assertEqual(refs, [0, 0, 0, -5, -7, -9, 0])
+        self.assertEqual([lst["Imports"][-r - 1]["ObjectName"] for r in refs[3:6]],
+                         ["DS_TriggersEnabled", "DS_ShotKick", "DS_ShotKickStrength"])
+
+
+class Stamp(unittest.TestCase):
+    def test_records_build_rows_and_hashes(self):
+        st = mp.stamp("26780545", [ROW], {"z.pak": b"a", "z.utoc": b"b"})
+        self.assertEqual(st["game_build"], "26780545")
+        self.assertEqual(st["steam_app"], 1449110)
+        self.assertEqual(st["rows"], ["triggers.enabled"])
+        self.assertEqual(st["files"]["z.pak"], "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb")
+
+    def test_build_id_must_be_digits(self):
+        for bad in ("", "abc", "12 3"):
+            with self.assertRaises(mp.BuildError):
+                mp.stamp(bad, [ROW], {})
 
 
 class Register(unittest.TestCase):

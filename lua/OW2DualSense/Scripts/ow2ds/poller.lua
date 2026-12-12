@@ -24,12 +24,13 @@ local FLAGS = {
   { "reloading", "reload_start", "reload_end" },
   { "holstered", "holster", "unholster" },
   { "empty", "empty_start", "empty_end" },
+  { "rechambering", "rechamber_start", "rechamber_end" },
   { "paused", "pause", "unpause" },
   { "dead", "death", "revive" },
   { "loading", "level_change", "level_entered" },
 }
 
--- snapshot: { weapon = { id, fire, aim, disabled, feel }|nil, reloading, holstered, paused, dead, loading,
+-- snapshot: { weapon = { id, fire, aim, disabled, feel }|nil, reloading, holstered, empty, rechambering, paused, dead, loading,
 --             bars = { name = data }|nil, default = rgb|nil, weapon_known = bool }
 -- weapon_known false means the weapon lookup itself failed this poll (kept distinct from "no weapon").
 function Poller:events(snap)

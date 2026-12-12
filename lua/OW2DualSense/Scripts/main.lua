@@ -40,7 +40,7 @@ local function start()
   local state = require("ow2ds.state").new{ default_lightbar = cfg.default_lightbar }
   local mirror = require("ow2ds.game_settings").new()
   local poller = require("ow2ds.poller").new()
-  local game = require("ow2ds.game").new{ ue = ue, log = L, bc = bc, clock = os.clock, trigger_feel = cfg.trigger_feel }
+  local game = require("ow2ds.game").new{ ue = ue, log = L, bc = bc, clock = os.clock, trigger_feel = cfg.trigger_feel, rechamber = cfg.rechamber }
   local tabledump = require("ow2ds.tabledump")
 
   local pipe
@@ -65,6 +65,7 @@ local function start()
     { id = "lightbar", enabled = cfg.lightbar, after = 20 },
     { id = "game_settings", enabled = cfg.game_settings, after = 25 },
     { id = "pause", enabled = cfg.pause, after = 30 },
+    { id = "rechamber", enabled = cfg.rechamber, after = 35 },
     -- No delay: the swap must beat the menus (see glyph_auto.lua).
     { id = "glyphs", enabled = cfg.glyphs, after = 0 },
   }, start_time)
@@ -214,7 +215,10 @@ local function start()
       world_ready = needs_world and settle:observe(now, pc_id) or false
       -- GlobalUIData is not owned by a level, so a level change only makes the re-check due at once;
       -- it does not wait for the settle period.
-      if pc_id and pc_id ~= last_pc_id and glyphs then glyphs.level_changed() end
+      if pc_id and pc_id ~= last_pc_id then
+        game.level_changed()
+        if glyphs then glyphs.level_changed() end
+      end
       if pc_id ~= nil or needs_world then last_pc_id = pc_id end
       local snap = { weapon_known = false }
       if needs_world then snap.loading = not world_ready end
@@ -227,6 +231,10 @@ local function start()
         elseif group == "weapon" and stager:active("triggers", now) then run_stage("triggers", function() merge(snap, game.group_weapon(pc)) end)
         elseif group == "pause" and stager:active("pause", now) then run_stage("pause", function() merge(snap, game.group_pause(pc, { cinematic = cfg.pause_cinematic })) end)
         elseif group == "lightbar" and stager:active("lightbar", now) then run_stage("lightbar", function() merge(snap, game.group_lightbar(pc)) end) end
+      end
+      -- A weapon that cycles its action after each shot is followed every tick, not once a rotation.
+      if world_ready and game.watching_rechamber() and stager:active("rechamber", now) then
+        run_stage("rechamber", function() merge(snap, game.group_rechamber(pc)) end)
       end
       if world_ready and stager:active("game_settings", now)
           and (last_game_settings == nil or now - last_game_settings >= GAME_SETTINGS_SECONDS) then
@@ -296,8 +304,8 @@ local function start()
   end
   if cfg.glyphs and glyphs then bind_key("F7", "glyphs: press F7 to restore the Xbox icons (again to swap)", function() glyphs.toggle(report_dir) end) end
 
-  L.info(("started (data=%s triggers=%s trigger_feel=%s release=%s lightbar=%s pause=%s glyphs=%s game_settings=%s probe=%s); stages activate 5 s apart; the glyph swap starts at once"):format(
-    tostring(cfg.data), tostring(cfg.triggers), tostring(cfg.trigger_feel), tostring(cfg.release), tostring(cfg.lightbar), tostring(cfg.pause), tostring(cfg.glyphs), tostring(cfg.game_settings), tostring(cfg.probe)))
+  L.info(("started (data=%s triggers=%s trigger_feel=%s release=%s lightbar=%s pause=%s rechamber=%s glyphs=%s game_settings=%s probe=%s); stages activate 5 s apart; the glyph swap starts at once"):format(
+    tostring(cfg.data), tostring(cfg.triggers), tostring(cfg.trigger_feel), tostring(cfg.release), tostring(cfg.lightbar), tostring(cfg.pause), tostring(cfg.rechamber), tostring(cfg.glyphs), tostring(cfg.game_settings), tostring(cfg.probe)))
 end
 
 local ok, err = pcall(start)

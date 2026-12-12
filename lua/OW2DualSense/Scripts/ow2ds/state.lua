@@ -24,6 +24,9 @@ local HOLD_EVENTS = {
   level_change = { "level", true }, level_entered = { "level", false },
   -- An empty magazine releases only the fire trigger (design guide rule 2); the aim trigger stays.
   empty_start = { "empty", true }, empty_end = { "empty", false },
+  -- A weapon cycling its action after each shot cannot fire, so its fire trigger goes slack until it is
+  -- ready, the same cue as an empty magazine (design guide T2; docs/lua-mod.md, "Rechamber").
+  rechamber_start = { "rechamber", true }, rechamber_end = { "rechamber", false },
 }
 
 -- When light bar states overlap, the higher one shows. The order is the design guide's
@@ -52,7 +55,7 @@ function State:_trigger_line(side)
   local off = "trigger " .. side .. " off"
   local w = self.weapon
   if self:_held() or not w or w.disabled then return off end
-  if side == "right" and self.holds.empty then return off end
+  if side == "right" and (self.holds.empty or self.holds.rechamber) then return off end
   return profile.to_line(side, side == "right" and w.fire or w.aim)
 end
 

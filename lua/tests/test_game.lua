@@ -34,7 +34,8 @@ local U = {}
 local function mode_cls(leaf) -- FireMode_Handgun_C > FireMode_Base_C > FireMode > RangedMode > WeaponMode
   local wm = F.class("Class /Script/Arkansas.WeaponMode", {})
   local rm = F.class("Class /Script/Arkansas.RangedMode", {}, wm)
-  local fm = F.class("Class /Script/Arkansas.FireMode", { { "FireMode", "EnumProperty" } }, rm)
+  local fm = F.class("Class /Script/Arkansas.FireMode", { { "FireMode", "EnumProperty" }, { "bRequiresReChamberOnFire", "BoolProperty" }, { "ReChamberTime", "FloatProperty" },
+    { "bUseAlternateADSRechamberTime", "BoolProperty" }, { "ADSRechamberTime", "FloatProperty" } }, rm)
   local base = F.class("BlueprintGeneratedClass /Game/Blueprints/WEAP/WeaponModes/FireMode_Base.FireMode_Base_C", {}, fm)
   return F.class("BlueprintGeneratedClass /Game/Blueprints/WEAP/WeaponModes/Variants/" .. leaf .. "." .. leaf, {}, base)
 end
@@ -43,7 +44,7 @@ local function melee_cls()
   local mm = F.class("Class /Script/Arkansas.MeleeMode", {}, wm)
   return F.class("BlueprintGeneratedClass /Game/Blueprints/WEAP/WeaponModes/MeleeMode_Light.MeleeMode_Light_C", {}, mm)
 end
-local weapon_cls = F.class("Class /Script/Arkansas.Weapon", { { "Name", "StructProperty" }, { "PrimaryMode", "ObjectProperty" } }, nil, { "IsReloading", "IsHolstered", "IsEmptyAndNeedsReload" })
+local weapon_cls = F.class("Class /Script/Arkansas.Weapon", { { "Name", "StructProperty" }, { "PrimaryMode", "ObjectProperty" } }, nil, { "IsReloading", "IsHolstered", "IsEmptyAndNeedsReload", "IsRechambering" })
 local equip_cls = F.class("Class /Script/Arkansas.EquipmentComponent", { { "EquippedWeapon", "ObjectProperty" }, { "EquippedGadget", "ObjectProperty" } }, nil, { "IsUsingNRayScanner", "IsGadgetActivated" })
 local health_cls = F.class("Class /Script/Arkansas.HealthComponent", {}, nil, { "GetStateOfBeing" })
 local ttd_cls = F.class("Class /Script/Arkansas.TacticalTimeDilationComponent", {}, nil, { "IsTTDActive" })
@@ -69,10 +70,11 @@ local NULL = F.object({}, { path = "None", cls = pc_cls, invalid = true })  -- a
 
 local function world(over)
   over = over or {}
-  local w = { reloading = false, holstered = false, empty = false, state = 0, ttd = false, nray = false, gadget_active = false, paused = false, fire_mode = 4 }
+  local w = { reloading = false, holstered = false, empty = false, rechambering = false, state = 0, ttd = false, nray = false, gadget_active = false, paused = false, fire_mode = 4 }
   w.weapon = obj("Weapon_PI_Standard_C /Game/Maps/L.L:PersistentLevel.Pawn.Inventory.Weapon_PI_Standard_C_0", weapon_cls, {
     Name = { StringTableID = 7, StringID = 99, StringTableName = "Items" },
-    PrimaryMode = obj("FireMode_Handgun_C /Game/.../FireMode_Hndgn_C_0", over.mode_cls or mode_cls("FireMode_Handgun_C"), { FireMode = over.fire_mode or 4 }),
+    PrimaryMode = obj("FireMode_Handgun_C /Game/.../FireMode_Hndgn_C_0", over.mode_cls or mode_cls("FireMode_Handgun_C"), over.mode_data or { FireMode = over.fire_mode or 4 }),
+    IsRechambering = function() return w.rechambering end,
     IsReloading = function() return w.reloading end, IsHolstered = function() return w.holstered end,
     IsEmptyAndNeedsReload = function() return w.empty end,
   })
@@ -196,6 +198,54 @@ do
   local w5 = world(); local old = w5.ue.FindAllOf; w5.ue.FindAllOf = function(c) asked = true; return old(c) end
   local g5 = make(w5); g5.group_pause((g5.controller()), { cinematic = true })
   H.eq(asked, false, "no FindAllOf in the pause group")
+end
+
+-- 1c. rechamber: found by the weapon group, followed by its own fast group ---------------------------------------
+do
+  local function setup(mode_data, flag, deny)
+    local w = world{ mode_data = mode_data }
+    crumbs, files, printed = {}, {}, {}
+    if deny then files["D/ow2ds_denylist.txt"] = deny end
+    local bc = bc_mod.new{ open = open, dir = "D/", log = L }; bc:start()
+    return w, game_mod.new{ ue = w.ue, log = L, bc = bc, clock = function() return 0 end, rechamber = flag ~= false }
+  end
+  local tactical = { FireMode = 4, bRequiresReChamberOnFire = true, ReChamberTime = 0.82, bUseAlternateADSRechamberTime = false, ADSRechamberTime = 0 }
+  local w, g = setup(tactical)
+  H.eq(g.watching_rechamber(), false, "nothing is followed before the weapon group has run")
+  local s = g.group_weapon((g.controller()))
+  H.eq(g.watching_rechamber(), true, "a 0.82 s rechamber weapon is followed")
+  H.eq(s.rechambering, nil, "the weapon group leaves the live value to the fast group")
+  H.eq(g.group_rechamber((g.controller())).rechambering, false, "ready")
+  w.rechambering = true
+  H.eq(g.group_rechamber((g.controller())).rechambering, true, "IsRechambering")
+  local seen = {}; for _, id in ipairs(crumb_ids()) do seen[id] = true end
+  for _, id in ipairs{ "weapon.rechamber.req", "weapon.rechamber.time", "weapon.rechamber.altads", "weapon.rechamber.adstime", "rechamber.state" } do
+    H.truthy(seen[id], "breadcrumb written before step " .. id)
+  end
+  g.level_changed()
+  H.eq(g.watching_rechamber(), false, "a level change drops the watch until the weapon is read again")
+  H.eq(next(g.group_rechamber((g.controller()))), nil, "and the fast group reads nothing")
+  -- a short cycle, a weapon that does not rechamber, and a read that fails: not followed, and a stuck state is cleared
+  for _, case in ipairs{
+    { { FireMode = 4, bRequiresReChamberOnFire = true, ReChamberTime = 0.5 }, "0.5 s" },
+    { { FireMode = 4, bRequiresReChamberOnFire = false, ReChamberTime = 2 }, "does not rechamber" },
+    { { FireMode = 4 }, "members unreadable" },
+  } do
+    local w2, g2 = setup(case[1])
+    local s2 = g2.group_weapon((g2.controller()))
+    H.eq(g2.watching_rechamber(), false, "not followed: " .. case[2])
+    H.eq(s2.rechambering, false, "and not held: " .. case[2])
+  end
+  -- the flag off: nothing is read for it
+  local w3, g3 = setup(tactical, false)
+  local s3 = g3.group_weapon((g3.controller()))
+  H.eq(g3.watching_rechamber(), false, "flag off: not followed")
+  local ids3 = {}; for _, id in ipairs(crumb_ids()) do ids3[id] = true end
+  H.eq(ids3["weapon.rechamber.req"], nil, "flag off: the mode's rechamber members are not read")
+  -- a denied step is a fail-safe off
+  local w4, g4 = setup(tactical, true, "weapon.rechamber.time\n")
+  g4.group_weapon((g4.controller()))
+  H.eq(g4.watching_rechamber(), false, "a denied read means not followed")
 end
 
 -- 2. weapon group: fire mode to profiles, custom by name, melee ---------------------------------------------

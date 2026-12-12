@@ -1,0 +1,20 @@
+package.path = (arg[0]:match("^(.*)[/\\]") or ".") .. "/?.lua;" .. package.path
+local H = require("helper")
+local rechamber = require("ow2ds.rechamber")
+
+-- the weapon stats: 0.82 s tactical rifle, 0.5 s pump shotgun, 1.1 s and 1.8 s snipers, 0.066 s Versatile pistol
+H.eq(rechamber.engage({ requires = true, time = 0.82 }), true, "tactical rifle (0.82 s) is followed")
+H.eq(rechamber.engage({ requires = true, time = 1.1 }), true, "accurate sniper (1.1 s)")
+H.eq(rechamber.engage({ requires = true, time = 1.8 }), true, "damage sniper (1.8 s)")
+H.eq(rechamber.engage({ requires = true, time = 0.5 }), false, "pump shotgun (0.5 s): a 250 ms poll sees it late and loses it early")
+H.eq(rechamber.engage({ requires = true, time = 0.066 }), false, "Versatile pistol (0.066 s): shorter than a poll")
+H.eq(rechamber.engage({ requires = false, time = 2 }), false, "no rechamber on fire")
+H.eq(rechamber.engage({ requires = nil, time = 2 }), false, "unknown whether it rechambers")
+H.eq(rechamber.engage({ requires = true }), false, "unknown cycle time")
+H.eq(rechamber.engage({ requires = true, time = 1, ads_alt = true, ads_time = 0.1 }), false, "an aimed cycle that short would flutter")
+H.eq(rechamber.engage({ requires = true, time = 1, ads_alt = true, ads_time = 1.5 }), true, "a longer aimed cycle is fine")
+H.eq(rechamber.engage({ requires = true, time = 1, ads_alt = false, ads_time = 0.1 }), true, "the aimed time counts only when the game uses it")
+H.eq(rechamber.engage({ requires = true, time = 0 / 0 }), false, "NaN")
+H.eq(rechamber.engage({ requires = true, time = 0.8 }, 0.9), false, "the floor is a parameter")
+H.eq(rechamber.engage(nil), false, "nothing")
+H.done("rechamber")

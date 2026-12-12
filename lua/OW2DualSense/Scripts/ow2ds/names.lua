@@ -65,6 +65,12 @@ M.props = {
   bIsInPlayerConversation = "Arkansas.hpp:22209 UFPVAnimInstance (bool)",
   bIsInTerminalConversation = "Arkansas.hpp:22210 UFPVAnimInstance (bool)",
   bIsInCinematicMode = "Arkansas.hpp:33172 UPlayerTPVAnimInstance (bool)",
+  -- Gap 3 (rechamber). All four on UFireMode, read from the PrimaryMode object the weapon group already
+  -- holds: Arkansas.hpp:22425, 22427, 22428, 22429; dump 55210, 55212 to 55214.
+  bRequiresReChamberOnFire = "Arkansas.hpp:22425 UFireMode (bool)",
+  ReChamberTime = "Arkansas.hpp:22427 UFireMode (float, seconds)",
+  bUseAlternateADSRechamberTime = "Arkansas.hpp:22428 UFireMode (bool)",
+  ADSRechamberTime = "Arkansas.hpp:22429 UFireMode (float, seconds)",
   XboxControllerData = "Arkansas.hpp UGlobalUIData (UIndianaUIControllerIconsData*)",
   SonyControllerData = "Arkansas.hpp UGlobalUIData (UIndianaUIControllerIconsData*)",
   PCMouseData = "Arkansas.hpp UGlobalUIData (UIndianaUIControllerIconsData*)",
@@ -95,6 +101,7 @@ M.callable = {
   IsTTDActive = { "TacticalTimeDilationComponent", "bool" },
   IsUsingNRayScanner = { "EquipmentComponent", "bool" },
   IsGadgetActivated = { "EquipmentComponent", "bool" },
+  IsRechambering = { "Weapon", "bool" },  -- Arkansas.hpp:39748; dump 74683, 74684: ReturnValue (bool) is its only parameter
 }
 
 -- Class-name fragments looked for in a class chain read from the game.

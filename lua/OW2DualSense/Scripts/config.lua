@@ -10,6 +10,7 @@ return {
   lightbar = true,    -- (d) light bar default colour and states
   pause = true,       -- (g) conversations and cutscenes: release the triggers, pause the audio haptics, hold the light bar steady
   pause_cinematic = true, -- (g) within pause: also follow the cutscene flag on the third-person animation instance
+  rechamber = true,   -- (h) release the fire trigger while a slow-cycling weapon (the tactical rifle, the snipers) rechambers after a shot
   glyphs = true,      -- (e) PlayStation button prompts: swaps the game's Xbox icon data for its Sony data, F7 restores
   game_settings = false, -- (f) follow the game's own Rumble, Adaptive Triggers and Light Bar rows once you change one (untested; see docs/settings-integration.md)
   probe = false,      -- write numbered reports of what the game exposes: F8, or 20 s after the player appears

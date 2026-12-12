@@ -205,7 +205,7 @@ do
   H.truthy(table.concat(env.written, "", n + 1):find("trigger right weapon 4 6 6\n", 1, true), "back after it returns and settles")
   local stages = {}
   for _, m in ipairs(env.printed) do local s = m:match("stage active: (%w+)"); if s then stages[#stages + 1] = s end end
-  H.list_eq(stages, { "data", "triggers", "release", "lightbar", "pause" }, "enabled stages activate in order (glyphs is off in this config)")
+  H.list_eq(stages, { "data", "triggers", "release", "lightbar", "pause", "rechamber" }, "enabled stages activate in order (glyphs is off in this config)")
   H.eq(crumb(), "idle", "breadcrumb idle between polls")
 end
 
@@ -254,6 +254,36 @@ do
   got = table.concat(env.written, "", n + 1)
   H.truthy(got:find("trigger right weapon 4 6 6\n", 1, true), "its end restores the trigger")
   H.truthy(got:find("haptics resume\n", 1, true), "and the haptics")
+end
+
+-- 4d. a slow rechamber releases the fire trigger within a poll, and the click returns when the cycle ends
+do
+  clock_now = 1000
+  local w = world()
+  w.cycling = false
+  local wm = F.class("Class /Script/Arkansas.WeaponMode", {})
+  local fm = F.class("Class /Script/Arkansas.FireMode", { { "FireMode", "EnumProperty" }, { "bRequiresReChamberOnFire", "BoolProperty" }, { "ReChamberTime", "FloatProperty" },
+    { "bUseAlternateADSRechamberTime", "BoolProperty" }, { "ADSRechamberTime", "FloatProperty" } }, F.class("Class /Script/Arkansas.RangedMode", {}, wm))
+  local mode_cls = F.class("BlueprintGeneratedClass /Game/FireMode_LongGun.FireMode_LongGun_C", {}, fm)
+  local weapon_cls = F.class("Class /Script/Arkansas.Weapon", { { "Name", "StructProperty" }, { "PrimaryMode", "ObjectProperty" } }, nil, { "IsReloading", "IsHolstered", "IsEmptyAndNeedsReload", "IsRechambering" })
+  local equip_cls = F.class("Class /Script/Arkansas.EquipmentComponent", { { "EquippedWeapon", "ObjectProperty" } }, nil, { "IsUsingNRayScanner", "IsGadgetActivated" })
+  local pawn_cls = F.class("Class /Game/Pawn.Pawn_C", { { "EquipmentComponent", "ObjectProperty" } })
+  local pc_cls = F.class("Class /Game/PC.PC_C", { { "Pawn", "ObjectProperty" } })
+  local weapon = F.object({ Name = { StringTableID = 1, StringID = 1, StringTableName = "None" },
+    PrimaryMode = F.object({ FireMode = 4, bRequiresReChamberOnFire = true, ReChamberTime = 0.82, bUseAlternateADSRechamberTime = false, ADSRechamberTime = 0 }, { path = "FireMode_LongGun_C /m", cls = mode_cls }),
+    IsReloading = function() return false end, IsHolstered = function() return false end, IsEmptyAndNeedsReload = function() return false end,
+    IsRechambering = function() return w.cycling end }, { path = "Weapon_MR_Tactical_C /w", cls = weapon_cls })
+  w.pc = F.object({ Pawn = F.object({ EquipmentComponent = F.object({ EquippedWeapon = weapon }, { path = "Eq /e", cls = equip_cls }) }, { path = "Pawn /p", cls = pawn_cls }) },
+    { path = "IndianaPlayerController_BP_C /Game/Maps/L.L:PersistentLevel.PC_1", cls = pc_cls })
+  run(w.ue, { config = { probe = false, glyphs = false }, files = { [DATA_PATH_KEY] = DATA_FILE } })
+  ticks(180, 0.25)     -- 45 s: every stage is active
+  H.truthy(table.concat(env.written, ""):find("trigger right weapon 4 6 6\n", 1, true), "ready: the trigger is armed")
+  local n = #env.written
+  w.cycling = true; ticks(2, 0.25)
+  H.truthy(table.concat(env.written, "", n + 1):find("trigger right off\n", 1, true), "within two ticks of a rechamber the fire trigger is released")
+  n = #env.written
+  w.cycling = false; ticks(2, 0.25)
+  H.truthy(table.concat(env.written, "", n + 1):find("trigger right weapon 4 6 6\n", 1, true), "and the click is back within two ticks of the cycle's end")
 end
 
 -- 5. a stage's flag switches it off and the others still run; in-game loading is off unless asked for ------------------------------

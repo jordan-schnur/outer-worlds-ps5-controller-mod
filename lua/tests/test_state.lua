@@ -109,6 +109,22 @@ do
   feed(T, { type = "equip", fire = semi, feel = auto })
   H.list_eq(T:replay(), sorted(F_AUTO, R_SEMI), "replay after reconnect resends the feel")
 end
+-- rechamber: the weapon is cycling after a shot; the fire trigger goes slack until it is ready (as for an empty magazine)
+do
+  local R = state.new()
+  feed(R, { type = "equip", fire = semi, aim = aim })
+  H.list_eq(feed(R, { type = "rechamber_start" }), { R_OFF }, "rechamber releases the fire trigger")
+  H.list_eq(feed(R, { type = "rechamber_start" }), {}, "once")
+  H.list_eq(feed(R, { type = "rechamber_end" }), { R_SEMI }, "the click returns when the cycle ends")
+  feed(R, { type = "empty_start" })
+  H.list_eq(feed(R, { type = "rechamber_start" }), {}, "already released for an empty magazine")
+  H.list_eq(feed(R, { type = "empty_end" }), {}, "still cycling")
+  H.list_eq(feed(R, { type = "rechamber_end" }), { R_SEMI }, "then back")
+  H.list_eq(feed(R, { type = "rechamber_start" }), { R_OFF }, "again")
+  H.list_eq(feed(R, { type = "unequip" }), { L_OFF }, "unequip: the aim trigger goes too")
+  H.list_eq(feed(R, { type = "equip", fire = semi, aim = aim }), { L_AIM }, "a cycle in progress at equip keeps the fire trigger off")
+end
+
 -- pause (menu, conversation, cutscene): triggers released, haptics paused, light bar held steady
 do
   local P2 = state.new()

@@ -10,6 +10,7 @@ local names = require("ow2ds.names")
 local modes = require("ow2ds.modes")
 local datatables = require("ow2ds.datatables")
 local feel = require("ow2ds.feel")
+local rechamber = require("ow2ds.rechamber")
 
 local M = {}
 
@@ -37,6 +38,7 @@ local MAX_LOAD_ATTEMPTS = 10
 function M.new(env)
   local ue, log, bc = env.ue or {}, env.log, env.bc
   local trigger_feel = env.trigger_feel == true
+  local follow_rechamber = env.rechamber == true
   local clock = env.clock or os.clock
   local self = {}
   local trace = nil
@@ -507,8 +509,19 @@ function M.new(env)
   local last_feel = { id = nil, values = {} }
 
   -- The equipped weapon and the trigger profiles that go with it.
+  -- The weapon group decides whether the equipped weapon is worth following through its rechamber;
+  -- the fast group (group_rechamber) then polls it every tick. Both are false until proven otherwise.
+  local rechamber_watch = false
+  function self.watching_rechamber() return rechamber_watch end
+  -- A new level: nothing is followed until the weapon group has read the weapon again.
+  function self.level_changed() rechamber_watch = false end
+
   function self.group_weapon(pc)
     local snap = { weapon_known = true }
+    -- A state left over from another weapon must not hold the new one: cleared unless this poll finds
+    -- a weapon that is followed, whose fast group then owns the value.
+    rechamber_watch = false
+    if follow_rechamber then snap.rechambering = false end
     local _, pawn = player(pc)
     if not pawn then return snap end
     local weapon = weapon_of("weapon", pawn)
@@ -534,6 +547,20 @@ function M.new(env)
     log.once("info", ("weapon %s: fire mode %s, trigger mode %s, name key %s -> %s"):format(
       tostring(id), tostring(fire_mode), tostring(mode_name), tostring(datatables.loc_key(loc)), why))
     snap.weapon = { id = id or "?", fire = sel and sel.fire, aim = sel and sel.aim, disabled = sel and sel.disabled }
+    if follow_rechamber and fire_mode ~= nil then
+      -- The same fire mode object, same poll, through the same reflection-checked read; a member that cannot be read leaves the weapon alone.
+      local info = {
+        requires = self.read("weapon.rechamber.req", mode, "bRequiresReChamberOnFire"),
+        time = self.read("weapon.rechamber.time", mode, "ReChamberTime"),
+        ads_alt = self.read("weapon.rechamber.altads", mode, "bUseAlternateADSRechamberTime"),
+        ads_time = self.read("weapon.rechamber.adstime", mode, "ADSRechamberTime"),
+      }
+      if rechamber.engage(info) then
+        rechamber_watch = true
+        snap.rechambering = nil
+        log.once("info", ("weapon %s: rechambers for %.2f s; following it every poll"):format(tostring(id), info.time))
+      end
+    end
     if trigger_feel then
       -- The same fire mode object, same poll, through the same reflection-checked read; only when
       -- it is a ranged mode whose FireMode read succeeded.
@@ -557,6 +584,19 @@ function M.new(env)
       snap.weapon.feel = feel.apply(feel.describe(mode_name, fm), entry, game_profile)
       log.once("info", ("weapon %s: trigger feel %s"):format(tostring(id), tostring(feel.line("right", snap.weapon.feel))))
     end
+    return snap
+  end
+
+  -- Whether a followed weapon is cycling its action. Run every tick while the weapon group has found
+  -- such a weapon (a cycle is shorter than the slow rotation); the same pawn, equipment and weapon steps.
+  function self.group_rechamber(pc)
+    local snap = {}
+    if not rechamber_watch then return snap end
+    local _, pawn = player(pc)
+    local weapon = pawn and weapon_of("rechamber", pawn) or nil
+    if not weapon then snap.rechambering = false; return snap end
+    local r = self.call0("rechamber.state", weapon, "IsRechambering")
+    if type(r) == "boolean" then snap.rechambering = r end
     return snap
   end
 

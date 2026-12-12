@@ -118,7 +118,7 @@ WwiseApi resolve_wwise_api() noexcept;
 // Engine calls behind structured exception handling under MSVC: each
 // returns false if the call faulted, leaving `out` unspecified. mingw-w64's
 // GCC has no __try, so there the call is made unguarded and always returns
-// true; the probe's plausibility checks are the only guard on that build.
+// true, so the probe calls none of them in a mingw build.
 bool guarded_is_initialized(const WwiseApi& api, bool& out) noexcept;
 bool guarded_get_sample_rate(const WwiseApi& api, std::uint32_t& out) noexcept;
 bool guarded_get_audio_settings(const WwiseApi& api, ak::AkAudioSettings& settings,

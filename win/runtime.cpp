@@ -112,8 +112,6 @@ Runtime* Runtime::start(const Config& config) noexcept {
         return nullptr;
     }
     CloseHandle(worker);
-    // Independent of the pad and of the haptics mode: it only measures and logs.
-    start_bus_probe(config);
     // Without the pipe the pad still works with default triggers and light
     // bar, so a pipe thread failure is logged rather than fatal.
     HANDLE pipe = CreateThread(nullptr, 0, &Runtime::pipe_main, rt, 0, nullptr);
@@ -293,6 +291,10 @@ void Runtime::worker_loop() {
                                 pad_name(info.product_id), connection_name(info.connection),
                                 info.input_length, info.output_length);
                     haptics = start_haptics(device, *transport);
+                    // Only once a pad is here: with none, the DLL must stay a
+                    // pass-through and not touch the game's sound engine.
+                    // Starts once; later attaches do nothing.
+                    start_bus_probe(config_);
                     prepare_exit_report(device, *transport);
                     publish(device);
                     first_report_logged = false;

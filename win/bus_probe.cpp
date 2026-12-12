@@ -43,7 +43,8 @@ void meter(AkBusMeteringCallbackInfo* info) {
     if (slot == 0 || slot > kMaxProbeBuses) return;
     // The flags we asked for come back in the struct. Anything else means
     // the layout is not 2021.1's, and nothing else in it can be trusted.
-    if (info->eMeteringFlags != kFlags) {
+    // Wwise may OR in flags other registrants or the project asked for.
+    if ((info->eMeteringFlags & kFlags) != kFlags) {
         g_accepting.store(false, std::memory_order_release);
         g_layout_mismatches.fetch_add(1, std::memory_order_relaxed);
         return;
@@ -125,10 +126,9 @@ bool engine_plausible(std::vector<Bus>& buses) {
         return false;
     }
     log().write("wwise: sound engine up; GetAudioSettings %s, %u samples per frame at %u Hz; "
-                "GetSampleRate %u Hz; engine calls %s",
+                "GetSampleRate %u Hz",
                 akresult_name(settings_result), settings.uNumSamplesPerFrame,
-                settings.uNumSamplesPerSecond, rate,
-                kWwiseCallsGuarded ? "guarded" : "unguarded (mingw build)");
+                settings.uNumSamplesPerSecond, rate);
     if (settings_result != AK_Success ||
         !wwise_settings_plausible(settings.uNumSamplesPerFrame, settings.uNumSamplesPerSecond, rate)) {
         log().write("wwise probe off: the audio settings are not what Wwise 2021.1 reports");
@@ -236,8 +236,8 @@ bool watch(std::vector<Bus>& buses) {
                 return true;
             }
             if (s + kRetryEveryS > kRetryForS)
-                log().write("wwise: %d of %zu buses accepted; no more retries", count_registered(buses),
-                            buses.size());
+                log().write("wwise: %d of %u buses accepted; no more retries", count_registered(buses),
+                            static_cast<unsigned>(buses.size()));
         }
         if (s <= kDenseLogForS || s % kSparseLogEveryS == 0) log_levels(buses);
     }
@@ -247,6 +247,12 @@ void run(std::vector<Bus>& buses) {
     log_exports();
     if (!g_api.usable()) {
         log().write("wwise probe off: the game does not export what the probe needs (Wwise 2021.1)");
+        return;
+    }
+    if (!kWwiseCallsGuarded) {
+        // Without SEH a misread struct or vtable would fault on Wwise's
+        // audio thread and take the game down; only the MSVC build probes.
+        log().write("wwise probe off: this build cannot guard engine calls (mingw); use the MSVC build");
         return;
     }
     for (;;) {
@@ -265,8 +271,8 @@ void run(std::vector<Bus>& buses) {
             unregister_buses(buses);
             return;
         }
-        log().write("wwise: %d of %zu buses accepted; a bus is live once it shows in the level lines",
-                    count_registered(buses), buses.size());
+        log().write("wwise: %d of %u buses accepted; a bus is live once it shows in the level lines",
+                    count_registered(buses), static_cast<unsigned>(buses.size()));
         if (watch(buses)) return;
     }
 }
@@ -288,6 +294,10 @@ DWORD WINAPI probe_main(void* param) {
 
 void start_bus_probe(const Config& config) noexcept {
     if (!config.haptics_wwise_probe) return;
+    // g_api is plain data the callback reads; a second start would rewrite it
+    // under live callbacks.
+    static std::atomic<bool> started{false};
+    if (started.exchange(true)) return;
     try {
         auto* buses = new std::vector<Bus>();
         for (const std::string& name : config.haptics_wwise_probe_buses) {

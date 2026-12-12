@@ -4,8 +4,10 @@
 
 namespace ow2ds::win {
 
-// [haptics] wwise_probe: on its own thread, waits for the game's Wwise sound
-// engine, registers a metering callback on each candidate bus, logs which
+// [haptics] wwise_probe, called by the worker when a DualSense attaches; only
+// the first call does anything, and a mingw build stops after logging the
+// exports. On its own thread, waits for the game's Wwise sound engine,
+// registers a metering callback on each candidate bus, logs which
 // registered, and logs the buses' levels once a second (every 30 s after
 // the first five minutes, to stay inside the log's size cap). It only
 // measures; nothing it does reaches the controller or the game's sound.

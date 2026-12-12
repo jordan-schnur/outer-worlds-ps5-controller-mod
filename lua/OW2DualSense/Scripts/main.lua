@@ -39,7 +39,7 @@ local function start()
 
   local state = require("ow2ds.state").new{ default_lightbar = cfg.default_lightbar }
   local poller = require("ow2ds.poller").new()
-  local game = require("ow2ds.game").new{ ue = ue, log = L, bc = bc, clock = os.clock }
+  local game = require("ow2ds.game").new{ ue = ue, log = L, bc = bc, clock = os.clock, trigger_feel = cfg.trigger_feel }
   local tabledump = require("ow2ds.tabledump")
 
   local pipe
@@ -248,8 +248,8 @@ local function start()
   end
   if cfg.glyphs and glyphs then bind_key("F7", "glyphs: press F7 to restore the Xbox icons (again to swap)", function() glyphs.toggle(report_dir) end) end
 
-  L.info(("started (data=%s triggers=%s release=%s lightbar=%s glyphs=%s probe=%s); stages activate 5 s apart; the glyph swap starts at once"):format(
-    tostring(cfg.data), tostring(cfg.triggers), tostring(cfg.release), tostring(cfg.lightbar), tostring(cfg.glyphs), tostring(cfg.probe)))
+  L.info(("started (data=%s triggers=%s trigger_feel=%s release=%s lightbar=%s glyphs=%s probe=%s); stages activate 5 s apart; the glyph swap starts at once"):format(
+    tostring(cfg.data), tostring(cfg.triggers), tostring(cfg.trigger_feel), tostring(cfg.release), tostring(cfg.lightbar), tostring(cfg.glyphs), tostring(cfg.probe)))
 end
 
 local ok, err = pcall(start)

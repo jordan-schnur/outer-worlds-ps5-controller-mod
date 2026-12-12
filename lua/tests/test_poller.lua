@@ -41,4 +41,15 @@ H.list_eq(types(P:events({ weapon_known = false, bars = {} })), { "lightbar_leav
 H.list_eq(types(P:events({ weapon_known = false })), {}, "bars unreadable: no leave")
 H.list_eq(types(P:events({ weapon_known = false, default = { 1, 2, 3 } })), { "lightbar_default" }, "default colour")
 H.list_eq(types(P:events({ weapon_known = false, default = { 1, 2, 3 } })), {}, "default steady")
+
+-- a firing description change re-equips; the same one does not
+do
+  local Q = poller.new()
+  local function WF(f) local w = W("A"); w.feel = f; return w end
+  H.list_eq(types(Q:events({ weapon = WF({ mode = "automatic", interval = 100, count = 0, charge = 0 }) })), { "equip" }, "equip with feel")
+  H.list_eq(types(Q:events({ weapon = WF({ mode = "automatic", interval = 100, count = 0, charge = 0 }) })), {}, "same feel")
+  local evs = Q:events({ weapon = WF({ mode = "automatic", interval = 80, count = 0, charge = 0 }) })
+  H.list_eq(types(evs), { "equip" }, "feel change re-equips")
+  H.eq(evs[1].feel.interval, 80, "the event carries the feel")
+end
 H.done("poller")

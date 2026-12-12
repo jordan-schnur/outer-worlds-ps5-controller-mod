@@ -5,7 +5,7 @@ local log = require("ow2ds.log")
 
 local d = settings.resolve(nil)
 for _, k in ipairs{ "data", "triggers", "release", "lightbar", "glyphs" } do H.eq(d[k], true, k .. " default on") end
-H.eq(d.probe, false, "probe default off"); H.eq(d.load_assets_in_game, false, "in-game asset loading default off"); H.eq(d.settle_seconds, 5, "settle default")
+H.eq(d.probe, false, "probe default off"); H.eq(d.trigger_feel, false, "trigger feel default off"); H.eq(d.load_assets_in_game, false, "in-game asset loading default off"); H.eq(d.settle_seconds, 5, "settle default")
 H.eq(d.poll_ms, 250, "poll default"); H.eq(d.log_level, "info", "log level default"); H.eq(d.default_lightbar, nil, "no default colour")
 
 local s = settings.resolve{ release = false, poll_ms = 5, log_level = "nope", default_lightbar = { 300, -1, 20.4 }, probe = "yes", junk = 1 }
@@ -30,4 +30,5 @@ L.once("warn", "same"); L.once("warn", "same"); L.once("warn", "other")
 H.eq(#out, 4, "once dedupes")
 H.truthy(pcall(log.new{ print = function() error("x") end, level = "debug" }.info, "m"), "log never raises")
 H.truthy(pcall(log.new{ level = "off" }.error, "m"), "no print fn")
+H.eq(settings.resolve{ trigger_feel = true }.trigger_feel, true, "trigger feel on"); H.eq(settings.resolve{ trigger_feel = 1 }.trigger_feel, false, "non-boolean ignored")
 H.done("settings")

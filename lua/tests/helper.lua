@@ -58,6 +58,16 @@ function H.valid_line(line)
     end
     return false
   end
+  if c == "triggerfeel" then
+    local side, mode = t[2], t[3]
+    if side ~= "left" and side ~= "right" and side ~= "both" then return false end
+    if mode == "off" then return #t == 3 end
+    local MODES = { semiautomatic = true, automatic = true, burst = true, charge = true, burstcharge = true, melee = true }
+    if not MODES[mode] or #t < 4 or #t > 6 or not int(t[4], 0, 10000) then return false end
+    if #t >= 5 and not int(t[5], 0, 20) then return false end
+    if #t == 6 and not int(t[6], 0, 30000) then return false end
+    return true
+  end
   if c == "lightbar" then
     if t[2] == "reset" then return #t == 2 end
     if t[2] == "solid" then return #t == 5 and int(t[3], 0, 255) and int(t[4], 0, 255) and int(t[5], 0, 255) end

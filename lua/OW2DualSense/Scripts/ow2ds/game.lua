@@ -9,6 +9,7 @@
 local names = require("ow2ds.names")
 local modes = require("ow2ds.modes")
 local datatables = require("ow2ds.datatables")
+local feel = require("ow2ds.feel")
 
 local M = {}
 
@@ -31,9 +32,11 @@ local MAX_MAP_ENTRIES = 600
 local LOAD_RETRY_SECONDS = 30
 local MAX_LOAD_ATTEMPTS = 10
 
--- env: ue (the UE4SS globals), log, clock, bc (breadcrumb, optional)
+-- env: ue (the UE4SS globals), log, clock, bc (breadcrumb, optional), trigger_feel (read the fire
+-- mode's timing for the triggerfeel line)
 function M.new(env)
   local ue, log, bc = env.ue or {}, env.log, env.bc
+  local trigger_feel = env.trigger_feel == true
   local clock = env.clock or os.clock
   local self = {}
   local trace = nil
@@ -492,6 +495,20 @@ function M.new(env)
     log.once("info", ("weapon %s: fire mode %s, trigger mode %s, name key %s -> %s"):format(
       tostring(id), tostring(fire_mode), tostring(mode_name), tostring(datatables.loc_key(loc)), why))
     snap.weapon = { id = id or "?", fire = sel and sel.fire, aim = sel and sel.aim, disabled = sel and sel.disabled }
+    if trigger_feel then
+      -- The same fire mode object, same poll, through the same reflection-checked read; only when
+      -- it is a ranged mode whose FireMode read succeeded.
+      local fm = nil
+      if fire_mode ~= nil then
+        fm = {}
+        for _, m in ipairs(names.feel_members) do
+          local v = self.read("weapon.feel." .. m, mode, m)
+          if type(v) == "number" then fm[m] = v end
+        end
+      end
+      snap.weapon.feel = feel.describe(mode_name, fm)
+      log.once("info", ("weapon %s: trigger feel %s"):format(tostring(id), tostring(feel.line("right", snap.weapon.feel))))
+    end
     return snap
   end
 

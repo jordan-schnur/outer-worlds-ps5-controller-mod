@@ -13,6 +13,10 @@ H.eq(R:observe(nil), false, "unreadable leaves it as it was")
 R:observe(0.5); H.eq(R:observe(nil), true, "unreadable while exposed leaves it on")
 H.eq(R:observe("x"), true, "not a number: unchanged")
 R:reset(); H.eq(R:observe(nil), false, "reset clears")
+R:observe(0.5)
+for _ = 1, signals.POISON_UNKNOWN_LIMIT - 1 do H.eq(R:observe(nil), true, "unreadable for a few polls keeps it") end
+H.eq(R:observe(nil), false, "unreadable for too long lets it go")
+H.eq(R:observe(0.5), true, "and a good reading brings it back")
 H.eq(signals.new_poison():observe(0 / 0), false, "NaN")
 
 -- med kit: a rise in the toxicity between two polls shows the state for a few seconds

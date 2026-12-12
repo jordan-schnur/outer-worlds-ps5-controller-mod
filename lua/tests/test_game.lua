@@ -194,6 +194,12 @@ do
   H.eq(g2.group_pause((g2.controller()), { cinematic = false }).paused, nil, "no anim instance: unknown")
   w2.cine = true
   H.eq(g2.group_pause((g2.controller()), { cinematic = true }).paused, true, "the cutscene still reads without the first-person instance")
+  -- unreadable for three polls in a row with the player present: let go
+  local w6 = world{ no_fpv_anim = true }
+  local g6 = make(w6)
+  H.eq(g6.group_pause((g6.controller()), { cinematic = false }).paused, nil, "unreadable once: unknown")
+  H.eq(g6.group_pause((g6.controller()), { cinematic = false }).paused, nil, "twice")
+  H.eq(g6.group_pause((g6.controller()), { cinematic = false }).paused, false, "three times: let go")
   -- no player: not paused
   local g3 = make(world{ no_pc = true })
   H.eq(g3.group_pause((g3.controller())).paused, nil, "no controller: nothing to say")
@@ -312,7 +318,7 @@ do
   w.blocking = true; H.eq(g.group_block((g.controller())).blocking, true, "bBlocking")
   local seen = {}; for _, id in ipairs(crumb_ids()) do seen[id] = true end
   for _, id in ipairs{ "block.comp", "block.flag" } do H.truthy(seen[id], "breadcrumb written before step " .. id) end
-  local g2 = make(world{ no_pc = true }); H.eq(g2.group_block((g2.controller())).blocking, nil, "no controller: nothing")
+  local g2 = make(world{ no_pc = true }); H.eq(g2.group_block((g2.controller())).blocking, false, "no controller: not blocking, so a block cannot outlive the player")
   local w3 = world(); w3.blocking = true
   local g3 = make(w3, "block.flag\n"); H.eq(g3.group_block((g3.controller())).blocking, nil, "a denied step reads as unknown")
   local wm = world{ mode_cls = (function() local wmc = F.class("Class /Script/Arkansas.WeaponMode", {}); local mm = F.class("Class /Script/Arkansas.MeleeMode", {}, wmc); return F.class("BlueprintGeneratedClass /Game/MeleeMode_Light.MeleeMode_Light_C", {}, mm) end)() }

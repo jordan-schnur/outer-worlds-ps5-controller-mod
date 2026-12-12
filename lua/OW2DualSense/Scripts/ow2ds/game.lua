@@ -485,6 +485,10 @@ function M.new(env)
   local CONVERSATION_FLAGS = {
     { "pause.conv", "bIsInConversation" }, { "pause.pconv", "bIsInPlayerConversation" }, { "pause.tconv", "bIsInTerminalConversation" },
   }
+  -- A pause that cannot be read for UNKNOWN_LIMIT polls in a row while the player is there is let go,
+  -- so a cutscene that ends while its flag is unreadable cannot hold the triggers off for good.
+  local UNKNOWN_LIMIT = 3
+  local pause_unknown = 0
   function self.group_pause(pc, opts)
     local snap = {}
     if not pc then return snap end
@@ -506,7 +510,13 @@ function M.new(env)
       local tpv = mesh and self.read("pause.tpvanim", mesh, "AnimScriptInstance")
       if tpv then take((self.read("pause.cine", tpv, "bIsInCinematicMode"))) end
     end
-    if known then snap.paused = any end
+    if known then
+      pause_unknown = 0
+      snap.paused = any
+    else
+      pause_unknown = pause_unknown + 1
+      if pause_unknown >= UNKNOWN_LIMIT then snap.paused = false end
+    end
     return snap
   end
 
@@ -601,9 +611,10 @@ function M.new(env)
   function self.group_block(pc)
     local snap = {}
     local _, pawn = player(pc)
-    if not pawn then return snap end
+    -- No player or no component: not blocking, so a block cannot outlive a death or a respawn.
+    if not pawn then snap.blocking = false; return snap end
     local comp = self.read("block.comp", pawn, "BlockComponent")
-    if not comp then return snap end
+    if not comp then snap.blocking = false; return snap end
     local b = self.read("block.flag", comp, "bBlocking")
     if type(b) == "boolean" then snap.blocking = b end
     return snap
@@ -653,7 +664,7 @@ function M.new(env)
       end
     end
     if follow_poison then
-      local health = self.read("release.health", pawn, "HealthComponent")
+      local health = self.read("lightbar.health", pawn, "HealthComponent")
       local rad = health and self.call0("lightbar.rad", health, "GetNormalizedRadToxicity")
       if poison:observe(rad) and states.ZyraniumPoisoning then snap.bars.ZyraniumPoisoning = rate_limited("ZyraniumPoisoning", states.ZyraniumPoisoning) end
     end

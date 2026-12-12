@@ -12,15 +12,22 @@ M.POISON_ON, M.POISON_OFF = 0.02, 0.005
 
 local Poison = {}
 Poison.__index = Poison
-function M.new_poison() return setmetatable({ on = false }, Poison) end
+-- A value that cannot be read keeps the state, but only for POISON_UNKNOWN_LIMIT polls in a row; after that
+-- the bar is let go rather than left lit by a read that no longer works.
+M.POISON_UNKNOWN_LIMIT = 4
+function M.new_poison() return setmetatable({ on = false, unknown = 0 }, Poison) end
 function Poison:observe(v)
   v = num(v)
   if v ~= nil then
+    self.unknown = 0
     if self.on then self.on = v > M.POISON_OFF else self.on = v >= M.POISON_ON end
+  else
+    self.unknown = self.unknown + 1
+    if self.unknown >= M.POISON_UNKNOWN_LIMIT then self.on = false end
   end
   return self.on
 end
-function Poison:reset() self.on = false end
+function Poison:reset() self.on, self.unknown = false, 0 end
 
 -- Med kit use (UMedKitComponent.GetCurrentToxicity). A dose raises it and it only drains slowly, so a rise
 -- between two polls is a use. The state shows for HOLD seconds from the poll that saw it.

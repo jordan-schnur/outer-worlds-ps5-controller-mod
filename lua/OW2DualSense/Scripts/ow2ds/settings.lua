@@ -4,8 +4,8 @@ local M = {}
 M.DEFAULTS = {
   triggers = true,
   lightbar = true,
-  -- Reserved: the mod writes nothing to the game for glyphs until the mechanism is known.
-  glyphs = false,
+  -- Points the game's Xbox icon data at its Sony icon data when every precondition holds (see docs/lua-mod.md).
+  glyphs = true,
   probe = false,
   probe_path = nil,
   log_level = "info",

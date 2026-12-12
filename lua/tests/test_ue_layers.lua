@@ -221,7 +221,8 @@ local function run_probe(ue, existing)
     function f:close() end
     return f
   end
-  local probe = require("ow2ds.probe").new{ game = game, log = L, ue = ue, open = open }
+  local glyphs = require("ow2ds.glyphs").new{ game = game, log = L, ue = ue, open = open }
+  local probe = require("ow2ds.probe").new{ game = game, log = L, ue = ue, open = open, glyphs = glyphs }
   local path = probe.run("r/ow2ds_probe.txt", "test")
   return path, files, probe
 end

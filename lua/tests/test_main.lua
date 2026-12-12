@@ -26,12 +26,14 @@ local function run(stubs, opts)
         flush = function() return true end, close = function() end, setvbuf = function() return true end,
       }
     end
-    if path:find("ow2ds_probe", 1, true) then
+    if path:find("ow2ds_probe", 1, true) or path:find("ow2ds_glyphs", 1, true) then
       if mode == "r" then return env.files[path] and { close = function() end } or nil end
       local f = { buf = {} }
       env.files[path] = f
+      env.events = env.events or {}
       function f:write(t) f.buf[#f.buf + 1] = t; return f end
-      function f:close() end
+      function f:flush() end
+      function f:close() env.events[#env.events + 1] = "CLOSE " .. path end
       return f
     end
     return real_open(path, mode)
@@ -145,7 +147,7 @@ local real_loadfile, real_clock = loadfile, os.clock
 local now = 100
 os.clock = function() return now end
 _G.loadfile = function(p)
-  if tostring(p):find("config.lua", 1, true) then return function() return { probe = true, probe_path = "R/ow2ds_probe.txt" } end end
+  if tostring(p):find("config.lua", 1, true) then return function() return { probe = true, glyphs = false, probe_path = "R/ow2ds_probe.txt" } end end
   return real_loadfile(p)
 end
 local class_name = "OwMainMenuPlayerController_BP_C"
@@ -179,6 +181,61 @@ binds[119]()
 H.truthy(env.files["R/ow2ds_probe_3.txt"], "and a third")
 H.eq(scanned, true, "ForEachUObject reaches the probe's scan")
 os.clock, _G.loadfile = real_clock, real_loadfile
+
+-- 8. Order of a run: probe report written and closed first, the swap a few seconds later,
+-- F7 restores. Fake clock, fake world holding the icon data properties.
+do
+  package.loaded["fakes"] = nil
+  local F = require("fakes")
+  local events = {}
+  local holder_cls = F.class("BlueprintGeneratedClass /Game/UI/Data.Data_C", { { "XboxControllerData", "ObjectProperty" }, { "SonyControllerData", "ObjectProperty" } })
+  local icons_cls = F.class("BlueprintGeneratedClass /Game/UI/Icons.Icons_C", {})
+  local xbox = F.object({}, { path = "Icons_C /Game/UI/Xbox.Xbox", cls = icons_cls })
+  local sony = F.object({}, { path = "Icons_C /Game/UI/Sony.Sony", cls = icons_cls })
+  local holder = F.object({ XboxControllerData = xbox, SonyControllerData = sony }, { path = "Data_C /Game/UI/Data.Data_C_1", cls = holder_cls, on_write = function(k) events[#events + 1] = "WRITE" end })
+  local controller_name = "OwMainMenuPlayerController_BP_C"
+  local pc = F.object({}, { path = "Controller /Fake", cls = F.class("Class /Game/" .. controller_name, {}) })
+  local clock_now = 1000
+  os.clock = function() return clock_now end
+  _G.loadfile = function(p)
+    if tostring(p):find("config.lua", 1, true) then return function() return { probe = true, glyphs = true, probe_path = "R/ow2ds_probe.txt" } end end
+    return real_loadfile(p)
+  end
+  local binds = {}
+  env = run({
+    FindFirstOf = function(c) if c == "PlayerController" then return pc end end,
+    FindAllOf = function(c) if c == "Data_C" then return { holder } end return {} end,
+    StaticFindObject = function(p) if p == "/Game/UI/Xbox.Xbox" then return xbox end end,
+    ForEachUObject = function(cb) cb(holder_cls, 0, 1); cb(holder, 0, 2) end,
+    Key = { F7 = 118, F8 = 119 },
+    RegisterKeyBind = function(key, cb) binds[key] = cb end,
+  })
+  H.eq(env.raised, nil, "loads with probe and glyphs on")
+  H.truthy(binds[118] and binds[119], "F7 and F8 are bound")
+  local function pump(n) for _ = 1, n do env.loop() end; for _, e in ipairs(env.events or {}) do events[#events + 1] = e end; env.events = {} end
+  pump(1)
+  clock_now = 1100; pump(1)
+  H.eq(#events, 0, "nothing while in the main menu")
+  H.eq(holder.XboxControllerData, xbox, "icons untouched in the menu")
+  pc = F.object({}, { path = "Controller /Fake", cls = F.class("Class /Game/OwPlayerController_BP_C", {}) })
+  clock_now = 1200; pump(1)
+  clock_now = 1220; pump(1)
+  local function pos(name) for i, e in ipairs(events) do if e:find(name, 1, true) then return i end end end
+  H.truthy(pos("CLOSE R/ow2ds_probe.txt"), "probe report written and closed at 20 s")
+  H.eq(pos("WRITE"), nil, "no write in the same tick as the probe")
+  clock_now = 1223; pump(1)
+  H.eq(pos("WRITE"), nil, "no write 3 s after the probe")
+  clock_now = 1226; pump(1)
+  H.truthy(pos("WRITE"), "the swap runs a few seconds after the probe report")
+  H.truthy(pos("CLOSE R/ow2ds_probe.txt") < pos("WRITE"), "probe file closed before the write")
+  H.eq(holder.XboxControllerData, sony, "swapped")
+  H.truthy(env.files["R/ow2ds_glyphs_1.txt"], "glyph report written beside the probe report")
+  binds[118](); pump(0)
+  H.eq(holder.XboxControllerData, xbox, "F7 restores")
+  binds[118]()
+  H.eq(holder.XboxControllerData, sony, "F7 again swaps")
+  os.clock, _G.loadfile = real_clock, real_loadfile
+end
 
 io.open, _G.print = real_open, real_print
 H.done("main")

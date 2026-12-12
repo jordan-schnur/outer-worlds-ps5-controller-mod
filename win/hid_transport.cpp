@@ -262,7 +262,11 @@ std::size_t HidTransport::fit_output(std::span<const std::uint8_t> report, std::
 }
 
 bool HidTransport::write(std::span<const std::uint8_t> report) noexcept {
-    if (write_buffer_.empty() || report.empty()) return false;
+    // A report longer than the driver's output length would lose its tail,
+    // and with it the Bluetooth CRC.
+    if (write_buffer_.empty() || report.empty() || report.size() > write_buffer_.size()) {
+        return false;
+    }
     AcquireSRWLockExclusive(&write_lock_);
     const bool ok = write_locked(report);
     ReleaseSRWLockExclusive(&write_lock_);

@@ -324,3 +324,30 @@ TEST_CASE("haptics dsp: upsampler interpolates linearly and keeps its place acro
     CHECK(out[7].left == doctest::Approx(2.0f));
     CHECK(out[5].right == doctest::Approx(0.0f));
 }
+
+TEST_CASE("haptics dsp: a non-finite input sample does not poison the processor") {
+    AudioHapticsProcessor p(48000, 1.0f, 200.0f);
+    std::vector<StereoFrame> in(480, StereoFrame{0.1f, 0.1f});
+    in[10] = {std::nanf(""), INFINITY};
+    std::vector<StereoFrame> out;
+    p.process(in, out);
+    std::vector<StereoFrame> more(4800, StereoFrame{0.0f, 0.0f});
+    for (std::size_t i = 0; i < more.size(); ++i)
+        more[i].left = more[i].right = static_cast<float>(0.3 * std::sin(2.0 * kPi * 50.0 * i / 48000.0));
+    out.clear();
+    p.process(more, out);
+    float peak = 0.0f;
+    for (const StereoFrame& f : out) {
+        REQUIRE(std::isfinite(f.left));
+        REQUIRE(std::isfinite(f.right));
+        peak = std::max(peak, std::fabs(f.left));
+    }
+    CHECK(peak > 0.2f);
+}
+
+TEST_CASE("haptics dsp: the processor accepts only rates that divide into 3 kHz frames") {
+    CHECK(haptics_input_rate_supported(48000.0));
+    CHECK(haptics_input_rate_supported(96000.0));
+    CHECK_FALSE(haptics_input_rate_supported(44100.0));
+    CHECK_FALSE(haptics_input_rate_supported(0.0));
+}

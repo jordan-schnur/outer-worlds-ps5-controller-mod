@@ -9,9 +9,12 @@
 #include <ks.h>
 #include <ksmedia.h>
 
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <new>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ow2ds::win {
@@ -41,6 +44,8 @@ constexpr DWORD kActivateTimeoutMs = 2000;
 constexpr REFERENCE_TIME kCaptureBufferHns = 2000000;  // 200 ms
 constexpr DWORD kPollMs = 10;
 constexpr double kCaptureRate = 48000.0;
+constexpr DWORD kReopenAfterFailureMs = 5000;
+constexpr DWORD kReopenAfterEndMs = 500;
 
 template <class T>
 void release(T*& p) {
@@ -188,13 +193,17 @@ WAVEFORMATEX pcm16_stereo_48k() {
     return f;
 }
 
-struct Stream {
+}  // namespace
+
+struct CaptureStream {
     IAudioClient* client = nullptr;
     IAudioCaptureClient* capture = nullptr;
     HANDLE event = nullptr;  // null when the stream is polled
     WAVEFORMATEX format{};
     bool is_float = false;
 };
+
+namespace {
 
 bool is_float_format(const WAVEFORMATEX* f) {
     if (f->wFormatTag == WAVE_FORMAT_IEEE_FLOAT) return true;
@@ -204,39 +213,56 @@ bool is_float_format(const WAVEFORMATEX* f) {
     return sub.Data1 == 3 && sub.Data2 == 0 && sub.Data3 == 0x10;
 }
 
+using Activator = IAudioClient* (*)(std::string& why);
+
+// Each attempt gets a freshly activated client: an IAudioClient whose
+// Initialize failed is not documented as reusable.
+//
 // Our own format first (16-bit stereo at 48 kHz, converted by the audio
-// engine, as Microsoft's process loopback sample does); event-driven if the
-// system allows it with loopback, polled otherwise. For an endpoint, the
-// engine's mix format is the last resort.
-bool initialize(Stream& s, bool allow_mix_format, std::string& why) {
+// engine, as Microsoft's process loopback sample does), event-driven, then
+// polled in case the system refuses events with loopback. For an endpoint,
+// the engine's mix format is the last resort, if its rate suits the
+// decimator.
+bool open_stream(CaptureStream& s, Activator activate, bool allow_mix_format, std::string& why) {
     const WAVEFORMATEX ours = pcm16_stereo_48k();
     const DWORD base = AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
                        AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
-    HRESULT hr = s.client->Initialize(AUDCLNT_SHAREMODE_SHARED,
+    HRESULT hr = E_FAIL;
+    for (int attempt = 0; attempt < 3 && FAILED(hr); ++attempt) {
+        release(s.client);
+        s.client = activate(why);
+        if (s.client == nullptr) return false;
+        if (attempt == 0) {
+            s.format = ours;
+            hr = s.client->Initialize(AUDCLNT_SHAREMODE_SHARED,
                                       base | AUDCLNT_STREAMFLAGS_EVENTCALLBACK, kCaptureBufferHns,
                                       0, &ours, nullptr);
-    s.format = ours;
-    if (SUCCEEDED(hr)) {
-        s.event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-        if (s.event == nullptr || FAILED(s.client->SetEventHandle(s.event))) {
-            why = "could not set the capture event";
-            return false;
-        }
-    } else {
-        hr = s.client->Initialize(AUDCLNT_SHAREMODE_SHARED, base, kCaptureBufferHns, 0, &ours,
-                                  nullptr);
-    }
-    if (FAILED(hr) && allow_mix_format) {
-        WAVEFORMATEX* mix = nullptr;
-        if (SUCCEEDED(s.client->GetMixFormat(&mix)) && mix != nullptr) {
-            hr = s.client->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK,
-                                      kCaptureBufferHns, 0, mix, nullptr);
             if (SUCCEEDED(hr)) {
-                s.format = *mix;
-                s.is_float = is_float_format(mix);
-                if (!s.is_float && mix->wBitsPerSample != 16) hr = E_FAIL;
+                s.event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+                if (s.event == nullptr || FAILED(s.client->SetEventHandle(s.event))) {
+                    why = "could not set the capture event";
+                    return false;
+                }
             }
-            CoTaskMemFree(mix);
+        } else if (attempt == 1) {
+            hr = s.client->Initialize(AUDCLNT_SHAREMODE_SHARED, base, kCaptureBufferHns, 0, &ours,
+                                      nullptr);
+        } else if (allow_mix_format) {
+            WAVEFORMATEX* mix = nullptr;
+            if (SUCCEEDED(s.client->GetMixFormat(&mix)) && mix != nullptr) {
+                const bool is_float = is_float_format(mix);
+                if (!haptics_input_rate_supported(mix->nSamplesPerSec) ||
+                    (!is_float && mix->wBitsPerSample != 16)) {
+                    hr = AUDCLNT_E_UNSUPPORTED_FORMAT;
+                } else {
+                    hr = s.client->Initialize(AUDCLNT_SHAREMODE_SHARED,
+                                              AUDCLNT_STREAMFLAGS_LOOPBACK, kCaptureBufferHns, 0,
+                                              mix, nullptr);
+                    s.format = *mix;
+                    s.is_float = is_float;
+                }
+                CoTaskMemFree(mix);
+            }
         }
     }
     if (FAILED(hr)) {
@@ -252,12 +278,13 @@ bool initialize(Stream& s, bool allow_mix_format, std::string& why) {
     return true;
 }
 
-void close(Stream& s) {
+void close(CaptureStream& s) {
     if (s.client != nullptr) s.client->Stop();
     release(s.capture);
     release(s.client);
     if (s.event != nullptr) CloseHandle(s.event);
     s.event = nullptr;
+    s.is_float = false;
 }
 
 }  // namespace
@@ -302,29 +329,46 @@ void AudioCapture::run() {
         report_("audio capture off (source = none); haptics carry rumble only");
         return;
     }
-    Stream s;
-    std::string why;
-    const char* name = nullptr;
-    if (source_ == HapticsSource::Process) {
-        s.client = activate_process_loopback(why);
-        if (s.client != nullptr && initialize(s, false, why)) {
-            name = "process loopback (this game only)";
-        } else {
-            close(s);
-            report_("process loopback unavailable: " + why + "; trying the default endpoint");
+    // A capture can end on its own (the user switches output device, or the
+    // device is removed); it is opened again rather than lost for the rest of
+    // the session. Only the first failure to open is reported.
+    bool reported_failure = false;
+    while (WaitForSingleObject(stop_, 0) != WAIT_OBJECT_0) {
+        CaptureStream s;
+        std::string why;
+        const char* name = nullptr;
+        if (source_ == HapticsSource::Process) {
+            if (open_stream(s, &activate_process_loopback, false, why)) {
+                name = "process loopback (this game only)";
+            } else {
+                close(s);
+                if (!reported_failure) {
+                    report_("process loopback unavailable: " + why + "; trying the default endpoint");
+                }
+            }
         }
-    }
-    if (name == nullptr) {
-        s.client = activate_endpoint_loopback(why);
-        if (s.client != nullptr && initialize(s, true, why)) {
-            name = "default endpoint loopback (all sound on that device)";
-        } else {
-            close(s);
-            report_("audio capture unavailable: " + why + "; haptics carry rumble only");
-            return;
+        if (name == nullptr) {
+            if (open_stream(s, &activate_endpoint_loopback, true, why)) {
+                name = "default endpoint loopback (all sound on that device)";
+            } else {
+                close(s);
+                if (!reported_failure) {
+                    report_("audio capture unavailable: " + why +
+                            "; haptics carry rumble only, retrying every 5 s");
+                }
+                reported_failure = true;
+                WaitForSingleObject(stop_, kReopenAfterFailureMs);
+                continue;
+            }
         }
+        reported_failure = false;
+        capture(s, name);
+        close(s);
+        WaitForSingleObject(stop_, kReopenAfterEndMs);
     }
+}
 
+void AudioCapture::capture(CaptureStream& s, const char* name) {
     const WAVEFORMATEX& f = s.format;
     char text[256];
     std::snprintf(text, sizeof(text), "audio capture started: %s, %lu Hz, %u channels, %s%s",
@@ -380,12 +424,11 @@ void AudioCapture::run() {
             hr = s.capture->GetNextPacketSize(&packet);
         }
         if (FAILED(hr)) {
-            report_(hr_text("audio capture stopped", hr));
+            report_(hr_text("audio capture stopped; reopening", hr));
             break;
         }
     }
     shared_.capture_running = false;
-    close(s);
 }
 
 }  // namespace ow2ds::win

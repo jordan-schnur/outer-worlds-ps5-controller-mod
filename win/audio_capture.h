@@ -8,6 +8,8 @@
 
 namespace ow2ds::win {
 
+struct CaptureStream;
+
 // Captures the game's sound on its own thread (with its own COM apartment),
 // turns it into haptic frames and pushes them into HapticsShared::ring.
 //
@@ -31,6 +33,7 @@ private:
     AudioCapture(HapticsShared& shared, HapticsSource source, Reporter report);
     static DWORD WINAPI thread_main(void* self);
     void run();
+    void capture(CaptureStream& s, const char* name);
 
     HapticsShared& shared_;
     HapticsSource source_;

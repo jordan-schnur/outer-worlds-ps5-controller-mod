@@ -16,8 +16,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <cwchar>
+#include <utility>
 
 namespace ow2ds::win {
 namespace {
@@ -34,8 +36,9 @@ constexpr double kReportPeriod = kFramesPerReport / kHapticsRate;
 // A sender that wakes this late has stalled; it starts afresh instead of
 // sending a burst of stale reports.
 constexpr double kResyncAfter = 0.1;
-// Ten in a row is about a tenth of a second of a pad refusing 0x32 while the
-// state reports still go through.
+// Ten in a row: about a tenth of a second when the pad refuses 0x32 at once,
+// up to five seconds when each write runs into the transport's 500 ms
+// timeout.
 constexpr int kMaxConsecutiveFailures = 10;
 
 constexpr double kUsbRate = 48000.0;
@@ -117,7 +120,18 @@ protected:
         }
     }
     bool stopping() const noexcept { return WaitForSingleObject(stop_event_, 0) == WAIT_OBJECT_0; }
+    // For a thread stuck in a system call: asks it to stop and forgets it,
+    // so the caller never waits. The object must then be leaked, since the
+    // thread still uses it.
+    void abandon() noexcept {
+        // The stop event stays open and set: the thread checks it once its
+        // call returns, and the leaked object keeps it alive.
+        if (stop_event_ != nullptr) SetEvent(stop_event_);
+        if (thread_ != nullptr) CloseHandle(thread_);
+        thread_ = nullptr;
+    }
     virtual void run() = 0;
+    virtual void on_unexpected_error() noexcept {}
 
     HANDLE stop_event_ = nullptr;
     std::atomic<bool> failed_{false};
@@ -130,6 +144,7 @@ private:
             s->run();
         } catch (...) {
             s->failed_ = true;
+            s->on_unexpected_error();
         }
         return 0;
     }
@@ -336,14 +351,20 @@ public:
         stop();
         if (ready_ != nullptr) CloseHandle(ready_);
     }
-    // Waits for the render thread to open the endpoint.
-    bool start(std::string& why) {
+    // Waits for the render thread to open the endpoint. False with
+    // `abandoned` set means the thread is stuck in an audio call: the caller
+    // must leak this object rather than destroy it, because destroying it
+    // would wait for that thread.
+    bool start(std::string& why, bool& abandoned) {
+        abandoned = false;
         if (ready_ == nullptr || !start_thread()) {
             why = "could not start the USB haptics thread";
             return false;
         }
         if (WaitForSingleObject(ready_, kUsbStartTimeoutMs) != WAIT_OBJECT_0) {
             why = "the pad's audio endpoint did not start within 2 s";
+            abandon();
+            abandoned = true;
             return false;
         }
         if (!started_) {
@@ -359,6 +380,13 @@ private:
         render();
         if (SUCCEEDED(com)) CoUninitialize();
         SetEvent(ready_);  // in case render() returned before signalling
+    }
+
+    void on_unexpected_error() noexcept override {
+        if (!started_) {
+            start_error_ = "unexpected error while opening the pad's audio endpoint";
+            SetEvent(ready_);
+        }
     }
 
     void fail_start(const char* text, HRESULT hr) {
@@ -424,6 +452,7 @@ private:
         if (SUCCEEDED(hr)) {
             hr = client->GetService(__uuidof(IAudioRenderClient), reinterpret_cast<void**>(&renderer));
         }
+        if (SUCCEEDED(hr) && stopping()) hr = E_ABORT;  // abandoned while opening
         if (SUCCEEDED(hr)) hr = client->Start();
         if (FAILED(hr)) {
             release(renderer);
@@ -532,7 +561,13 @@ std::unique_ptr<HapticsSender> start_usb_sender(const HidDeviceInfo& info,
                                                 std::unique_ptr<FrameSource> source,
                                                 HapticsShared& shared, std::string& why) {
     auto sender = std::make_unique<UsbSender>(info, std::move(source), shared);
-    if (!sender->start(why)) return nullptr;
+    bool abandoned = false;
+    if (!sender->start(why, abandoned)) {
+        // A stuck thread keeps using the sender; leaking it is the only way
+        // not to wait for it. It stops by itself if the call ever returns.
+        if (abandoned) static_cast<void>(sender.release());
+        return nullptr;
+    }
     return sender;
 }
 

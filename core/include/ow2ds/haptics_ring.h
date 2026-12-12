@@ -47,6 +47,9 @@ public:
         for (std::size_t i = 0; i < n; ++i) out[i] = buffer_[(tail + i) & (Capacity - 1)];
         tail_.store(tail + n, std::memory_order_release);
         if (n > 0) last_ = out[n - 1];
+        // The decay must end in silence even if a NaN was pushed.
+        if (!(last_.left == last_.left)) last_.left = 0.0f;
+        if (!(last_.right == last_.right)) last_.right = 0.0f;
         if (n == out.size()) return;
         underruns_.fetch_add(1, std::memory_order_relaxed);
         for (std::size_t i = n; i < out.size(); ++i) {

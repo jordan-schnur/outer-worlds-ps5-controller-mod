@@ -123,6 +123,12 @@ void Upsampler::process(std::span<const StereoFrame> in, std::vector<StereoFrame
     }
 }
 
+bool haptics_input_rate_supported(double rate) {
+    if (!(rate >= kHapticsRate)) return false;
+    const double factor = rate / kHapticsRate;
+    return factor == std::floor(factor);
+}
+
 AudioHapticsProcessor::AudioHapticsProcessor(double input_rate, float gain, float lowpass_hz)
     : dc_left_(input_rate),
       dc_right_(input_rate),
@@ -137,8 +143,10 @@ void AudioHapticsProcessor::process(std::span<const StereoFrame> in,
     scratch_.clear();
     scratch_.reserve(in.size());
     for (const StereoFrame& f : in) {
-        scratch_.push_back({lp_left_.process(dc_left_.process(f.left)),
-                            lp_right_.process(dc_right_.process(f.right))});
+        const float l = std::isfinite(f.left) ? f.left : 0.0f;
+        const float r = std::isfinite(f.right) ? f.right : 0.0f;
+        scratch_.push_back({lp_left_.process(dc_left_.process(l)),
+                            lp_right_.process(dc_right_.process(r))});
     }
     const std::size_t first = out.size();
     decimator_.process(scratch_, out);

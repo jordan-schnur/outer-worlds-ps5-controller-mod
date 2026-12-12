@@ -85,13 +85,19 @@ private:
     StereoFrame previous_{};
 };
 
+// True when `rate` is a whole multiple of kHapticsRate, which the decimator
+// needs to keep the haptic stream at exactly 3 kHz.
+bool haptics_input_rate_supported(double rate);
+
 // Captured game audio to the haptic signal at kHapticsRate: DC block,
 // low-pass, decimate, gain. Not limited here; the mixer limits once, after
 // rumble is added.
 class AudioHapticsProcessor {
 public:
     AudioHapticsProcessor(double input_rate, float gain, float lowpass_hz);
-    // Appends the output frames to `out`.
+    // Appends the output frames to `out`. A non-finite input sample counts
+    // as silence, so one bad sample from a driver cannot leave the filters'
+    // state NaN for good.
     void process(std::span<const StereoFrame> in, std::vector<StereoFrame>& out);
     double output_rate() const { return output_rate_; }
 

@@ -510,7 +510,9 @@ function M.new(env)
         fm = {}
         -- A member whose read fails keeps the value last read for this same weapon, so one bad
         -- poll cannot change the line (and drop the kicks of a pull in progress).
-        if last_feel.id ~= id then last_feel = { id = id, values = {} } end
+        -- Only a weapon known by name and fire mode may lend itself its last values.
+        local who = id and (tostring(id) .. "#" .. tostring(fire_mode)) or nil
+        if who == nil or last_feel.id ~= who then last_feel = { id = who, values = {} } end
         for _, m in ipairs(names.feel_members) do
           local v = self.read("weapon.feel." .. m, mode, m)
           if type(v) == "number" then last_feel.values[m] = v else v = last_feel.values[m] end

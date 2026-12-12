@@ -181,9 +181,9 @@ std::uint8_t TriggerProgram::kick_frequency() const {
 
 int TriggerProgram::kick_ms(int interval) const {
     const int wanted = spec_.kick_ms > 0 ? spec_.kick_ms : feel::kKickMs;
-    // Leave at least one write of slack before the next round, but never so
-    // short that no write lands inside the kick.
-    return std::max(feel::kMinKickMs, std::min(wanted, interval - feel::kWriteIntervalMs));
+    // Leave two writes of Off before the next round, so one late write cannot
+    // merge two kicks, but never so short that no write lands inside the kick.
+    return std::max(feel::kMinKickMs, std::min(wanted, interval - feel::kMinKickMs));
 }
 
 bool TriggerProgram::trust_status(double now) {

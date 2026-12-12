@@ -444,6 +444,10 @@ do
   vals.ShotTime = nil
   s = g.group_weapon((g.controller()))
   H.eq(s.weapon.feel.interval, 100, "a failed read keeps the last value")
+  -- a different fire mode on the same weapon starts afresh
+  vals.FireMode = 4
+  s = g.group_weapon((g.controller()))
+  H.eq(s.weapon.feel.interval, 0, "another fire mode does not inherit the last value")
 end
 
 H.done("game")

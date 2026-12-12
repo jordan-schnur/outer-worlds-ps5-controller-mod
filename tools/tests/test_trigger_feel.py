@@ -121,6 +121,30 @@ class Formula(unittest.TestCase):
             self.assertTrue(34 <= r["kick_ms"] <= 100, r)
             self.assertTrue(2 <= r["start"] <= 7 and r["start"] < r["end"] <= 8, r)
 
+    def test_bad_overrides_are_bounded_not_emitted(self):
+        p = params()
+        p["overrides"] = {"9:1": {"start": 0, "end": 99, "interval": "abc", "mode": "fast", "amp": 9.5}}
+        t, *_ = table(p)
+        r = t["9:1"]
+        self.assertEqual((r["end"], r["interval"], r["mode"], r["amp"]), (0, 0, "semiautomatic", 6))
+
+    def test_nonsense_structure_and_huge_values_do_not_crash(self):
+        ws = weapons() + [
+            {"flags": "npc", "stats": [], "name": "x"},
+            "not a weapon",
+            {"family": "Odd", "name": {"string_table_id": -1, "string_id": 5},
+             "stats": {"fire_mode": "Automatic", "shot_time": 1e308, "burst_duration": 1e300, "damage": 1e300}},
+        ]
+        rows, _ = tf.build(ws, params())
+        t, _ = tf.by_key(rows, params())
+        self.assertNotIn("-1:5", t)
+        odd = [r for r in rows if r["family"] == "Odd"][0]
+        self.assertEqual(odd["interval"], 0)
+
+    def test_lua_strings_are_plain_ascii(self):
+        self.assertEqual(tf.lua_value('Kl\u00e4nge "x"'), '"Kl?nge ?x?"')
+        self.assertEqual(tf.lua_value(True), "true")
+
     def test_overrides_replace_and_are_bounded(self):
         p = params()
         p["overrides"] = {"9:1": {"strength": 8, "amp": 12, "bogus": 1}, "9:404": {"strength": 1}}

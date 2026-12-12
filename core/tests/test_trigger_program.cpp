@@ -335,7 +335,8 @@ TEST_CASE("trigger program: per-weapon numbers are bounded") {
     CHECK(loud.output(at(feel::kMinKickMs - 1)) != kOff);
     TriggerProgram longk = make(tuned(FeelMode::Burst, 70, 5, 40, 200));
     longk.on_report(true, kT0);
-    CHECK(longk.output(at(70 - feel::kWriteIntervalMs + 1)) == kOff);
+    CHECK(longk.output(at(70 - feel::kMinKickMs + 1)) == kOff);
+    CHECK(longk.output(at(70 - feel::kMinKickMs - 1)) != kOff);
 }
 
 TEST_CASE("trigger program: the buzz follows the weapon's kick amplitude") {

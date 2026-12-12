@@ -38,6 +38,7 @@ BOUNDS = {
     "strength": (1, 8), "start": (2, 7), "end": (3, 8),
 }
 MELEE_MAX_STRENGTH = 4  # kMaxHeldStrength: a held resistance tires the finger
+SHAPES = ("semiautomatic", "automatic", "burst", "charge", "burstcharge", "melee")
 FIELDS = ["mode", "interval", "count", "charge", "amp", "freq", "kick_ms", "strength", "start", "end"]
 
 
@@ -46,8 +47,12 @@ def load_json(path):
         return json.load(f)
 
 
+# Larger than any stat a game could mean; past it a value is nonsense and is dropped.
+MAX_STAT = 1e9
+
+
 def number(v):
-    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or math.isinf(v):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or abs(v) > MAX_STAT:
         return None
     return v
 
@@ -60,7 +65,7 @@ def stat(w, names):
 def stat_and_assumed(w, names):
     """(value, assumed): assumed when the stats file filled the value by inference rather than
     reading it from the game's data (its source says assumed_default)."""
-    stats = w.get("stats") or {}
+    stats = w.get("stats") if isinstance(w.get("stats"), dict) else {}
     for n in [names] if isinstance(names, str) else names:
         v = stats.get(n)
         assumed = False
@@ -74,9 +79,10 @@ def stat_and_assumed(w, names):
 
 
 def key_of(w):
-    name = w.get("name") or {}
+    name = w.get("name") if isinstance(w.get("name"), dict) else {}
     tid, sid = name.get("string_table_id"), name.get("string_id")
-    if isinstance(tid, int) and isinstance(sid, int):
+    ok = lambda v: isinstance(v, int) and not isinstance(v, bool) and v >= 0
+    if ok(tid) and ok(sid):
         return "%d:%d" % (tid, sid)
     return None
 
@@ -160,12 +166,13 @@ def clamp(name, v):
 
 
 def ms(seconds, limit):
-    return min(limit, rint(seconds * 1000)) if seconds else 0
+    return rint(min(seconds * 1000, limit)) if seconds else 0
 
 
 def eligible(weapons, game):
     flags = game.get("exclude_flags", [])
-    return [w for w in weapons if not any((w.get("flags") or {}).get(f) for f in flags)]
+    weapons = [w for w in weapons if isinstance(w, dict)]
+    return [w for w in weapons if not any((w.get("flags") if isinstance(w.get("flags"), dict) else {}).get(f) for f in flags)]
 
 
 def populations(rows):
@@ -210,12 +217,13 @@ def feel(i, pop, formula):
 
 
 def bound(row):
-    """The DLL's limits on a finished row. 0 keeps its meaning of 'use the DLL's default'."""
+    """The DLL's limits on a finished row, whatever an override put there. 0 keeps its meaning of
+    'use the DLL's default'; anything that is not a number becomes 0."""
+    if row.get("mode") not in SHAPES:
+        row["mode"] = "semiautomatic"
     for name in BOUNDS:
-        if name == "end":
-            continue
-        if row[name]:
-            row[name] = clamp(name, row[name])
+        v = number(row.get(name))
+        row[name] = clamp(name, rint(v)) if v else 0
     if row["mode"] == "melee":
         row["strength"] = min(MELEE_MAX_STRENGTH, row["strength"]) if row["strength"] else 0
         for name in ("amp", "freq", "kick_ms", "start", "end"):
@@ -223,6 +231,8 @@ def bound(row):
         return row
     if row["start"]:
         row["end"] = max(row["start"] + 1, min(8, row["end"] or row["start"] + 2))
+    elif row["end"]:
+        row["end"] = 0  # an end without a start keeps the base's zones
     return row
 
 
@@ -271,10 +281,13 @@ def by_key(rows, params):
 
 def lua_value(v):
     if isinstance(v, str):
-        return json.dumps(v)
+        # Only printable ASCII inside the quotes: JSON's \uXXXX is not a Lua escape.
+        return '"' + "".join(c if 32 <= ord(c) < 127 and c not in '"\\' else "?" for c in v) + '"'
+    if isinstance(v, bool):
+        return "true" if v else "false"
     if v is None:
         return "nil"
-    return str(v)
+    return str(int(v))
 
 
 def to_lua(table, game_name):
@@ -334,7 +347,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     params = load_json(a.params)
     data = load_json(a.stats)
-    weapons = data["weapons"] if isinstance(data, dict) else data
+    weapons = data.get("weapons") if isinstance(data, dict) else data
     if not isinstance(weapons, list):
         sys.exit("trigger-feel: %s has no weapons list" % a.stats)
     rows, skipped = build(weapons, params)

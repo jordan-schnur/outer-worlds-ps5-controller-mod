@@ -42,6 +42,7 @@ H.truthy(#errs >= 4, "bad key, bad mode, bad numbers, bad entry: " .. #errs)
 H.truthy(errs[1]:find("weapons", 1, true) ~= nil, "errors name the path")
 H.truthy(#feel.validate({ format = 2, weapons = {} }) > 0, "wrong format")
 H.truthy(#feel.validate(nil) > 0, "not a table")
+H.truthy(#feel.validate({ format = 1, weapons = { ["1:1"] = { mode = "automatic", amp = 3.0 } } }) > 0, "a float would print as 3.0: rejected")
 
 -- apply: the live timing stands, the table fills in what was not read and adds the per-weapon numbers
 local live = feel.describe("Automatic", { ShotTime = 0.12 })

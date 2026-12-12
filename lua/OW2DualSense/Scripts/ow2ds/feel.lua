@@ -48,7 +48,8 @@ for _, v in pairs(TOKENS) do MODE_TOKENS[v] = true end
 local RANGES = { interval = 10000, count = 20, charge = 30000, amp = 8, freq = 255, kick_ms = 100, strength = 8, start = 9, ["end"] = 9 }
 local TUNED = { "amp", "freq", "kick_ms", "strength", "start", "end" }
 
-local function isint(v) return type(v) == "number" and v == math.floor(v) end
+-- A whole number that prints without a decimal point (3.0 would print as "3.0", which the DLL rejects).
+local function isint(v) return math.type(v) == "integer" end
 
 -- Returns a list of error strings naming the field at fault; empty when valid.
 function M.validate(t)

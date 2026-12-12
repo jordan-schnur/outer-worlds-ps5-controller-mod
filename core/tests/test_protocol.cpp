@@ -235,7 +235,7 @@ TEST_CASE("protocol builds a USB output report") {
     CHECK((c[1] & 0x01) != 0);  // mic LED
     CHECK((c[1] & 0x04) != 0);  // light bar
     CHECK((c[1] & 0x10) != 0);  // player LEDs
-    CHECK((c[38] & 0x04) != 0);  // improved rumble
+    CHECK(c[38] == 0);  // improved rumble must stay off alongside compatible vibration
 
     CHECK(c[2] == 0x22);
     CHECK(c[3] == 0x11);

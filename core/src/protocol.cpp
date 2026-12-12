@@ -48,7 +48,6 @@ constexpr std::uint8_t kFlag1MicLed = 0x01;
 constexpr std::uint8_t kFlag1Lightbar = 0x04;
 constexpr std::uint8_t kFlag1PlayerLeds = 0x10;
 constexpr std::uint8_t kFlag2LightbarSetup = 0x02;
-constexpr std::uint8_t kFlag2ImprovedRumble = 0x04;
 constexpr std::uint8_t kLightbarSetupLightOut = 0x02;
 
 constexpr std::array<std::uint32_t, 256> make_crc_table() {
@@ -184,9 +183,11 @@ std::vector<std::uint8_t> build_output_report(Connection connection, const Outpu
 
     // Every field is flagged valid on every report so the pad always converges
     // on the latest OutputState, and a zero rumble value actually stops motors.
+    // Rumble uses the compatible-vibration flag alone: it works on every
+    // firmware, while the improved-rumble flag needs 2.24+ and must not be
+    // combined with it.
     c[kOutFlag0] = kFlag0Vibration | kFlag0HapticsSelect | kFlag0RightTrigger | kFlag0LeftTrigger;
     c[kOutFlag1] = kFlag1MicLed | kFlag1Lightbar | kFlag1PlayerLeds;
-    c[kOutFlag2] = kFlag2ImprovedRumble;
     c[kOutMotorRight] = state.rumble_high;
     c[kOutMotorLeft] = state.rumble_low;
     c[kOutMicLed] = static_cast<std::uint8_t>(state.mic_led);

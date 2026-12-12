@@ -311,7 +311,7 @@ do
   H.eq(g.group_release().reloading, false, "release group: no pawn read, so it assumes nothing is happening")
 end
 
--- 9. attempts are not used up while no asset path can be read (a menu) ----------------------------------------------------
+-- 9. load attempts are capped per asset ----------------------------------------------------
 do
   local now, loads = 0, 0
   local have_settings = false
@@ -324,7 +324,8 @@ do
   for _ = 1, 25 do g.load_data(); now = now + 31 end
   have_settings = true
   g.load_data()
-  H.eq(loads, 1, "after 25 attempts with no path, a path that appears is still tried")
+  -- With the known asset paths as a fallback there is always a path, so each asset is tried up to the attempt limit.
+  H.eq(loads, 20, "two assets, ten load attempts each, then it gives up")
 end
 
 H.done("game")

@@ -115,8 +115,11 @@ local function start()
     probe_hook = function()
       local now = os.clock()
       if watch:observe(now, game.controller_class()) then
-        if probe then probe.run(probe_base, "automatic, 20 s after leaving the main menu") end
-        if cfg.glyphs then swap_due = now + SWAP_DELAY_SECONDS end
+        local reported = true
+        if probe then reported = probe.run(probe_base, "automatic, 20 s after leaving the main menu") ~= nil end
+        -- The delay runs from when the report is closed (the probe can take a while), and a failed report holds the swap back.
+        if cfg.glyphs and reported then swap_due = os.clock() + SWAP_DELAY_SECONDS end
+        if cfg.glyphs and not reported then L.warn("glyphs: the probe report was not written, so the swap is not attempted") end
       end
       if swap_due and now >= swap_due then
         swap_due = nil

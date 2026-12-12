@@ -31,7 +31,11 @@ local function world(opts)
   w.ue = {
     FindAllOf = function(c) if c == "Data_C" then return w.instances end return {} end,
     FindFirstOf = function() end,
-    StaticFindObject = function(p) if p == "/Game/UI/Data.Default__Data_C" then return w.cdo end end,
+    StaticFindObject = function(p)
+      if p == "/Game/UI/Data.Default__Data_C" then return w.cdo end
+      if p == "/Game/UI/Xbox.Xbox" and not w.xbox_freed then return w.xbox end
+      if p == "/Game/UI/Sony.Sony" then return w.sony end
+    end,
     ForEachUObject = function(cb)
       cb(w.holder_cls, 0, 1)
       cb(icons_cls, 0, 2)
@@ -100,6 +104,30 @@ do
   H.eq(w.instances[1].XboxControllerData, w.xbox, "restored again")
 end
 
+-- 3b. restore refuses when the original can no longer be found (freed once nothing pointed at it)
+do
+  events, printed = {}, {}
+  local w = world()
+  local glyphs = make(w)
+  glyphs.apply("d/", "t")
+  w.xbox_freed = true
+  H.eq(glyphs.restore("d/"), 0, "nothing restored")
+  H.eq(count("WRITE"), 1, "no restore write")
+  H.truthy(logged("can no longer be found"), "says why")
+  H.eq(w.instances[1].XboxControllerData, w.sony, "still swapped, untouched")
+end
+
+-- 3c. a failed read-back is still recorded, so it is capped and can be restored
+do
+  events, printed = {}, {}
+  local w = world{ reject_writes = true }
+  local now = 0
+  local glyphs = make(w, function() return now end)
+  glyphs.apply("d/", "t")
+  H.eq(count("WRITE"), 1, "one write attempted")
+  H.truthy(logged("read-back mismatch"), "mismatch logged")
+end
+
 -- 4. preconditions: each failure writes nothing and says which
 local function refused(label, opts, needle)
   events, printed = {}, {}
@@ -165,6 +193,23 @@ do
   end
   local mod_writes = count("WRITE") - 2 - 6  -- minus the first two writes and the six reverts this test makes itself
 H.eq(mod_writes, 2, "a reverting holder is re-applied twice, three writes in all, then left alone")
+end
+
+-- 7b. holders that were skipped are not "new": re-check does not re-run apply for them forever
+do
+  events, printed = {}, {}
+  local now = 0
+  local w = world()
+  local skipped = F.object({ XboxControllerData = w.xbox, SonyControllerData = icons("Other", F.class("BlueprintGeneratedClass /Game/UI/Other.Other_C", {})) },
+    { path = "Data_C /Game/UI/Data.Data_C_9", cls = w.holder_cls, on_write = function() ev("WRITE skipped") end })
+  w.instances[2] = skipped
+  local glyphs = make(w, function() return now end)
+  glyphs.apply("d/", "first")
+  H.eq(count("WRITE"), 1, "only the eligible holder written")
+  local reports = 0
+  for round = 1, 10 do now = now + 31; glyphs.recheck("d/") end
+  H.eq(count("WRITE"), 1, "re-check never rewrites or writes the skipped holder")
+  H.truthy(not logged("a new or reverted icon data holder appeared"), "no repeated re-apply for a holder that was evaluated")
 end
 
 -- 8. game.set refuses anything but a valid object write to the one property

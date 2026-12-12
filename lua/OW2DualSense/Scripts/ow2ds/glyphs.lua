@@ -25,7 +25,9 @@ function M.new(env)
     complete = false,
     swapped = false,
     restored = false,
-    holders = {},        -- path -> holder object handle, for restore
+    holders = {},        -- path -> { default } for holders this mod wrote; object handles are never kept across ticks
+    seen = {},           -- every holder path a run has evaluated, whatever it decided
+    rechecks_applied = 0,
   }
 
   local function exists(path)
@@ -148,13 +150,14 @@ function M.new(env)
     flush_log()
     local ok, after = g.set(o, gs.XBOX, sony, { allow_default = d.is_default })
     if not ok then say(rep, "warn", "write refused or failed: " .. tostring(after)); return false end
+    -- Recorded as soon as the write succeeded, so a failed read-back still leaves something to restore and a cap on retries.
+    self.book:record(h.path, orig, d.xbox_value.path, d.sony_value.path)
+    self.holders[h.path] = { default = d.is_default }
     local after_path = g.text(g.safe("GetFullName", function() return after:GetFullName() end))
     if after_path ~= d.sony_value.path then
       say(rep, "warn", ("read-back mismatch on %s: wanted %s, got %s"):format(h.path, tostring(d.sony_value.path), tostring(after_path)))
       return false
     end
-    self.book:record(h.path, orig, d.xbox_value.path, d.sony_value.path)
-    self.holders[h.path] = { obj = o, default = d.is_default }
     say(rep, "info", ("wrote %s.%s: before %s, after %s"):format(h.path, gs.XBOX, tostring(d.xbox_value.path), tostring(after_path)))
     return true
   end
@@ -176,6 +179,7 @@ function M.new(env)
       say(rep, "info", ("%d holder object(s) found, %d selected (default objects only when nothing else holds the properties)"):format(#list, #targets))
       if #list > #targets and #targets == M.MAX_TARGETS then say(rep, "warn", "more holders than the cap of " .. M.MAX_TARGETS .. "; the rest are left alone") end
       for _, h in ipairs(targets) do
+        self.seen[h.path] = true
         local d = describe(h)
         local r = gs.evaluate(d, self.book)
         if r.action == "swap" and self.holders[h.path] and not self.book:can_reapply(h.path) then
@@ -191,10 +195,12 @@ function M.new(env)
     end)
     if not ok then say(rep, "warn", "swap run raised: " .. tostring(err)) end
     rep.close()
+    self.timer.last = clock()  -- the first re-check is a full interval after a run
     return wrote
   end
 
-  -- Read-only check every 30 s that the swap is in place; a new holder object gets the same preconditions.
+  -- Read-only check every 30 s that the swap is in place; a holder not seen before gets the same
+  -- preconditions. A holder that evaluated and was skipped is not "new", and re-check runs are bounded.
   function self.recheck(base_dir)
     if not self.swapped or self.restored or not self.timer:due(clock()) then return end
     local ok, err = pcall(function()
@@ -202,18 +208,21 @@ function M.new(env)
       local fresh = false
       for _, h in ipairs(list) do
         h.is_default = gs.is_default_path(h.path)
-        local known = self.holders[h.path]
-        if known then
-          local cur = g.text(g.safe("GetFullName", function() return g.prop(h.obj, gs.XBOX, true):GetFullName() end))
-          if self.book:state(h.path, cur) == "reverted" then
+        if self.holders[h.path] then
+          local cur_obj = g.prop(h.obj, gs.XBOX, true)
+          local cur = cur_obj and g.text(g.safe("GetFullName", function() return cur_obj:GetFullName() end)) or nil
+          if cur == nil then
+            log.once("warn", "glyphs: " .. h.path .. " " .. gs.XBOX .. " is unreadable on re-check")
+          elseif self.book:state(h.path, cur) == "reverted" then
             log.once("warn", "glyphs: " .. h.path .. " no longer holds the swapped icon data (now " .. tostring(cur) .. ")")
             if self.book:can_reapply(h.path) then fresh = true end
           end
-        elseif not h.is_default then
+        elseif not h.is_default and not self.seen[h.path] then
           fresh = true
         end
       end
-      if fresh then
+      if fresh and self.rechecks_applied < 3 then
+        self.rechecks_applied = self.rechecks_applied + 1
         log.info("glyphs: a new or reverted icon data holder appeared; re-applying under the same preconditions")
         self.apply(base_dir, "re-check")
       end
@@ -221,27 +230,33 @@ function M.new(env)
     if not ok then log.once("warn", "glyphs: re-check raised: " .. tostring(err)) end
   end
 
-  -- Puts the original back, only where the property still holds what this mod wrote.
+  -- Puts the original back, only where the property still holds what this mod wrote. Handles from
+  -- the swap are not trusted: the holder and the original icon data are looked up again by path
+  -- (the original may have been freed once nothing pointed at it), and both must still be valid.
   function self.restore(base_dir)
     local rep = open_report(base_dir)
     local count = 0
     local ok, err = pcall(function()
+      local fresh = {}
+      for _, h in ipairs(holder_objects()) do fresh[h.path] = h.obj end
       local plan = self.book:restore_plan(function(path)
-        local h = self.holders[path]
-        if not h or not g.valid(h.obj) then return nil end
-        local cur = g.prop(h.obj, gs.XBOX, true)
+        local obj = fresh[path]
+        if not obj then return nil end
+        local cur = g.prop(obj, gs.XBOX, true)
         return cur and g.text(g.safe("GetFullName", function() return cur:GetFullName() end)) or nil
       end)
       say(rep, "info", "restore run: " .. #plan .. " holder(s) to restore")
       for _, p in ipairs(plan) do
-        local h = self.holders[p.path]
-        local orig = p.original
-        if orig == nil or not g.valid(orig) then
-          say(rep, "warn", p.path .. ": the original icon data object is no longer valid; not restoring")
+        local h = self.holders[p.path] or {}
+        local orig_path = (p.original_path or ""):match("^%S+%s+(.*)$") or p.original_path
+        local orig = orig_path and g.static_find(orig_path) or nil
+        local found = orig and g.text(g.safe("GetFullName", function() return orig:GetFullName() end))
+        if not orig or found ~= p.original_path then
+          say(rep, "warn", ("%s: the original icon data object %s can no longer be found (found %s); not restoring"):format(p.path, tostring(p.original_path), tostring(found)))
         else
           say(rep, "info", ("about to write %s.%s: -> %s (restore)"):format(p.path, gs.XBOX, tostring(p.original_path)))
           flush_log()
-          local wok, after = g.set(h.obj, gs.XBOX, orig, { allow_default = h.default })
+          local wok, after = g.set(fresh[p.path], gs.XBOX, orig, { allow_default = h.default })
           if wok then count = count + 1; self.book:forget(p.path); self.holders[p.path] = nil; say(rep, "info", "restored " .. p.path)
           else say(rep, "warn", "restore refused or failed: " .. tostring(after)) end
         end

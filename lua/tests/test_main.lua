@@ -205,7 +205,7 @@ do
   env = run({
     FindFirstOf = function(c) if c == "PlayerController" then return pc end end,
     FindAllOf = function(c) if c == "Data_C" then return { holder } end return {} end,
-    StaticFindObject = function() end,
+    StaticFindObject = function(p) if p == "/Game/UI/Xbox.Xbox" then return xbox end end,
     ForEachUObject = function(cb) cb(holder_cls, 0, 1); cb(holder, 0, 2) end,
     Key = { F7 = 118, F8 = 119 },
     RegisterKeyBind = function(key, cb) binds[key] = cb end,

@@ -346,9 +346,11 @@ int trigger_feel(int argc, char** argv) {
     device.apply(*base, now_seconds());
     device.apply(*feel, now_seconds());
     pump(device, 0.05);
-    std::printf("%s + %s (strength scale %.2f). Pull the right trigger; each change of the\n"
-                "effect on it is printed with the time since the press.\n",
-                base_line.c_str(), feel_line.c_str(), static_cast<double>(config.trigger_strength_scale));
+    std::printf("%s + %s (strength scale %.2f, feel scale %.2f%s). Pull the right trigger; each\n"
+                "change of the effect on it is printed with the time since the press.\n",
+                base_line.c_str(), feel_line.c_str(), static_cast<double>(config.trigger_strength_scale),
+                static_cast<double>(config.trigger_feel_scale),
+                config.trigger_feel ? "" : "; [triggers] feel = no in ow2ds.ini: the base only");
     std::fflush(stdout);
 
     std::string shown;

@@ -258,10 +258,12 @@ const SettingDef kSettings[] = {
                     "pack sends it; no: the game's own trigger effects only. The game pack has its "
                     "own switch, and either one off turns it off.",
      OW2DS_BOOL(trigger_feel)},
-    {.section = "triggers", .key = "feel_scale", .type = Float, .min = 0, .max = 1,
+    {.section = "triggers", .key = "feel_scale", .type = Float, .min = 0.1, .max = 1,
      .default_text = "1.0",
-     .description = "Multiplier on what per-weapon trigger feel adds (kicks, cues, per-weapon "
-                    "breaks), on top of strength_scale.",
+     .description = "Multiplier on what per-weapon trigger feel plays (kicks, cues, charge "
+                    "resistance, and a weapon's own click where the feel table gives one), on top "
+                    "of strength_scale. Not resistance_scale or vibration_scale. For the game's "
+                    "own effects only, use feel = no.",
      OW2DS_FLOAT(trigger_feel_scale)},
     {.section = "triggers", .key = "fire_at_break", .type = Bool, .default_text = "yes",
      .description = "Tell the game the trigger is pressed only where the adaptive trigger's click "

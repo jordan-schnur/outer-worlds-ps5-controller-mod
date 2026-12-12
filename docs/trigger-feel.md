@@ -20,7 +20,7 @@ The game's PS5 data gives every gun the same right-trigger effect, a Weapon clic
 
 One **trigger program** per trigger (`core/include/ow2ds/trigger_program.h`). It holds:
 
-- the **base effect**: what the game's profile says, from the `trigger` line, already scaled by `[triggers] strength_scale`;
+- the **base effect**: what the game's profile says, from the `trigger` line, already scaled by `[triggers] strength_scale` and by `resistance_scale` or `vibration_scale` for its kind;
 - the **firing description**: from the `triggerfeel` line: the shape, shot interval, burst count, charge time and, when a feel table supplied them, the weapon's kick amplitude, frequency and length and its break strength and zones;
 - a **phase**, moved by the actuation's press and release edges (the press the game sees, `core/src/actuation.cpp`) and by the clock.
 
@@ -54,6 +54,8 @@ Units: zones 0 to 9, strengths and amplitudes 1 to 8, frequency in Hz. "Res." po
 | BurstCharge | as Charge | as Charge | one kick per round of the burst from the release, from zone 1 | R5 (weak, no shipped precedent) |
 | Melee | the base Feedback, at the weapon's strength from the feel table (capped at 4) when given | nothing | nothing | T9 asks for a swing-length cue, but the DLL has no swing or hit signal and 7.3 adds a hit cue only if the game exposes one. The game's light Feedback already holds no strong resistance |
 | Empty, reloading, holstered, dead, loading | Off | Off | Off | T1 to T3: the Lua mod sends Off for these; the program yields to Off at once and resets |
+
+**Settings.** `[triggers] feel = no` in `ow2ds.ini` withholds every `triggerfeel` line, live; the Lua mod's `trigger_feel` flag decides whether they are sent at all, and either off wins. What the program plays (kicks, cues, charge resistance, a per-weapon click) is scaled by `strength_scale` times `feel_scale` (0.1 to 1.0), not by `resistance_scale` or `vibration_scale`: the program takes one scale. `enabled = no`, `[general] effects = no` and the game's own adaptive trigger toggle (`game.adaptive_triggers`) turn the base Off, and the program yields to it.
 
 **Every mode:** a program-added effect stops after 5 s of continuous firing (the trigger goes Off until released), so a held automatic or a held charge cannot buzz or resist for a whole fight. Fatigue complaints cluster on sustained fire (4.11, principle 6); the length is ours. Kick and buzz amplitudes are capped at 6 and held resistance at strength 4 (T12, 7.2), then scaled by `strength_scale`, never rounded to 0 (4.13). The base effect is the game's own data and is not capped (guide section 4: trust the game for which effect and where). The table above gives the defaults (amplitude 5, 40 Hz, 35 ms); a feel table replaces them per weapon, within the bounds below. A buzz keeps the weapon's weight: its amplitude is the weapon's kick amplitude times 3/5, at least 1.
 

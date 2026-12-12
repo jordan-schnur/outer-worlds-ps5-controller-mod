@@ -45,7 +45,7 @@ struct Config {
     // the triggerfeel lines it is sent, and the share of strength_scale
     // applied to what the trigger program adds.
     bool trigger_feel = true;               // [triggers] feel
-    float trigger_feel_scale = 1.0f;        // [triggers] feel_scale, 0.0-1.0
+    float trigger_feel_scale = 1.0f;        // [triggers] feel_scale, 0.1-1.0
     ActuationConfig actuation;            // [triggers] fire_at_break and its tuning
     HapticsMode haptics_mode = HapticsMode::Audio;        // [haptics] mode
     // Strength of the audio path. Research 6.2 [8] starts at 0.7; 0.5 is

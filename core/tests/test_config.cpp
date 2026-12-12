@@ -112,3 +112,47 @@ TEST_CASE("config: rumble timeout_seconds") {
     CHECK(parse_config("[triggers]\ntimeout_seconds = 5\n").rumble_timeout_seconds == 0.0f);
     CHECK(default_config_text().find("timeout_seconds = 0") != std::string::npos);
 }
+
+TEST_CASE("config: haptics defaults") {
+    const Config c;
+    CHECK(c.haptics_mode == HapticsMode::Audio);
+    CHECK(c.haptics_gain == 1.0f);
+    CHECK(c.haptics_lowpass_hz == 200.0f);
+    CHECK(c.haptics_rumble_mix == 1.0f);
+    CHECK(c.haptics_source == HapticsSource::Process);
+    CHECK(c.haptics_rumble_low_hz == 70.0f);
+    CHECK(c.haptics_rumble_high_hz == 180.0f);
+    CHECK(parse_config(default_config_text()) == c);
+    const std::string text = default_config_text();
+    CHECK(text.find("[haptics]") != std::string::npos);
+    CHECK(text.find("mode = audio") != std::string::npos);
+    CHECK(text.find("source = process") != std::string::npos);
+}
+
+TEST_CASE("config: haptics keys") {
+    const Config c = parse_config(
+        "[haptics]\nmode = classic\ngain = 2.5\nlowpass_hz = 160\nrumble_mix = 0.5\n"
+        "source = endpoint\nrumble_low_hz = 60\nrumble_high_hz = 200\n");
+    CHECK(c.haptics_mode == HapticsMode::Classic);
+    CHECK(c.haptics_gain == doctest::Approx(2.5f));
+    CHECK(c.haptics_lowpass_hz == 160.0f);
+    CHECK(c.haptics_rumble_mix == doctest::Approx(0.5f));
+    CHECK(c.haptics_source == HapticsSource::Endpoint);
+    CHECK(c.haptics_rumble_low_hz == 60.0f);
+    CHECK(c.haptics_rumble_high_hz == 200.0f);
+    CHECK(parse_config("[haptics]\nmode = OFF\n").haptics_mode == HapticsMode::Off);
+    CHECK(parse_config("[haptics]\nsource = none\n").haptics_source == HapticsSource::None);
+}
+
+TEST_CASE("config: haptics values out of range keep their defaults") {
+    CHECK(parse_config("[haptics]\nmode = loud\n").haptics_mode == HapticsMode::Audio);
+    CHECK(parse_config("[haptics]\ngain = 4.5\n").haptics_gain == 1.0f);
+    CHECK(parse_config("[haptics]\ngain = 4\n").haptics_gain == 4.0f);
+    CHECK(parse_config("[haptics]\nlowpass_hz = 39\n").haptics_lowpass_hz == 200.0f);
+    CHECK(parse_config("[haptics]\nlowpass_hz = 1001\n").haptics_lowpass_hz == 200.0f);
+    CHECK(parse_config("[haptics]\nlowpass_hz = 40\n").haptics_lowpass_hz == 40.0f);
+    CHECK(parse_config("[haptics]\nrumble_mix = 2.1\n").haptics_rumble_mix == 1.0f);
+    CHECK(parse_config("[haptics]\nsource = speakers\n").haptics_source == HapticsSource::Process);
+    CHECK(parse_config("[haptics]\nrumble_low_hz = 19\n").haptics_rumble_low_hz == 70.0f);
+    CHECK(parse_config("[haptics]\nrumble_high_hz = 501\n").haptics_rumble_high_hz == 180.0f);
+}

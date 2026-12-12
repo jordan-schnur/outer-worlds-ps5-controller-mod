@@ -8,6 +8,9 @@
 
 namespace ow2ds {
 
+enum class HapticsMode : std::uint8_t { Audio, Classic, Off };
+enum class HapticsSource : std::uint8_t { Process, Endpoint, None };
+
 struct Config {
     bool enabled = true;                  // [general] enabled
     bool log = true;                      // [general] log
@@ -20,6 +23,13 @@ struct Config {
     std::uint8_t player_leds = 0;         // [lightbar] player_leds, 0-31
     bool triggers_enabled = true;         // [triggers] enabled
     float trigger_strength_scale = 1.0f;  // [triggers] strength_scale, 0.0-1.0
+    HapticsMode haptics_mode = HapticsMode::Audio;        // [haptics] mode
+    float haptics_gain = 1.0f;                            // [haptics] gain, 0.0-4.0
+    float haptics_lowpass_hz = 200.0f;                    // [haptics] lowpass_hz, 40-1000
+    float haptics_rumble_mix = 1.0f;                      // [haptics] rumble_mix, 0.0-2.0
+    HapticsSource haptics_source = HapticsSource::Process;  // [haptics] source
+    float haptics_rumble_low_hz = 70.0f;                  // [haptics] rumble_low_hz, 20-500
+    float haptics_rumble_high_hz = 180.0f;                // [haptics] rumble_high_hz, 20-500
 
     bool operator==(const Config&) const = default;
 };

@@ -186,7 +186,11 @@ std::vector<std::uint8_t> build_output_report(Connection connection, const Outpu
     // Rumble uses the compatible-vibration flag alone: it works on every
     // firmware, while the improved-rumble flag needs 2.24+ and must not be
     // combined with it.
-    c[kOutFlag0] = kFlag0Vibration | kFlag0HapticsSelect | kFlag0RightTrigger | kFlag0LeftTrigger;
+    // Both emulated-rumble bits select classic rumble; leaving them clear (and
+    // valid_flag2 bit 2, which is never set here) lets the actuators play an
+    // audio haptics stream instead.
+    c[kOutFlag0] = kFlag0RightTrigger | kFlag0LeftTrigger;
+    if (!state.audio_haptics) c[kOutFlag0] |= kFlag0Vibration | kFlag0HapticsSelect;
     c[kOutFlag1] = kFlag1MicLed | kFlag1Lightbar | kFlag1PlayerLeds;
     c[kOutMotorRight] = state.rumble_high;
     c[kOutMotorLeft] = state.rumble_low;
@@ -199,6 +203,37 @@ std::vector<std::uint8_t> build_output_report(Connection connection, const Outpu
     c[kOutBlue] = state.lightbar.b;
 
     finish_output(connection, r);
+    return r;
+}
+
+std::array<std::uint8_t, kHapticsReportSize> build_haptics_report_bt(
+    std::uint8_t sequence, std::uint8_t counter,
+    std::span<const std::int8_t, kHapticsSamplesPerReport> samples) {
+    // Two sub-packets: 0x91 (7 bytes, ending in the per-report counter) and
+    // 0x92 (the 64 samples). The remainder up to the CRC stays zero.
+    constexpr std::uint8_t kHapticsReportId = 0x32;
+    constexpr std::uint8_t kControlPacket = 0x91;
+    constexpr std::uint8_t kSamplePacket = 0x92;
+    constexpr std::uint8_t kControl[] = {0xFE, 0x00, 0x00, 0x00, 0x00, 0xFF};
+
+    std::array<std::uint8_t, kHapticsReportSize> r{};
+    r[0] = kHapticsReportId;
+    r[1] = static_cast<std::uint8_t>((sequence & 0x0F) << 4);
+    r[2] = kControlPacket;
+    r[3] = sizeof(kControl) + 1;
+    std::copy(std::begin(kControl), std::end(kControl), r.begin() + 4);
+    r[10] = counter;
+    r[11] = kSamplePacket;
+    r[12] = static_cast<std::uint8_t>(kHapticsSamplesPerReport);
+    for (std::size_t i = 0; i < kHapticsSamplesPerReport; ++i) {
+        r[13 + i] = static_cast<std::uint8_t>(samples[i]);
+    }
+    const std::array<std::uint8_t, 1> seed{kOutputCrcSeed};
+    const std::uint32_t crc =
+        crc32(std::span<const std::uint8_t>(r.data(), kHapticsReportSize - kCrcSize), crc32(seed));
+    for (std::size_t i = 0; i < kCrcSize; ++i) {
+        r[kHapticsReportSize - kCrcSize + i] = static_cast<std::uint8_t>(crc >> (8 * i));
+    }
     return r;
 }
 

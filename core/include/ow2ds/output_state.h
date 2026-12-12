@@ -33,6 +33,9 @@ struct OutputState {
     MicLed mic_led = MicLed::Off;
     TriggerEffect right_trigger;
     TriggerEffect left_trigger;
+    // True while the actuators play an audio haptics stream: the report then
+    // stops asserting emulated rumble, which would override the stream.
+    bool audio_haptics = false;
 
     bool operator==(const OutputState&) const = default;
 };

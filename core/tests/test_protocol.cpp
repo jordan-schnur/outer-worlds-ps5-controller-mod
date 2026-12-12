@@ -307,3 +307,47 @@ TEST_CASE("protocol builds the light bar setup report") {
     CHECK(bt[3 + 41] == 0x02);
     CHECK(bt_output_crc_ok(bt));
 }
+
+TEST_CASE("protocol: audio haptics clear the emulated-rumble flags and keep the rest") {
+    OutputState o;
+    o.audio_haptics = true;
+    for (Connection conn : {Connection::Usb, Connection::Bluetooth}) {
+        const auto r = build_output_report(conn, o, 0);
+        const std::uint8_t* c = r.data() + (conn == Connection::Usb ? 1 : 3);
+        CHECK((c[0] & 0x01) == 0);  // compatible vibration off
+        CHECK((c[0] & 0x02) == 0);  // haptics select off
+        CHECK((c[0] & 0x04) != 0);  // triggers still valid
+        CHECK((c[0] & 0x08) != 0);
+        CHECK((c[38] & 0x04) == 0);  // valid_flag2 bit 2 stays clear
+        CHECK((c[1] & 0x04) != 0);  // light bar still valid
+        if (conn == Connection::Bluetooth) CHECK(bt_output_crc_ok(r));
+    }
+}
+
+TEST_CASE("protocol: Bluetooth haptics report layout and CRC") {
+    std::array<std::int8_t, 64> samples{};
+    for (std::size_t i = 0; i < samples.size(); ++i)
+        samples[i] = static_cast<std::int8_t>(static_cast<int>(i) - 32);
+    const auto r = build_haptics_report_bt(0x13, 0xAB, samples);
+    REQUIRE(r.size() == 142);
+    CHECK(r[0] == 0x32);
+    CHECK(r[1] == 0x30);  // sequence 3 (low four bits) in the high nibble
+    CHECK(r[2] == 0x91);
+    CHECK(r[3] == 7);
+    const std::uint8_t header[] = {0xFE, 0x00, 0x00, 0x00, 0x00, 0xFF};
+    for (std::size_t i = 0; i < 6; ++i) CHECK(r[4 + i] == header[i]);
+    CHECK(r[10] == 0xAB);  // per-report counter
+    CHECK(r[11] == 0x92);
+    CHECK(r[12] == 64);
+    for (std::size_t i = 0; i < 64; ++i)
+        CHECK(static_cast<std::int8_t>(r[13 + i]) == samples[i]);
+    for (std::size_t i = 77; i < 138; ++i) CHECK(r[i] == 0);
+
+    const std::array<std::uint8_t, 1> seed{0xA2};
+    const std::uint32_t crc = crc32(std::span<const std::uint8_t>(r.data(), 138), crc32(seed));
+    const std::uint32_t stored = static_cast<std::uint32_t>(r[138]) |
+                                 static_cast<std::uint32_t>(r[139]) << 8 |
+                                 static_cast<std::uint32_t>(r[140]) << 16 |
+                                 static_cast<std::uint32_t>(r[141]) << 24;
+    CHECK(stored == crc);
+}

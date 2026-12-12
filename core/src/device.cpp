@@ -113,13 +113,20 @@ void Device::set_rumble(Rumble rumble, double request_time) {
 
 void Device::client_disconnected(double now) { apply(ResetCommand{}, now); }
 
-OutputState Device::output_at(double now) const {
-    OutputState s;
+Rumble Device::effective_rumble(double now) const {
     const bool rumbling = rumble_.low != 0 || rumble_.high != 0;
     const double timeout = config_.rumble_timeout_seconds;
-    if (rumbling && (!(timeout > 0.0) || now - rumble_time_ <= timeout)) {
-        s.rumble_low = rumble_.low;
-        s.rumble_high = rumble_.high;
+    if (rumbling && (!(timeout > 0.0) || now - rumble_time_ <= timeout)) return rumble_;
+    return Rumble{0, 0};
+}
+
+OutputState Device::output_at(double now) const {
+    OutputState s;
+    s.audio_haptics = audio_haptics_;
+    if (!audio_haptics_) {
+        const Rumble r = effective_rumble(now);
+        s.rumble_low = r.low;
+        s.rumble_high = r.high;
     }
     s.lightbar = lightbar_.color_at(now);
     s.player_leds = player_leds_;

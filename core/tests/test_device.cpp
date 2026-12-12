@@ -480,3 +480,40 @@ TEST_CASE("device: report diagnostics restart with each connection") {
     CHECK_FALSE(d.last_failure());
     CHECK(d.stats().reports_read == 1);  // totals keep running
 }
+
+TEST_CASE("device: audio haptics clear emulated rumble but keep the request") {
+    Device d(test_config());
+    d.set_rumble(Rumble{100, 50}, 0.0);
+    CHECK_FALSE(d.audio_haptics());
+    CHECK(d.output_at(0.0).rumble_low == 100);
+    CHECK_FALSE(d.output_at(0.0).audio_haptics);
+
+    d.set_audio_haptics(true);
+    const OutputState s = d.output_at(0.0);
+    CHECK(s.audio_haptics);
+    CHECK(s.rumble_low == 0);
+    CHECK(s.rumble_high == 0);
+    CHECK(d.effective_rumble(0.0).low == 100);
+    CHECK(d.effective_rumble(0.0).high == 50);
+
+    d.set_audio_haptics(false);
+    CHECK(d.output_at(0.0).rumble_low == 100);
+}
+
+TEST_CASE("device: effective rumble honours the timeout") {
+    Config c = test_config();
+    c.rumble_timeout_seconds = 2.0f;
+    Device d(c);
+    d.set_rumble(Rumble{9, 9}, 0.0);
+    CHECK(d.effective_rumble(1.0).low == 9);
+    CHECK(d.effective_rumble(2.5).low == 0);
+}
+
+TEST_CASE("device: the final report restores classic rumble flags") {
+    Device d(test_config());
+    FakeTransport t(Connection::Usb);
+    d.attach(t, 0.0);
+    d.set_audio_haptics(true);
+    OutputState want = default_output(test_config());
+    CHECK(d.final_report() == build_output_report(Connection::Usb, want, 0));
+}

@@ -83,6 +83,14 @@ public:
     // Treated as `reset`: the client that set the triggers is gone.
     void client_disconnected(double now);
 
+    // While true, the state report leaves the actuators to the audio haptics
+    // stream and carries no emulated rumble. The caller sets it once a
+    // stream runs and clears it when the stream stops.
+    void set_audio_haptics(bool on) noexcept { audio_haptics_ = on; }
+    bool audio_haptics() const noexcept { return audio_haptics_; }
+    // The game's rumble after the timeout, whichever way it is delivered.
+    Rumble effective_rumble(double now) const;
+
     // What the pad should be showing at `now`.
     OutputState output_at(double now) const;
 
@@ -120,6 +128,7 @@ private:
     TriggerEffect right_trigger_;
     std::uint8_t player_leds_;
     MicLed mic_led_ = MicLed::Off;
+    bool audio_haptics_ = false;
     Rumble rumble_{0, 0};
     double rumble_time_ = 0.0;
 

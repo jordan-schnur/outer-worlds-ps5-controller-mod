@@ -88,6 +88,12 @@ std::optional<Rgb> parse_rgb(std::string_view v) {
                static_cast<std::uint8_t>(parts[2])};
 }
 
+std::optional<float> parse_float_in(std::string_view v, float min, float max) {
+    const auto f = parse_float(v, max);
+    if (!f || *f < min) return std::nullopt;
+    return f;
+}
+
 void apply(Config& c, std::string_view section, std::string_view key, std::string_view value) {
     auto set_bool = [&](bool& out) {
         if (auto b = parse_bool(value)) out = *b;
@@ -114,6 +120,27 @@ void apply(Config& c, std::string_view section, std::string_view key, std::strin
             if (auto rgb = parse_rgb(value)) c.lightbar_color = *rgb;
         } else if (key == "player_leds") {
             if (auto n = parse_uint(value, 31)) c.player_leds = static_cast<std::uint8_t>(*n);
+        }
+    } else if (section == "haptics") {
+        const std::string v = lower(value);
+        if (key == "mode") {
+            if (v == "audio") c.haptics_mode = HapticsMode::Audio;
+            else if (v == "classic") c.haptics_mode = HapticsMode::Classic;
+            else if (v == "off") c.haptics_mode = HapticsMode::Off;
+        } else if (key == "source") {
+            if (v == "process") c.haptics_source = HapticsSource::Process;
+            else if (v == "endpoint") c.haptics_source = HapticsSource::Endpoint;
+            else if (v == "none") c.haptics_source = HapticsSource::None;
+        } else if (key == "gain") {
+            if (auto f = parse_float_in(value, 0.0f, 4.0f)) c.haptics_gain = *f;
+        } else if (key == "lowpass_hz") {
+            if (auto f = parse_float_in(value, 40.0f, 1000.0f)) c.haptics_lowpass_hz = *f;
+        } else if (key == "rumble_mix") {
+            if (auto f = parse_float_in(value, 0.0f, 2.0f)) c.haptics_rumble_mix = *f;
+        } else if (key == "rumble_low_hz") {
+            if (auto f = parse_float_in(value, 20.0f, 500.0f)) c.haptics_rumble_low_hz = *f;
+        } else if (key == "rumble_high_hz") {
+            if (auto f = parse_float_in(value, 20.0f, 500.0f)) c.haptics_rumble_high_hz = *f;
         }
     } else if (section == "triggers") {
         if (key == "enabled") set_bool(c.triggers_enabled);
@@ -188,7 +215,25 @@ std::string default_config_text() {
         "; Enable adaptive trigger effects.\n"
         "enabled = yes\n"
         "; Multiplier on trigger effect strength, 0.0 to 1.0.\n"
-        "strength_scale = 1.0\n";
+        "strength_scale = 1.0\n"
+        "\n"
+        "[haptics]\n"
+        "; audio: the actuators play the game's sound (low frequencies only) plus its\n"
+        ";   rumble. classic: emulated rumble motors, as before. off: no rumble at all.\n"
+        "mode = audio\n"
+        "; Where the game's sound comes from: process (this game only), endpoint (all\n"
+        "; sound on the default output device), or none (rumble only). process falls\n"
+        "; back to endpoint when Windows cannot capture one process.\n"
+        "source = process\n"
+        "; Strength of the sound in the actuators, 0.0 to 4.0.\n"
+        "gain = 1.0\n"
+        "; Sound above this frequency is not felt, 40 to 1000 Hz.\n"
+        "lowpass_hz = 200\n"
+        "; Strength of the game's own rumble in the actuators, 0.0 to 2.0.\n"
+        "rumble_mix = 1.0\n"
+        "; Frequencies that stand in for the heavy and light rumble motors, 20 to 500 Hz.\n"
+        "rumble_low_hz = 70\n"
+        "rumble_high_hz = 180\n";
 }
 
 }  // namespace ow2ds

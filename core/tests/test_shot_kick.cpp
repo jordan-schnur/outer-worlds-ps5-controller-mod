@@ -4,6 +4,7 @@
 #include <atomic>
 #include <limits>
 #include <thread>
+#include <utility>
 
 #include "ow2ds/config.h"
 #include "ow2ds/settings.h"
@@ -131,6 +132,7 @@ TEST_CASE("shot kick: melee and the release of a gun do not kick") {
 TEST_CASE("shot kick: strength, frequency and length from the weapon") {
     ShotKickTuning k;
     k.gain = 0.6f;
+    k.floor = 0.0f;
     FeelSpec s = spec(FeelMode::SemiAutomatic);
     s.kick_amplitude = 8;
     s.kick_frequency = 60;
@@ -277,15 +279,13 @@ TEST_CASE("shot kick: the trigger program counts fire and release edges") {
 }
 
 TEST_CASE("shot kick: settings") {
-    const Config d;
-    CHECK_FALSE(d.haptics_shot_kick.enabled);
     Config c;
-    CHECK(assign_setting(c, "haptics.shot_kick", "on"));
-    CHECK(c.haptics_shot_kick.enabled);
-    CHECK(assign_setting(c, "haptics.shot_kick_gain", "0.8"));
-    CHECK(c.haptics_shot_kick.gain == doctest::Approx(0.8f));
-    CHECK(assign_setting(c, "haptics.shot_kick_duck_ms", "200"));
-    CHECK(c.haptics_shot_kick.duck_tail_ms == doctest::Approx(200.0f));
+    CHECK(assign_setting(c, "haptics.shot_kick", "off"));
+    CHECK_FALSE(c.haptics_shot_kick.enabled);
+    CHECK(assign_setting(c, "haptics.shot_kick_gain", "0.5"));
+    CHECK(c.haptics_shot_kick.gain == doctest::Approx(0.5f));
+    CHECK(assign_setting(c, "haptics.shot_kick_duck_ms", "120"));
+    CHECK(c.haptics_shot_kick.duck_tail_ms == doctest::Approx(120.0f));
     CHECK_FALSE(assign_setting(c, "haptics.shot_kick_gain", "5"));
 }
 
@@ -371,7 +371,7 @@ TEST_CASE("shot kick: nothing starts when not allowed, and a running train stops
 }
 
 TEST_CASE("shot kick: off, or no triggerfeel line, never kicks") {
-    ShotTracker off(ShotKickTuning{});
+    ShotTracker off(ShotKickTuning{.enabled = false});
     ShotInputs in = inputs(spec(FeelMode::SemiAutomatic));
     off.update(in);
     in.presses = 1;
@@ -456,29 +456,50 @@ TEST_CASE("shot kick: a train kept by the tracker is not replayed by a restarted
     }
 }
 
-TEST_CASE("shot kick: the defaults change nothing") {
-    // drive = mix, shot_kick off, no UI ticks: the bus plan is the probe's
-    // own list and the sender's kick, duck and tick paths are idle.
+TEST_CASE("shot kick: the defaults are the values the IC played (T43)") {
+    // 2026-12-12 14:02, "Guns feel perfect!": on, gain 0.8, floor 0.6, the
+    // shot's sound and the game's rumble silenced for 200 ms after the kicks.
+    const ShotKickTuning d = Config{}.haptics_shot_kick;
+    CHECK(d.enabled);
+    CHECK(d.gain == doctest::Approx(0.8f));
+    CHECK(d.floor == doctest::Approx(0.6f));
+    CHECK(d.duck_db == doctest::Approx(60.0f));
+    CHECK(d.rumble_duck_db == doctest::Approx(60.0f));
+    CHECK(d.duck_tail_ms == doctest::Approx(200.0f));
+    CHECK(d.min_hz == doctest::Approx(20.0f));
+    // The rest of the sender stays as it was: drive = mix, no UI ticks.
     const Config c;
     CHECK(c.haptics_drive == HapticsDrive::Mix);
-    CHECK_FALSE(c.haptics_shot_kick.enabled);
+    CHECK(c.haptics_ring_ms == doctest::Approx(32.0f));
     const BusPlan plan = plan_buses(c);
     CHECK(plan.names == default_probe_buses());
-    CHECK(plan.master == static_cast<std::size_t>(-1));
-    CHECK(plan.selected.empty());
     CHECK(plan.ui == static_cast<std::size_t>(-1));
     CHECK_FALSE(ui_ticks_planned(c));
+    // A press kicks at once with no ow2ds.ini at all.
     ShotTracker tr(c.haptics_shot_kick);
     ShotInputs in = inputs(spec(FeelMode::Automatic, 100));
     tr.update(in);
     in.presses = 1;
     in.pressed_at = 1.0;
     in.firing = true;
-    CHECK_FALSE(tr.update(in).has_value());
-    const ShotPlayer idle;
-    for (double t = 0.0; t < 2.0; t += 0.01) {
-        CHECK(idle.sample(t) == 0.0f);
-        CHECK_FALSE(idle.duck(t));
+    const auto t = tr.update(in);
+    REQUIRE(t.has_value());
+    // No feel table: the program's kick, amplitude 5 of 8, 40 Hz, 35 ms.
+    CHECK(t->amplitude == doctest::Approx(0.8f * (0.6f + 0.4f * 5.0f / 8.0f)));
+    CHECK(t->hz == doctest::Approx(40.0f));
+    CHECK(t->length_ms == doctest::Approx(35.0f));
+    CHECK(t->duck_db == doctest::Approx(60.0f));
+    CHECK(t->rumble_duck_db == doctest::Approx(60.0f));
+    // Settings: a fresh ow2ds.ini writes these.
+    for (const auto& [id, text] : {std::pair{"haptics.shot_kick", "on"},
+                                   std::pair{"haptics.shot_kick_gain", "0.8"},
+                                   std::pair{"haptics.shot_kick_floor", "0.6"},
+                                   std::pair{"haptics.shot_kick_duck_db", "60"},
+                                   std::pair{"haptics.shot_kick_rumble_duck_db", "60"},
+                                   std::pair{"haptics.shot_kick_duck_ms", "200"}}) {
+        const SettingDef* def = find_setting(id);
+        REQUIRE(def != nullptr);
+        CHECK_MESSAGE(def->default_text == text, id);
     }
 }
 
@@ -496,12 +517,14 @@ TEST_CASE("shot kick: UI ticks are planned exactly when the bus plan has the UI 
     }
 }
 
-TEST_CASE("shot kick: a level floor lifts the light weapons, and is off by default") {
+TEST_CASE("shot kick: a level floor lifts the light weapons") {
     FeelSpec light = spec(FeelMode::SemiAutomatic);
     light.kick_amplitude = 2;
     FeelSpec hard = light;
     hard.kick_amplitude = 8;
-    ShotKickTuning t;  // gain 0.6, floor 0: gain * a / 8, as before
+    ShotKickTuning t;
+    t.gain = 0.6f;
+    t.floor = 0.0f;  // floor 0: gain * a / 8, as before T40
     CHECK(shot_train(light, ShotEdge::Press, 0.0, t)->amplitude == doctest::Approx(0.15f));
     t.gain = 1.0f;
     t.floor = 0.5f;
@@ -528,9 +551,6 @@ TEST_CASE("shot kick: the train carries the duck depths") {
     const auto tr = shot_train(spec(FeelMode::SemiAutomatic), ShotEdge::Press, 0.0, t);
     CHECK(tr->duck_db == doctest::Approx(30.0f));
     CHECK(tr->rumble_duck_db == doctest::Approx(12.0f));
-    const ShotKickTuning d;
-    CHECK(d.duck_db == doctest::Approx(9.0f));  // the depth the shared ducker had
-    CHECK(d.rumble_duck_db == 0.0f);            // the game's rumble untouched
 }
 
 TEST_CASE("shot kick: the box carries every field") {
@@ -556,6 +576,7 @@ TEST_CASE("shot kick: the box carries every field") {
 TEST_CASE("shot kick: new tuning applies to the next train, live") {
     ShotKickTuning t;
     t.enabled = true;
+    t.floor = 0.0f;
     ShotTracker tr(t);
     ShotInputs in = inputs(spec(FeelMode::SemiAutomatic));
     tr.update(in);

@@ -367,7 +367,10 @@ do
   local bad = false
   for _, m in ipairs(env.printed) do if m:find("triggers.common[5].MainFireProfile.ProfileType", 1, true) then bad = true end end
   H.truthy(bad, "an invalid data file is not used and the log names the field")
-  H.eq(#lines(), 0, "nothing sent from invalid data")
+  -- trigger_feel (on since T43) still describes the fire mode, which comes from the game, not the file.
+  local profiles = 0
+  for _, l in ipairs(lines()) do if l:find("^trigger ") then profiles = profiles + 1 end end
+  H.eq(profiles, 0, "no trigger profile sent from invalid data")
   -- the flag on and no file: the game is asked
   clock_now = 1000
   w = world()

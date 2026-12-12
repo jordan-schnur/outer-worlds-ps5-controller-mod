@@ -550,17 +550,17 @@ const SettingDef kSettings[] = {
      .description = "How far a UI sound must rise above the UI bus's recent level to tick; "
                     "keeps menu music and ambience out.",
      .apply = Restart, OW2DS_FLOAT(haptics_ui_ticks.rise_db)},
-    {.section = "haptics", .key = "shot_kick", .type = Bool, .default_text = "off",
+    {.section = "haptics", .key = "shot_kick", .type = Bool, .default_text = "on",
      .description = "In audio mode, a kick in the actuators the moment the fire trigger's click "
                     "breaks, for guns with a triggerfeel line; the shot's own sound is held down "
                     "meanwhile so it is not felt twice.",
      .ini_heading = ";\n; The player's own shot, felt from the trigger rather than from the sound.\n",
      OW2DS_BOOL(haptics_shot_kick.enabled)},
     {.section = "haptics", .key = "shot_kick_gain", .type = Float, .min = 0, .max = 1,
-     .default_text = "0.6", .description = "Strength of the hardest weapon's kick.",
+     .default_text = "0.8", .description = "Strength of the hardest weapon's kick.",
      OW2DS_FLOAT(haptics_shot_kick.gain)},
     {.section = "haptics", .key = "shot_kick_floor", .type = Float, .min = 0, .max = 1,
-     .default_text = "0",
+     .default_text = "0.6",
      .description = "Share of shot_kick_gain every kick gets, however light the weapon; the "
                     "rest follows the weapon's own strength.",
      OW2DS_FLOAT(haptics_shot_kick.floor)},
@@ -569,16 +569,16 @@ const SettingDef kSettings[] = {
      .description = "A weapon's kick below this frequency (Hz) plays at it instead.",
      OW2DS_FLOAT(haptics_shot_kick.min_hz)},
     {.section = "haptics", .key = "shot_kick_duck_ms", .type = Float, .min = 0, .max = 1000,
-     .default_text = "150",
+     .default_text = "200",
      .description = "How long after a kick the game's sound stays held down.",
      OW2DS_FLOAT(haptics_shot_kick.duck_tail_ms)},
     {.section = "haptics", .key = "shot_kick_duck_db", .type = Float, .min = 0, .max = 60,
-     .default_text = "9",
+     .default_text = "60",
      .description = "How far the game's sound drops around a kick, in dB; 60 silences it. "
                     "Needs gate = on.",
      OW2DS_FLOAT(haptics_shot_kick.duck_db)},
     {.section = "haptics", .key = "shot_kick_rumble_duck_db", .type = Float, .min = 0, .max = 60,
-     .default_text = "0",
+     .default_text = "60",
      .description = "How far the game's own rumble drops around a kick, in dB; 0 leaves it, "
                     "60 silences it.",
      OW2DS_FLOAT(haptics_shot_kick.rumble_duck_db)},

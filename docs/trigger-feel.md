@@ -1,6 +1,6 @@
 # Trigger feel: making weapons feel different by how they fire
 
-Status: built, not yet felt on a pad (2026-12-12). Off by default (`trigger_feel = false` in the Lua mod's `config.lua`) until the break point is confirmed in play.
+Status: built and played (2026-12-12, three launches without a fault). On by default since T43 (`trigger_feel = true` in the Lua mod's `config.lua`); the DLL's shot kick fires from its fire mode.
 
 Three parts, and only one knows the game:
 

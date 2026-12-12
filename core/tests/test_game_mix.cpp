@@ -88,12 +88,20 @@ GameMixInputs plain(const Config& c) {
 
 }  // namespace
 
-TEST_CASE("game mix: the defaults give the frames the sender gave before") {
+TEST_CASE("game mix: the T40 shot tuning gives the frames the sender gave before") {
+    // The mix itself is unchanged; T43 only changed the shot kick's
+    // defaults, so this runs the T21 kick (gain 0.6, no floor, 9 dB, the
+    // game's rumble untouched) through both.
     const Config c;
     OldMix old(c);
     GameMix mix(kHapticsRate, c);
-    ShotKickTuning tuning = c.haptics_shot_kick;
+    ShotKickTuning tuning;
     tuning.enabled = true;
+    tuning.gain = 0.6f;
+    tuning.floor = 0.0f;
+    tuning.duck_tail_ms = 150.0f;
+    tuning.duck_db = 9.0f;
+    tuning.rumble_duck_db = 0.0f;
     FeelSpec burst;
     burst.mode = FeelMode::Burst;
     burst.shot_interval_ms = 60;

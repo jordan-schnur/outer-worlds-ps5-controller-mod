@@ -1,0 +1,60 @@
+name: build
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The default generator is the newest Visual Studio on the runner, so
+      # this is an MSVC build. It is multi-config, hence --config / -C below.
+      - name: Configure
+        run: cmake -S . -B build/msvc -A x64
+
+      - name: Build
+        run: cmake --build build/msvc --config Release
+
+      - name: Test
+        run: ctest --test-dir build/msvc -C Release --output-on-failure
+
+      # Find the folder the DLL landed in rather than assume a layout, so a
+      # change to the output directories in win/ cannot break packaging.
+      - name: Package
+        shell: bash
+        run: |
+          dll=$(find build/msvc -name xinput1_4.dll | head -n 1)
+          [ -n "$dll" ] || { echo "xinput1_4.dll was not built" >&2; exit 1; }
+          scripts/package.sh "$(dirname "$dll")"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OW2DualSense
+          path: dist/OW2DualSense-*.zip
+          if-no-files-found: error
+
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build lua5.4 mingw-w64
+
+      # The Gate calls plain "lua"; the Ubuntu package may only provide lua5.4.
+      - name: Make lua resolve
+        run: command -v lua || sudo ln -s "$(command -v lua5.4)" /usr/local/bin/lua
+
+      - name: Gate
+        run: scripts/gate.sh
+
+      - name: Package self-test
+        run: scripts/package.sh --self-test

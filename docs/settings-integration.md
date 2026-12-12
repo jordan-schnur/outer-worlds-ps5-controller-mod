@@ -169,11 +169,17 @@ Under the ticket's rule (specific, reflected, reversible), there is nothing to w
 **The probe capture.** `probe = true`, then F8, now adds a section `== settings menu (read only)` to the report. Object lookups and property reads go through the usual breadcrumbed, reflection-checked steps. The nested row lists are struct arrays, which have no reflection to check against: each list is walked as one breadcrumbed step (a crash anywhere in it denies that whole walk next time), reading only header fields (`names.settings_fields`), and a null asset pointer is never asked its name. It lists:
 
 - the three toggles' current values;
-- the asset list `CombinedSettingsList`, walked down to every item's `SettingType`, `ESetting` and asset, with 110, 209 and 210 marked, then one line each: "listed", "NOT listed", or "unknown" when the walk stopped early or no `ESetting` read as a number;
+- the asset list `CombinedSettingsList`, walked down to every item's `SettingType`, `ESetting` and asset, with 110, 209 and 210 marked, then one line each: "listed", "NOT listed", or "unknown" when the walk was cut or no `ESetting` read as a number;
 - the live settings subsystem, the list it points to, and its `HiddenTags`;
 - with the menu open, the `SettingsMenu_BP_C` widget: how many `UserSettings` and `DisplayUserSettings` it holds, and the same walk of its `RuntimeCombinedSettingsList`. With the menu closed, it says to open Options and press F8.
 
-It writes nothing. The walk is capped at 400 entries. Tested against fakes in `test_probe_settings.lua`.
+It writes nothing. The walk is bounded (ticket T38, after an F8 on Settings > Controller hung the game thread on 2026-12-12 with the breadcrumb at `probe.settings.rows.walk`):
+- it reads each array's size first, and never walks an array whose size is unknown or above 100,000;
+- it takes elements by index, up to 256 per array, and uses `ForEach` only when index access fails, stopping it by raising as well as by returning `true`, because UE4SS does not document that `return true` stops a `TArray:ForEach`;
+- depth is capped at 3 (category, group, item), and the whole F8 walk at 1,500 elements and 5 s;
+- each cut is written as a `cut:` line, and a cut list reads "unknown", never "listed" or "NOT listed".
+
+A cap bounds the number of calls into UE4SS, not the length of one call: a single native read that blocks still blocks. Tested against fakes in `test_probe_settings.lua` and `test_probe_walk.lua` (an array that ignores `return true` and claims 10^9 entries, and a list that contains itself).
 
 **What to capture in a play session:**
 

@@ -135,7 +135,7 @@ do
   ticks(8, 0.25)       -- t = 1002: no stage is active yet
   H.eq(#lines(), 0, "nothing is sent before the first stage activates"); H.eq(w.loads, 0, "no LoadAsset before the data stage")
   ticks(16, 0.25)      -- t = 1006: the data stage (5 s) is active, triggers (10 s) is not
-  H.eq(w.loads, 1, "the data stage loads the asset once")
+  H.eq(w.loads, 2, "the data stage loads each asset once: triggers from its settings pointer, the light bar from its known path")
   H.truthy(next(env.files) ~= nil, "and writes a data report")
   local data_report = false
   for p, content in pairs(env.files) do if p:find("ow2ds_data_1.txt", 1, true) and content:find("SemiAutomatic", 1, true) then data_report = true end end
@@ -179,7 +179,7 @@ do
   run(w.ue, { config = { probe = false, glyphs = false, triggers = false } })
   ticks(120, 0.25)
   H.eq(#env.written > 0 and table.concat(env.written):find("trigger right weapon", 1, true) or nil, nil, "triggers off: no weapon profile is sent")
-  H.eq(w.loads, 1, "but the data stage still ran")
+  H.eq(w.loads, 2, "but the data stage still ran, loading both assets")
 end
 
 -- 6. order of a run: probe report closed first, the swap a few seconds later, F7 restores -----------------------------------------

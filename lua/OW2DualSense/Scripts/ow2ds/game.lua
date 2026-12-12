@@ -305,7 +305,7 @@ function M.new(env)
     return nil
   end
 
-  local function ensure_asset(label, settings_path, settings_prop, class, convert)
+  local function ensure_asset(label, settings_path, settings_prop, class, convert, fallback_path)
     local path_found = false
     local asset = loaded_asset("data." .. label .. ".find", class)
     if not asset then
@@ -317,6 +317,10 @@ function M.new(env)
         path, how = acc("data." .. label .. ".softpath.parse", settings_prop, function() return soft_path(ref) end)
       end
       log.once("info", ("data: %s asset path from %s.%s = %s (read via attempt %s)"):format(label, settings_path, settings_prop, tostring(path), tostring(how)))
+      if not path and fallback_path then
+        path = fallback_path
+        log.once("info", ("data: %s settings pointer is empty; using the known asset path %s"):format(label, fallback_path))
+      end
       path_found = path ~= nil
       if path and type(ue.LoadAsset) == "function" then
         acc("data." .. label .. ".load", path, function() ue.LoadAsset(path) end)
@@ -368,8 +372,8 @@ function M.new(env)
     local fresh = {}
     local now = clock()
     local jobs = {
-      { "triggers", names.paths.trigger_settings, "AdaptiveTriggerData", names.classes.trigger_asset, convert_triggers },
-      { "lightbar", names.paths.lightbar_settings, "LightBarDataAsset", names.classes.lightbar_asset, convert_lightbar },
+      { "triggers", names.paths.trigger_settings, "AdaptiveTriggerData", names.classes.trigger_asset, convert_triggers, names.paths.trigger_asset },
+      { "lightbar", names.paths.lightbar_settings, "LightBarDataAsset", names.classes.lightbar_asset, convert_lightbar, names.paths.lightbar_asset },
     }
     for _, j in ipairs(jobs) do
       local label = j[1]
@@ -378,7 +382,7 @@ function M.new(env)
           log.once("warn", "data: giving up on the " .. label .. " asset after " .. MAX_LOAD_ATTEMPTS .. " attempts")
         elseif not last_try[label] or now - last_try[label] >= LOAD_RETRY_SECONDS then
           last_try[label] = now
-          local d, counted = ensure_asset(label, j[2], j[3], j[4], j[5])
+          local d, counted = ensure_asset(label, j[2], j[3], j[4], j[5], j[6])
           -- Only an attempt that found a path to load counts toward giving up, so waiting in a menu does not use them up.
           if counted then attempts[label] = (attempts[label] or 0) + 1 end
           if d then data[label] = d; fresh[#fresh + 1] = label end

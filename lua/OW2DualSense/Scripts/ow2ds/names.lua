@@ -15,6 +15,11 @@ M.classes = {
 M.paths = {
   trigger_settings = "/Script/ArkansasAdaptiveTriggers.Default__AdaptiveTriggerSettings",  -- dump
   lightbar_settings = "/Script/ArkansasLightBar.Default__LightBarSettings",                -- dump
+  -- The PC build leaves both settings pointers empty (run 6 read nil), so these are the fallback.
+  -- Found in the game's pak directory index, not in the headers or the dump.
+  trigger_asset = "/Game/Blueprints/Player/ForceFeedback/AdaptiveTriggers/AdaptiveTriggerProfiles.AdaptiveTriggerProfiles",
+  -- Content of the ArkansasDualSenseFeatures plugin; the plugin's mount point is assumed to be its name.
+  lightbar_asset = "/ArkansasDualSenseFeatures/ArkansasLightBar_DA.ArkansasLightBar_DA",
   global_ui_data = "/Game/UI/GlobalUIData.GlobalUIData",                                   -- dump: class /Script/Arkansas.GlobalUIData
 }
 

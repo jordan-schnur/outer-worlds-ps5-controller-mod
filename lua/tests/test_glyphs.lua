@@ -106,20 +106,50 @@ do
   H.eq(w.holder.XboxControllerData, w.sony, "left as swapped")
 end
 
--- 5. re-check: read-only every 30 s; a revert is re-applied, three writes in all ----------------------------------------------
+-- 5. automatic swap: quiet while the objects are missing, then swaps once; read-only watch; re-apply after a revert,
+--    three writes in all; a manual restore suppresses it until F7 swaps again -------------------------------------------------
+do
+  events, printed = {}, {}
+  local now = 0
+  local w = world{ no_holder = true }
+  local glyphs = make(w, function() return now end)
+  for i = 1, 20 do now = i * 0.25; glyphs.auto_tick("d/") end
+  H.eq(count("WRITE"), 0, "nothing to swap yet"); H.eq(next(files), nil, "no report file while the holder is missing")
+  local w2 = world(); w.holder = w2.holder; w.ue.StaticFindObject = w2.ue.StaticFindObject
+  now = 6; H.eq(glyphs.auto_tick("d/"), "apply", "swaps as soon as the objects exist")
+  H.eq(count("WRITE"), 1, "one write"); H.eq(w2.holder.XboxControllerData, w2.sony, "swapped")
+  H.truthy(logged("swap in place"), "time to swap is logged"); H.truthy(index_of("FILE info: about to write"), "intent in the report")
+  local n = 0; for _, m in ipairs(printed) do if m:find("swap in place", 1, true) then n = n + 1 end end
+  H.eq(n, 1, "the time is logged once")
+  for t = 7, 40 do now = t; glyphs.auto_tick("d/") end
+  H.eq(count("WRITE"), 1, "in place: the watch only reads")
+  local reverts = 0
+  for _ = 1, 6 do
+    w2.holder.XboxControllerData = w2.xbox; reverts = reverts + 1
+    glyphs.level_changed(); now = now + 0.1; glyphs.auto_tick("d/")
+  end
+  H.eq(count("WRITE") - 1 - reverts, 2, "a reverting holder is re-applied twice (three writes in all), then left alone")
+  n = 0; for _, m in ipairs(printed) do if m:find("swap in place", 1, true) then n = n + 1 end end
+  H.eq(n, 1, "re-applies do not log the start-up time again")
+end
 do
   events, printed = {}, {}
   local now = 0
   local w = world(); local glyphs = make(w, function() return now end)
-  glyphs.apply("d/", "first")
-  now = 10; glyphs.recheck("d/"); now = 31; glyphs.recheck("d/"); now = 62; glyphs.recheck("d/")
-  H.eq(count("WRITE"), 1, "in place: re-checks write nothing")
-  local reverts = 0
-  for _ = 1, 6 do
-    w.holder.XboxControllerData = w.xbox; reverts = reverts + 1
-    now = now + 31; glyphs.recheck("d/")
-  end
-  H.eq(count("WRITE") - 1 - reverts, 2, "a reverting holder is re-applied twice (three writes in all), then left alone")
+  glyphs.auto_tick("d/"); H.eq(w.holder.XboxControllerData, w.sony, "swapped")
+  glyphs.restore("d/"); H.eq(w.holder.XboxControllerData, w.xbox, "F7 restore")
+  local writes = count("WRITE")
+  for t = 1, 100 do now = t; glyphs.level_changed(); glyphs.auto_tick("d/") end
+  H.eq(count("WRITE"), writes, "no automatic swap after a manual restore, even across level changes")
+  glyphs.toggle("d/"); H.eq(w.holder.XboxControllerData, w.sony, "F7 swaps again")
+  w.holder.XboxControllerData = w.xbox; now = 200; glyphs.auto_tick("d/")
+  H.eq(w.holder.XboxControllerData, w.sony, "automatic re-apply works again after F7")
+end
+do
+  events, printed = {}, {}
+  local w = world{ props = { { "XboxControllerData", "SoftObjectProperty" }, { "SonyControllerData", "SoftObjectProperty" } } }
+  local glyphs = make(w)
+  H.eq(glyphs.auto_tick("d/"), "stop", "a soft reference is never written"); H.eq(count("WRITE"), 0, "no write")
 end
 
 -- 6. game.set refuses anything but a valid-object write to the one property -------------------------------------------------

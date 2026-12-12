@@ -248,7 +248,7 @@ do
   H.eq(w.loads, 0, "a valid file means LoadAsset is never called, even with the flag on")
 end
 
--- 6. order of a run: probe report closed first, the swap a few seconds later, F7 restores -----------------------------------------
+-- 6. order of a run: the swap at the first poll, the probe 20 s after the settled player, F7 restores -----------------------------------------
 do
   clock_now = 1000
   local events = {}
@@ -279,24 +279,27 @@ do
     ticks(n, step)
     for i = before + 1, #env.events do events[#events + 1] = env.events[i] end
   end
-  pump(40, 1)          -- 40 s in the menu: nothing
-  H.eq(holder.XboxControllerData, xbox, "icons untouched in the menu")
-  for _, e in ipairs(events) do H.eq(e:find("WRITE", 1, true) or e:find("CLOSE R/ow2ds_probe", 1, true) or e:find("CLOSE R/ow2ds_glyphs", 1, true), nil, "no write and no report in the menu: " .. e) end
+  -- The swap no longer waits for the player, the probe or a stage delay: it runs at the first poll.
+  pump(2, 0.25)
+  H.eq(holder.XboxControllerData, sony, "swapped within the first polls, in the menu")
+  H.truthy(env.files["R/ow2ds_glyphs_1.txt"], "glyph report written beside the probe report")
+  H.eq(env.files["R/ow2ds_probe.txt"], nil, "no probe report in the menu")
+  local writes = 0; for _, e in ipairs(events) do if e:find("WRITE", 1, true) then writes = writes + 1 end end
+  H.truthy(#env.printed > 0, "logged")
+  local timed = false; for _, m in ipairs(env.printed) do if m:find("swap in place", 1, true) then timed = true end end
+  H.truthy(timed, "time from mod start to the swap is logged")
+  pump(40, 1)          -- 40 s in the menu: only read-only checks
+  H.eq(holder.XboxControllerData, sony, "still swapped")
+  holder.XboxControllerData = xbox   -- the game puts the Xbox data back on the level change
   pc_present = true
-  pump(10, 1)          -- gameplay starts; the world settles for 5 s, then the 20 s timer runs
-  H.eq(holder.XboxControllerData, xbox, "nothing 10 s after the controller appeared")
-  pump(14, 1)          -- 24 s: still inside settle + 20 s
-  H.eq(env.files["R/ow2ds_probe.txt"], nil, "the timer starts when the world has settled, not when the controller appears")
-  pump(3, 1)           -- 27 s: probe report written and closed
+  pump(2, 0.25)    -- the change is seen in the first tick, the check runs at the start of the next
+  H.eq(holder.XboxControllerData, sony, "re-applied at once on the level change, without waiting for the settle period")
+  pump(10, 1)          -- gameplay: the world settles for 5 s, then the 20 s timer runs
+  pump(14, 1)          -- still inside settle + 20 s
+  H.eq(env.files["R/ow2ds_probe.txt"], nil, "the probe timer starts when the world has settled, not when the controller appears")
+  pump(3, 1)           -- probe report written and closed
   local function pos(name) for i, e in ipairs(events) do if e:find(name, 1, true) then return i end end end
   H.truthy(env.files["R/ow2ds_probe.txt"], "the probe report was written"); H.truthy(pos("CLOSE R/ow2ds_probe.txt"), "and closed")
-  H.eq(pos("WRITE"), nil, "no write in the tick of the probe")
-  pump(3, 1)
-  H.eq(pos("WRITE"), nil, "no write 3 s after the probe")
-  pump(4, 1)
-  H.truthy(pos("WRITE"), "the swap runs a few seconds after the probe report")
-  H.eq(holder.XboxControllerData, sony, "swapped")
-  H.truthy(env.files["R/ow2ds_glyphs_1.txt"], "glyph report written beside the probe report")
   H.truthy(env.files["R/ow2ds_probe.txt"]:find("reason: automatic", 1, true), "the probe says it was automatic")
   binds[118](); H.eq(holder.XboxControllerData, xbox, "F7 restores")
   binds[118](); H.eq(holder.XboxControllerData, sony, "F7 again swaps")

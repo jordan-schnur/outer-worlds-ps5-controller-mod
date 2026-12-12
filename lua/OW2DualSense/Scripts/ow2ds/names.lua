@@ -1,60 +1,88 @@
--- Every game-side name the mod relies on, in one place so docs/lua-mod.md can list them.
--- `recon` names were seen in the first real run (docs/lua-mod.md says which and how).
--- `guess` names are this mod's own guesses, tried in order, still unconfirmed.
--- Names the run disproved are deleted, not kept.
+-- Every game-side name the mod touches, each with the SDK header (UE4SS C++ header dump of the
+-- running game) and class it came from, and "dump" where the live object dump of a gameplay
+-- session (run 5) also showed it. Nothing is here that neither source defines.
 local M = {}
 
-M.recon = {
-  -- Confirmed to exist as classes by run 1 (probe at the main menu).
-  trigger_subsystem = "ArkansasAdaptiveTriggerSubsystem",   -- property TriggerData; no instance on PC
-  trigger_data_asset = "AdaptiveTriggerDataAsset",           -- maps CommonWeaponTriggerProfiles, CustomWeaponTriggerProfiles
-  trigger_maps = { "CommonWeaponTriggerProfiles", "CustomWeaponTriggerProfiles" },
-  trigger_settings_cdo = "/Script/ArkansasAdaptiveTriggers.Default__AdaptiveTriggerSettings",
-  trigger_settings_prop = "AdaptiveTriggerData",             -- a soft object reference
-  lightbar_subsystem = "ArkansasLightBarSubsystem",          -- property LightBarDataAsset; no instance on PC
-  lightbar_subsystem_cdo = "/Script/ArkansasLightBar.Default__ArkansasLightBarSubsystem",
-  lightbar_asset_prop = "LightBarDataAsset",
-  lightbar_data = "ArkansasLightBarData",                    -- DefaultColour, DamageLightBarData, LightBarStates
-  lightbar_maps = { "DamageLightBarData", "LightBarStates" },
-  -- Field names from the game's executable strings; their presence in the loaded asset is not yet seen.
-  profile_fields = {
-    "bEnableTriggers", "AdaptiveTriggerProfile", "FeedbackPosition", "FeedbackStrength",
-    "SlopeStartPos", "SlopeEndPos", "SlopeStartStrength", "SlopeEndStrength",
-    "WeaponStartPos", "WeaponEndPos", "WeaponStrength",
-    "VibrationPosition", "VibrationAmplitude", "VibrationFrequency",
-  },
-  profile_arrays = { "MultiPosFBStrengths", "MultiPosVibeAmplitudes" },
-  profile_scalars_extra = { "MultiPosVibeFrequency" },
-  profile_struct_fields = { "MainFireProfile", "AlternativeFireProfile" },
-  lightbar_fields = { "PresentationEffect", "BaseColour", "SecondaryColour", "ColorCycleDuration" },
+-- Classes looked up by short name with FindFirstOf / FindAllOf.
+M.classes = {
+  controller = "IndianaPlayerController",      -- Arkansas.hpp AIndianaPlayerController; dump: IndianaPlayerController_BP_C in gameplay
+  world_settings = "IndianaWorldSettings",     -- dump: IndianaWorldSettings /Game/Maps/...:PersistentLevel.IndianaWorldSettings; parent AWorldSettings (Engine.hpp)
+  trigger_asset = "AdaptiveTriggerDataAsset",  -- ArkansasAdaptiveTriggers.hpp UAdaptiveTriggerDataAsset
+  lightbar_asset = "ArkansasLightBarData",     -- ArkansasLightBar.hpp UArkansasLightBarData
 }
 
--- Enums found by run 1, by full path.
-M.enums = {
-  "/Script/D11AdaptiveTriggers.EAdaptiveTriggerProfileType",
-  "/Script/ArkansasAdaptiveTriggers.EAdaptiveTriggerMode",
-  "/Script/ArkansasAdaptiveTriggers.EPausedTriggerReason",
-  "/Script/ArkansasLightBar.ELightBarEffectType",
-  "/Script/ArkansasLightBar.ELightBarStateName",
+-- Objects looked up by path with StaticFindObject.
+M.paths = {
+  trigger_settings = "/Script/ArkansasAdaptiveTriggers.Default__AdaptiveTriggerSettings",  -- dump
+  lightbar_settings = "/Script/ArkansasLightBar.Default__LightBarSettings",                -- dump
+  global_ui_data = "/Game/UI/GlobalUIData.GlobalUIData",                                   -- dump: class /Script/Arkansas.GlobalUIData
 }
 
-M.guess = {
-  controller_class = "PlayerController",   -- found the main-menu controller in run 1, so FindFirstOf does match subclasses
-  pawn_prop = "Pawn",
-  weapon_props = { "CurrentWeapon", "EquippedWeapon", "ActiveWeapon", "Weapon" },
-  reload_props = { "bIsReloading", "bReloading", "IsReloading" },
-  dead_props = { "bIsDead", "bDead", "IsDead" },
-  health_props = { "Health", "CurrentHealth" },
-  max_health_props = { "MaxHealth" },
-  mode_props = { "AdaptiveTriggerMode", "TriggerMode", "FireMode" },
+-- Properties read. Format: name = "Header.hpp ClassName" (the class that declares it).
+M.props = {
+  Pawn = "Engine.hpp AController (dump: /Script/Engine.Controller:Pawn)",
+  EquipmentComponent = "Arkansas.hpp AIndianaCharacter",
+  HealthComponent = "Arkansas.hpp AIndianaCharacter",
+  TacticalTimeDilationComponent = "Arkansas.hpp AIndianaPlayerCharacter",
+  EquippedWeapon = "Arkansas.hpp UEquipmentComponent",
+  EquippedGadget = "Arkansas.hpp UEquipmentComponent",
+  Name = "Arkansas.hpp UItem (an FLocString: OEIText.hpp StringTableID, StringID, StringTableName)",
+  PrimaryMode = "Arkansas.hpp UWeapon (a UWeaponMode*)",
+  FireMode = "Arkansas.hpp UFireMode (EFireMode); UFireMode derives URangedMode derives UWeaponMode",
+  PauserPlayerState = "Engine.hpp AWorldSettings (set while the game is paused)",
+  AdaptiveTriggerData = "ArkansasAdaptiveTriggers.hpp UAdaptiveTriggerSettings (TSoftObjectPtr)",
+  LightBarDataAsset = "ArkansasLightBar.hpp ULightBarSettings (TSoftObjectPtr)",
+  CommonWeaponTriggerProfiles = "ArkansasAdaptiveTriggers.hpp UAdaptiveTriggerDataAsset (TMap<EAdaptiveTriggerMode, FWeaponTriggerProfiles>)",
+  CustomWeaponTriggerProfiles = "ArkansasAdaptiveTriggers.hpp UAdaptiveTriggerDataAsset (TMap<FLocString, FWeaponTriggerProfiles>)",
+  DefaultColour = "ArkansasLightBar.hpp UArkansasLightBarData (FColor)",
+  DamageLightBarData = "ArkansasLightBar.hpp UArkansasLightBarData (TMap<EIndianaDamageType, FColor>)",
+  LightBarStates = "ArkansasLightBar.hpp UArkansasLightBarData (TMap<ELightBarStateName, FLightBarStateData>)",
+  XboxControllerData = "Arkansas.hpp UGlobalUIData (UIndianaUIControllerIconsData*)",
+  SonyControllerData = "Arkansas.hpp UGlobalUIData (UIndianaUIControllerIconsData*)",
+  PCMouseData = "Arkansas.hpp UGlobalUIData (UIndianaUIControllerIconsData*)",
 }
 
--- Classes whose members the probe lists (instance or not).
+-- Struct fields read from the loaded assets.
+M.struct_fields = {
+  profile = { "ProfileType", "SlopeStartPos", "SlopeEndPos", "SlopeStartStrength", "SlopeEndStrength", "FeedbackPosition", "FeedbackStrength",
+    "WeaponStartPos", "WeaponEndPos", "WeaponStrength", "VibrationPosition", "VibrationAmplitude", "VibrationFrequency",
+    "MultiPosVibeFrequency", "Priority" },                 -- D11AdaptiveTriggers.hpp FAdaptiveTriggerProfile
+  profile_multi = { "MultiPosFBStrengths", "MultiPosVibeAmplitudes" },  -- FClampedMultiPositionValue { Value }
+  weapon_profiles = { "MainFireProfile", "AlternativeFireProfile" },    -- ArkansasAdaptiveTriggers.hpp FWeaponTriggerProfiles
+  lightbar_state = { "PresentationEffect", "ColorCycleDuration" },     -- ArkansasLightBar.hpp FLightBarStateData
+  lightbar_state_colours = { "BaseColour", "SecondaryColour" },         -- FColor { R, G, B, A }
+  loc_string = { "StringTableID", "StringID", "StringTableName" },      -- OEIText.hpp FLocString
+}
+
+-- The only UFunctions ever called: zero-parameter getters. The live object dump shows each has
+-- a ReturnValue and no other parameter. Format: function = { class that declares it, returns }.
+M.callable = {
+  IsReloading = { "Weapon", "bool" },
+  IsHolstered = { "Weapon", "bool" },
+  GetStateOfBeing = { "HealthComponent", "EStateOfBeing" },
+  IsTTDActive = { "TacticalTimeDilationComponent", "bool" },
+  IsUsingNRayScanner = { "EquipmentComponent", "bool" },
+  IsGadgetActivated = { "EquipmentComponent", "bool" },
+}
+
+-- Class-name fragments looked for in a class chain read from the game.
+M.chain = {
+  melee_mode = "MeleeMode",    -- UMeleeMode (Arkansas.hpp); dump: MeleeMode_Light_C
+  fire_mode = "FireMode",      -- UFireMode; dump: FireMode_Handgun_C, FireMode_LongGun_C, FireMode_HeavyWeapon_C
+  shield_gadget = "Gadget_Shield", -- Gadget_Shield.hpp UGadget_Shield_C
+}
+
+-- Header classes the probe lists members of, by full path (all dump-confirmed).
 M.probe_classes = {
-  "ArkansasAdaptiveTriggerSubsystem", "AdaptiveTriggerSubsystem", "AdaptiveTriggerDataAsset", "AdaptiveTriggerSettings",
-  "D11LightBarSubsystem", "ArkansasLightBarSubsystem", "ArkansasLightBarData",
+  "/Script/ArkansasAdaptiveTriggers.AdaptiveTriggerDataAsset", "/Script/ArkansasAdaptiveTriggers.AdaptiveTriggerSettings",
+  "/Script/ArkansasLightBar.ArkansasLightBarData", "/Script/ArkansasLightBar.LightBarSettings",
+  "/Script/Arkansas.GlobalUIData", "/Script/Arkansas.FireMode", "/Script/Arkansas.EquipmentComponent",
 }
--- Script packages to look a class up in when no instance exists.
-M.probe_packages = { "ArkansasAdaptiveTriggers", "D11AdaptiveTriggers", "ArkansasLightBar", "D11DualSenseLightBar" }
+
+M.enums = {
+  "/Script/D11AdaptiveTriggers.EAdaptiveTriggerProfileType", "/Script/ArkansasAdaptiveTriggers.EAdaptiveTriggerMode",
+  "/Script/ArkansasAdaptiveTriggers.EPausedTriggerReason", "/Script/ArkansasLightBar.ELightBarEffectType",
+  "/Script/ArkansasLightBar.ELightBarStateName", "/Script/Arkansas.EFireMode", "/Script/Arkansas.EStateOfBeing",
+}
 
 return M

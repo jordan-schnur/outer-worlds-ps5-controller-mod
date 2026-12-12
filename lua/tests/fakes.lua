@@ -6,7 +6,7 @@ local placeholder_mt = { __tostring = function() return "TrivialObject: 00000266
 function F.placeholder() return setmetatable({ IsValid = function() return true end }, placeholder_mt) end
 
 -- props: { {name, type}... } declared by the class; super: another fake class.
-function F.class(full, props, super)
+function F.class(full, props, super, fns)
   local c = {}
   c.IsValid = function() return true end
   c.GetFullName = function() return full end
@@ -16,7 +16,11 @@ function F.class(full, props, super)
       if cb({ GetFName = function() return { ToString = function() return p[1] end } end, GetFullName = function() return p[2] .. " /Fake:" .. p[1] end }) then return end
     end
   end
-  c.ForEachFunction = function() end
+  c.ForEachFunction = function(self, cb)
+    for _, n in ipairs(fns or {}) do
+      if cb({ GetFName = function() return { ToString = function() return n end } end, GetFullName = function() return "Function /Fake:" .. n end }) then return end
+    end
+  end
   c.GetSuperStruct = function() return super end
   return c
 end

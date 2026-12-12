@@ -1,15 +1,20 @@
--- UE4SS-facing reader: turns whatever the game exposes into a plain snapshot for the
--- poller. Every engine call goes through pcall, failures are logged once per message,
--- and nothing here may raise. Not unit-tested against a real game; see docs/lua-mod.md.
+-- UE4SS-facing reader. A bad access kills the game and pcall cannot catch it, so this file
+-- (1) touches only names the SDK headers define (names.lua says where each came from),
+-- (2) writes a breadcrumb before every kind of access (breadcrumb.lua) and skips any step that
+--     killed a previous run,
+-- (3) re-resolves every object handle on each poll and never keeps one across polls,
+-- (4) reads the two data assets once into plain Lua tables and never touches them again,
+-- (5) reads a property only after checking it is in the object's reflected property list, and calls
+--     a function only if it is in the allowlist in names.lua and in the class's reflected function list.
 local names = require("ow2ds.names")
+local modes = require("ow2ds.modes")
+local datatables = require("ow2ds.datatables")
 
 local M = {}
 
--- Run 1 showed that reading a property a class does not have returns a non-nil
--- placeholder that prints as "TrivialObject: <address>", so a nil check is not enough.
--- A value is real unless it is nil, that placeholder, or an object that says it is invalid.
--- keep_invalid: accept an object that reports itself invalid, as an unloaded soft or asset
--- reference may; the placeholder is still rejected.
+-- UE4SS v4.0.0-40 returns a non-nil placeholder, printing as "TrivialObject: <address>", when a
+-- property that does not exist is read. A value is real unless it is nil, that placeholder, or an
+-- object that says it is invalid (keep_invalid accepts the latter, for unloaded references).
 function M.is_real(v, keep_invalid)
   if v == nil then return false end
   local t = type(v)
@@ -22,41 +27,46 @@ function M.is_real(v, keep_invalid)
   return true
 end
 
+local MAX_MAP_ENTRIES = 600
+local LOAD_RETRY_SECONDS = 30
+local MAX_LOAD_ATTEMPTS = 10
+
+-- env: ue (the UE4SS globals), log, clock, bc (breadcrumb, optional)
 function M.new(env)
-  local ue = env.ue or {}
-  local log = env.log
+  local ue, log, bc = env.ue or {}, env.log, env.bc
   local clock = env.clock or os.clock
   local self = {}
+  local trace = nil
 
-  local function safe(label, fn, ...)
-    local ok, a = pcall(fn, ...)
-    if not ok then log.once("warn", label .. ": " .. tostring(a)); return nil end
-    return a
+  local function describe_result(v)
+    if v == nil then return "nil" end
+    local t = type(v)
+    if t ~= "userdata" and t ~= "table" then return tostring(v) end
+    local ok, s = pcall(function() return v:GetFullName() end)
+    if ok and type(s) == "string" then return s end
+    local ok2, s2 = pcall(tostring, v)
+    return ok2 and s2 or t
   end
 
-  local function valid(o)
+  -- One breadcrumb, then the access. Returns what fn returned (up to two values); nil when denied or failed.
+  local function acc(id, detail, fn)
+    if bc and not bc:enter(id, detail) then
+      if trace then trace[#trace + 1] = { id = id, detail = detail, result = "DENIED (previous crash)" } end
+      return nil
+    end
+    local ok, a, b = pcall(fn)
+    if not ok then
+      log.once("warn", id .. ": " .. tostring(a))
+      a, b = nil, nil
+    end
+    if trace then trace[#trace + 1] = { id = id, detail = detail, result = describe_result(a) .. (b ~= nil and (" (" .. tostring(b) .. ")") or "") } end
+    return a, b
+  end
+
+  local function raw_valid(o)
     if o == nil then return false end
-    return safe("IsValid", function() return o:IsValid() end) == true
-  end
-
-  local function find_first(class)
-    if type(ue.FindFirstOf) ~= "function" then return nil end
-    local o = safe("FindFirstOf " .. class, ue.FindFirstOf, class)
-    if valid(o) then return o end
-    return nil
-  end
-
-  local function find_all(class)
-    if type(ue.FindAllOf) ~= "function" then return {} end
-    local t = safe("FindAllOf " .. class, ue.FindAllOf, class)
-    return type(t) == "table" and t or {}
-  end
-
-  local function static_find(path)
-    if type(ue.StaticFindObject) ~= "function" then return nil end
-    local o = safe("StaticFindObject " .. path, ue.StaticFindObject, path)
-    if valid(o) then return o end
-    return nil
+    local ok, v = pcall(function() return o:IsValid() end)
+    return ok and v == true
   end
 
   -- RemoteUnrealParam values need :get(); plain values pass through.
@@ -81,259 +91,445 @@ function M.new(env)
     return ok and s or nil
   end
 
-  -- Property names of an object's class and its supers, cached per class. Returns nil
-  -- when the class cannot be reflected, in which case only the placeholder check applies.
-  local class_props = {}
-  local function props_of(o)
-    local cls = safe("GetClass", function() return o:GetClass() end)
-    if cls == nil then return nil end
-    local key = text(safe("GetFullName", function() return cls:GetFullName() end))
-    if not key then return nil end
-    local cached = class_props[key]
-    if cached ~= nil then return cached or nil end
-    local set, n = {}, 0
+  -- Reflected members of an object's class and supers: { props = {name = type word}, fns = {name = true} },
+  -- cached per class. nil when the class cannot be reflected.
+  local class_cache = {}
+  local function reflect(o)
+    local ok, cls = pcall(function() return o:GetClass() end)
+    if not ok or cls == nil then return nil end
+    local kok, key = pcall(function() return cls:GetFullName() end)
+    if not kok or type(key) ~= "string" then return nil end
+    local hit = class_cache[key]
+    if hit ~= nil then return hit or nil end
+    local props, fns, n = {}, {}, 0  -- n counts members found
     local c, guard = cls, 0
     while c ~= nil and guard < 32 do
       guard = guard + 1
-      local ok = pcall(function()
+      pcall(function()
         c:ForEachProperty(function(p)
-          local nm = text(safe("property name", function() return p:GetFName():ToString() end))
-          -- The value is the property's type word ("ObjectProperty", ...), read from its full name.
-          local full = text(safe("property full name", function() return p:GetFullName() end))
-          if nm and set[nm] == nil then set[nm] = (full and full:match("^(%S+)")) or "?"; n = n + 1 end
+          local nm = text(p:GetFName():ToString())
+          local full = text(p:GetFullName())
+          if nm and props[nm] == nil then props[nm] = (full and full:match("^(%S+)")) or "?"; n = n + 1 end
         end)
       end)
-      if not ok then break end
-      local sup = safe("GetSuperStruct", function() return c:GetSuperStruct() end)
-      if sup == nil or not valid(sup) then break end
+      pcall(function()
+        c:ForEachFunction(function(f)
+          local nm = text(f:GetFName():ToString())
+          if nm then fns[nm] = true; n = n + 1 end
+        end)
+      end)
+      local sok, sup = pcall(function() return c:GetSuperStruct() end)
+      if not sok or sup == nil or not raw_valid(sup) then break end
       c = sup
     end
-    class_props[key] = n > 0 and set or false
-    return n > 0 and set or nil
+    local r = (n > 0) and { props = props, fns = fns } or false
+    class_cache[key] = r
+    return r or nil
   end
 
-  local function has_prop(o, name)
-    local set = props_of(o)
-    if set == nil then return true end  -- unknown class layout: let the value check decide
-    return set[name] ~= nil
+  -- Lookups ------------------------------------------------------------------------------
+
+  function self.find_first(id, class)
+    if type(ue.FindFirstOf) ~= "function" then return nil end
+    return (acc(id, class, function()
+      local o = ue.FindFirstOf(class)
+      if o ~= nil and raw_valid(o) then return o end
+    end))
   end
 
-  -- Type word of a reflected property ("ObjectProperty", "SoftObjectProperty", ...), or nil.
-  local function prop_type(o, name)
-    local set = props_of(o)
-    return set and set[name] or nil
+  function self.find_all(id, class)
+    if type(ue.FindAllOf) ~= "function" then return {} end
+    return acc(id, class, function()
+      local t = ue.FindAllOf(class)
+      local out = {}
+      if type(t) == "table" then for _, o in ipairs(t) do if raw_valid(o) then out[#out + 1] = o end end end
+      return out
+    end) or {}
   end
 
-  -- The one way every property is read: absent for a missing property, a placeholder or an invalid object.
-  local function prop(o, name, keep_invalid)
-    if o == nil or not has_prop(o, name) then return nil end
-    local v = unwrap(safe("read " .. name, function() return o[name] end))
-    if M.is_real(v, keep_invalid) then return v end
-    return nil
+  function self.static_find(id, path)
+    if type(ue.StaticFindObject) ~= "function" then return nil end
+    return (acc(id, path, function()
+      local o = ue.StaticFindObject(path)
+      if o ~= nil and raw_valid(o) then return o end
+    end))
   end
 
-  local function first_prop(o, candidates)
-    for _, n in ipairs(candidates) do
-      local v = prop(o, n)
-      if v ~= nil then return v, n end
-    end
-    return nil
+  -- Property read. Returns value, status: "ok"; "invalid" (the object is not valid); "unreflected"
+  -- (class cannot be reflected, so nothing is read); "absent" (not a member of the class, or the
+  -- placeholder); "null" (a member, but nil or an invalid object).
+  function self.read(id, o, name, keep_invalid)
+    if o == nil then return nil, "invalid" end
+    local v, status = acc(id, name, function()
+      if not raw_valid(o) then return nil, "invalid" end
+      local r = reflect(o)
+      if r == nil then return nil, "unreflected" end
+      if r.props[name] == nil then return nil, "absent" end
+      local val = unwrap(o[name])
+      if val == nil then return nil, "null" end
+      if not M.is_real(val, keep_invalid) then
+        local ok, s = pcall(tostring, val)
+        return nil, (ok and type(s) == "string" and s:find("^TrivialObject")) and "absent" or "null"
+      end
+      return val, "ok"
+    end)
+    return v, status or "absent"
   end
 
-  local function array(a)
-    if a == nil then return nil end
-    if type(a) == "table" and getmetatable(a) == nil then return a end
+  -- Type word of a reflected property ("ObjectProperty", ...), or nil.
+  function self.prop_type(id, o, name)
+    return (acc(id, name, function()
+      if not raw_valid(o) then return nil end
+      local r = reflect(o)
+      return r and r.props[name] or nil
+    end))
+  end
+
+  -- A zero-parameter getter from the allowlist, on a valid object whose class declares it.
+  function self.call0(id, o, fname)
+    if o == nil or not names.callable[fname] then return nil end
+    return (acc(id, fname, function()
+      if not raw_valid(o) then return nil end
+      local r = reflect(o)
+      if r == nil or not r.fns[fname] then return nil end
+      local v = unwrap(o[fname](o))
+      if M.is_real(v, true) then return v end
+    end))
+  end
+
+  function self.full_name(id, o)
+    if o == nil then return nil end
+    return (acc(id, "GetFullName", function()
+      if not raw_valid(o) then return nil end
+      return text(o:GetFullName())
+    end))
+  end
+
+  -- Class names from the object's class up to its root.
+  function self.class_chain(id, o)
+    return acc(id, "class chain", function()
+      local chain = {}
+      if not raw_valid(o) then return chain end
+      local c, guard = o:GetClass(), 0
+      while c ~= nil and guard < 24 do
+        guard = guard + 1
+        chain[#chain + 1] = text(c:GetFName():ToString()) or "?"
+        local sup = c:GetSuperStruct()
+        if sup == nil or not raw_valid(sup) then break end
+        c = sup
+      end
+      return chain
+    end) or {}
+  end
+
+  -- Fields of a plain struct (no UObject behind it, so no reflection to check against: the field
+  -- names come from the headers). Returns a table of the fields that read as real values.
+  local function struct_fields(s, fields)
     local out = {}
-    local ok, err = pcall(function() a:ForEach(function(i, elem) out[i] = unwrap(elem) end) end)
-    if not ok then log.once("warn", "TArray ForEach: " .. tostring(err)); return nil end
+    for _, f in ipairs(fields) do
+      local ok, v = pcall(function() return s[f] end)
+      if ok then
+        v = unwrap(v)
+        if M.is_real(v, true) and (type(v) ~= "userdata" and type(v) ~= "table") then out[f] = v end
+      end
+    end
     return out
   end
 
-  -- The soft object property's Lua form is unconfirmed, so several readings are tried and
-  -- the first string that looks like an asset path wins. Returns the path and how it was read.
+  local function read_profile(s)
+    if s == nil then return nil end
+    local p = struct_fields(s, names.struct_fields.profile)
+    for _, f in ipairs(names.struct_fields.profile_multi) do
+      local ok, sub = pcall(function() return s[f] end)
+      if ok and sub ~= nil then
+        local ok2, v = pcall(function() return unwrap(sub.Value) end)
+        if ok2 and M.is_real(v) then p[f] = { Value = v } end
+      end
+    end
+    return p
+  end
+
+  local function read_colour(s)
+    if s == nil then return nil end
+    return struct_fields(s, { "R", "G", "B", "A" })
+  end
+
+  local function read_loc(s)
+    if s == nil then return nil end
+    local l = struct_fields(s, { "StringTableID", "StringID" })
+    local ok, n = pcall(function() return text(unwrap(s.StringTableName)) end)
+    if ok then l.StringTableName = n end
+    return l
+  end
+
+  -- Iterates a TMap into a list of { key, value } pairs, converting both inside the callback.
+  local function map_pairs(map, convert_key, convert_value)
+    local out = {}
+    if map == nil then return out end
+    pcall(function()
+      map:ForEach(function(k, v)
+        if #out >= MAX_MAP_ENTRIES then log.once("warn", "data: a map has more than " .. MAX_MAP_ENTRIES .. " entries; the rest are not read"); return true end
+        out[#out + 1] = { key = convert_key(unwrap(k)), value = convert_value(unwrap(v)) }
+      end)
+    end)
+    return out
+  end
+
+  -- Data assets ----------------------------------------------------------------------------
+
+  local data = { triggers = nil, lightbar = nil }
+  local attempts, last_try = {}, {}
+
   local function soft_path(v)
     if v == nil then return nil end
     local tries = {
-      { "string", function() return type(v) == "string" and v or nil end },
-      { "ToString", function() return v:ToString() end },
-      { "GetPathName", function() return v:GetPathName() end },
-      { "GetAssetPathName", function() return text(v:GetAssetPathName()) end },
-      { "AssetPathName", function() return text(v.AssetPathName) end },
-      { "get():GetFullName", function() return v:get():GetFullName() end },
-      { "tostring", function() return tostring(v) end },
+      function() return v:ToString() end,
+      function() return v:GetPathName() end,
+      function() return type(v) == "string" and v or nil end,
+      function() return v:get():GetFullName() end,
+      function() return tostring(v) end,
     }
-    for _, t in ipairs(tries) do
-      local ok, s = pcall(t[2])
-      if ok and type(s) == "string" and s:find("/", 1, true) and not s:find("^TrivialObject") then
-        -- A full name looks like "Class /Path.Name"; LoadAsset wants the path part.
-        return s:match("^%S+%s+(/%S+)$") or s, t[1]
-      end
+    for i, t in ipairs(tries) do
+      local ok, s = pcall(t)
+      local p = ok and datatables.asset_path(s) or nil
+      if p then return p, i end
     end
     return nil
   end
 
-  -- Loaded data assets. The game does not load them on PC and no subsystem instance
-  -- exists, so we load them ourselves; LoadAsset must run on the game thread, which is
-  -- where the poll runs.
-  local assets = { triggers = nil, lightbar = nil }
-  local last_load = {}
-  local LOAD_RETRY_SECONDS = 30
-  local MAX_LOAD_ATTEMPTS = 10
-  local attempts = {}
-
-  local function loaded_instance(class)
-    for _, o in ipairs(find_all(class)) do
-      if valid(o) and not tostring(safe("GetFullName", function() return o:GetFullName() end) or ""):find("Default__", 1, true) then return o end
+  local function loaded_asset(id, class)
+    for _, o in ipairs(self.find_all(id, class)) do
+      local fn = self.full_name(id .. ".name", o)
+      if fn and not fn:find("Default__", 1, true) then return o end
     end
     return nil
   end
 
-  local function try_load(path)
-    if type(ue.LoadAsset) ~= "function" then log.once("warn", "LoadAsset is not available"); return end
-    safe("LoadAsset " .. path, ue.LoadAsset, path)
-  end
-
-  local function summarize(asset, label, map_names)
-    local parts = {}
-    for _, m in ipairs(map_names) do
-      local v = prop(asset, m)
-      local n = v ~= nil and safe("length of " .. m, function() return #v end) or nil
-      parts[#parts + 1] = ("%s=%s"):format(m, tostring(n))
-    end
-    log.info(("data: %s loaded: %s (%s)"):format(label, tostring(safe("GetFullName", function() return asset:GetFullName() end)), table.concat(parts, ", ")))
-  end
-
-  local function ensure_triggers()
-    local a = loaded_instance(names.recon.trigger_data_asset)
-    if not a then
-      local cdo = static_find(names.recon.trigger_settings_cdo)
-      -- An unloaded soft reference may report itself invalid, so read it without that check.
-      local v = prop(cdo, names.recon.trigger_settings_prop, true)
-      local path, how = soft_path(v)
-      log.once("info", ("data: trigger asset path from %s.%s = %s (read via %s)"):format(names.recon.trigger_settings_cdo, names.recon.trigger_settings_prop, tostring(path), tostring(how)))
-      if path then try_load(path); a = loaded_instance(names.recon.trigger_data_asset) end
-    end
-    if a then
-      assets.triggers = a
-      summarize(a, "trigger asset", names.recon.trigger_maps)
-    end
-  end
-
-  local function ensure_lightbar()
-    local a = loaded_instance(names.recon.lightbar_data)
-    if not a then
-      local cdo = static_find(names.recon.lightbar_subsystem_cdo)
-      local v = prop(cdo, names.recon.lightbar_asset_prop, true)
-      if v ~= nil then
-        if valid(v) then
-          a = v
-          log.once("info", "data: light bar asset already loaded: " .. tostring(text(safe("GetFullName", function() return v:GetFullName() end))))
-        else
-          local path, how = soft_path(v)
-          log.once("info", ("data: light bar asset path from %s.%s = %s (read via %s)"):format(names.recon.lightbar_subsystem_cdo, names.recon.lightbar_asset_prop, tostring(path), tostring(how)))
-          if path then try_load(path); a = loaded_instance(names.recon.lightbar_data) end
-        end
-      else
-        log.once("info", "data: no light bar asset reference on the subsystem default object; the probe lists loaded objects by name")
+  local function ensure_asset(label, settings_path, settings_prop, class, convert)
+    local path_found = false
+    local asset = loaded_asset("data." .. label .. ".find", class)
+    if not asset then
+      local settings = self.static_find("data." .. label .. ".settings", settings_path)
+      -- A soft reference to an unloaded asset reports itself invalid, so it is read without that check.
+      local ref = settings and self.read("data." .. label .. ".softpath", settings, settings_prop, true)
+      local path, how = nil, nil
+      if ref ~= nil then
+        path, how = acc("data." .. label .. ".softpath.parse", settings_prop, function() return soft_path(ref) end)
+      end
+      log.once("info", ("data: %s asset path from %s.%s = %s (read via attempt %s)"):format(label, settings_path, settings_prop, tostring(path), tostring(how)))
+      path_found = path ~= nil
+      if path and type(ue.LoadAsset) == "function" then
+        acc("data." .. label .. ".load", path, function() ue.LoadAsset(path) end)
+        asset = loaded_asset("data." .. label .. ".find", class)
       end
     end
-    if a then
-      assets.lightbar = a
-      summarize(a, "light bar asset", names.recon.lightbar_maps)
-    end
+    if not asset then return nil, path_found end
+    -- Converted at once into plain tables; the object is not touched again.
+    return acc("data." .. label .. ".convert", class, function() return convert(asset) end), true
   end
 
-  -- Called every poll; each asset is attempted at most every 30 seconds until it loads.
-  function self.ensure_assets()
+  local function convert_triggers(asset)
+    local r = reflect(asset)
+    local function map(name) return (r and r.props[name]) and unwrap(asset[name]) or nil end
+    local function weapon_profiles(v)
+      if v == nil then return nil end
+      local ok1, main = pcall(function() return v.MainFireProfile end)
+      local ok2, alt = pcall(function() return v.AlternativeFireProfile end)
+      return { MainFireProfile = ok1 and read_profile(unwrap(main)) or nil, AlternativeFireProfile = ok2 and read_profile(unwrap(alt)) or nil }
+    end
+    return datatables.triggers{
+      common = map_pairs(map("CommonWeaponTriggerProfiles"), function(k) return k end, weapon_profiles),
+      custom = map_pairs(map("CustomWeaponTriggerProfiles"), read_loc, weapon_profiles),
+    }
+  end
+
+  local function convert_lightbar(asset)
+    local r = reflect(asset)
+    local function member(name) return (r and r.props[name]) and unwrap(asset[name]) or nil end
+    local function state(v)
+      if v == nil then return nil end
+      local s = struct_fields(v, names.struct_fields.lightbar_state)
+      for _, c in ipairs(names.struct_fields.lightbar_state_colours) do
+        local ok, col = pcall(function() return v[c] end)
+        if ok then s[c] = read_colour(unwrap(col)) end
+      end
+      return s
+    end
+    return datatables.lightbar{
+      default = read_colour(member("DefaultColour")),
+      states = map_pairs(member("LightBarStates"), function(k) return k end, state),
+      damage = map_pairs(member("DamageLightBarData"), function(k) return k end, read_colour),
+    }
+  end
+
+  -- Loads each asset once (retried every 30 s, ten times at most). Returns the data, which holds
+  -- only plain tables. `fresh` lists what was loaded by this call.
+  function self.load_data()
+    local fresh = {}
     local now = clock()
-    for label, fn in pairs{ triggers = ensure_triggers, lightbar = ensure_lightbar } do
-      if not assets[label] and (attempts[label] or 0) >= MAX_LOAD_ATTEMPTS then
-        log.once("warn", "data: giving up on loading the " .. label .. " asset after " .. MAX_LOAD_ATTEMPTS .. " attempts")
-      elseif not assets[label] and (not last_load[label] or now - last_load[label] >= LOAD_RETRY_SECONDS) then
-        last_load[label] = now
-        attempts[label] = (attempts[label] or 0) + 1
-        local ok, err = pcall(fn)
-        if not ok then log.once("warn", "loading " .. label .. " data: " .. tostring(err)) end
+    local jobs = {
+      { "triggers", names.paths.trigger_settings, "AdaptiveTriggerData", names.classes.trigger_asset, convert_triggers },
+      { "lightbar", names.paths.lightbar_settings, "LightBarDataAsset", names.classes.lightbar_asset, convert_lightbar },
+    }
+    for _, j in ipairs(jobs) do
+      local label = j[1]
+      if not data[label] then
+        if (attempts[label] or 0) >= MAX_LOAD_ATTEMPTS then
+          log.once("warn", "data: giving up on the " .. label .. " asset after " .. MAX_LOAD_ATTEMPTS .. " attempts")
+        elseif not last_try[label] or now - last_try[label] >= LOAD_RETRY_SECONDS then
+          last_try[label] = now
+          local d, counted = ensure_asset(label, j[2], j[3], j[4], j[5])
+          -- Only an attempt that found a path to load counts toward giving up, so waiting in a menu does not use them up.
+          if counted then attempts[label] = (attempts[label] or 0) + 1 end
+          if d then data[label] = d; fresh[#fresh + 1] = label end
+        end
       end
     end
+    return data, fresh
   end
 
-  function self.assets() return assets end
+  function self.data() return data end
 
-  local function find_weapon()
-    local pc = find_first(names.guess.controller_class)
+  -- Polling groups. Each returns a partial snapshot and ends with the crumb cleared. -----------------
+
+  local function player(prefix)
+    -- The same access has the same step id in every group, so one crash denies it everywhere.
+    local pc = self.find_first("player.pc", names.classes.controller)
     if not pc then return nil end
-    local pawn = prop(pc, names.guess.pawn_prop)
-    if not valid(pawn) then return nil end
-    local w = first_prop(pawn, names.guess.weapon_props)
-    if valid(w) then return w, pawn end
-    return nil, pawn
+    return pc, (self.read("player.pawn", pc, "Pawn"))
   end
 
-  -- Class name of the player controller, for the probe's auto-run timer.
-  function self.controller_class()
-    local pc = find_first(names.guess.controller_class)
-    if not pc then return nil end
-    return text(safe("class name", function() return pc:GetClass():GetFName():ToString() end))
+  local function weapon_of(prefix, pawn)
+    local eq = self.read("player.equip", pawn, "EquipmentComponent")
+    if not eq then return nil, nil end
+    return (self.read("player.weapon", eq, "EquippedWeapon")), eq
   end
 
-  local waiting_logged = false
-
-  function self.snapshot(opts)
+  -- Pause, reload, holster and death: the reasons the game's own subsystem releases the triggers for.
+  function self.group_release()
     local snap = {}
-    local weapon, pawn = find_weapon()
-    if opts.triggers then
-      -- No weapon means no reload in progress; otherwise an unequip mid-reload would hold the triggers forever.
-      snap.reloading = false
-      if weapon then
-        -- How a weapon maps to an entry in the trigger asset's maps is unknown until the
-        -- probe shows the key types, so no profile is read; only a mode the weapon itself exposes.
-        local mode = first_prop(weapon, names.guess.mode_props)
-        snap.weapon = { id = text(safe("GetFullName", function() return weapon:GetFullName() end)), mode = mode }
-        local r = first_prop(weapon, names.guess.reload_props)
-        if type(r) == "boolean" then snap.reloading = r end
-      end
-      if not (snap.weapon and snap.weapon.mode ~= nil) and not waiting_logged then
-        waiting_logged = true
-        log.info("triggers: waiting on data; no trigger profile or fire mode can be read for a weapon yet, so nothing is sent")
-      end
-      local dead = pawn and first_prop(pawn, names.guess.dead_props)
-      if type(dead) == "boolean" then snap.dead = dead end
+    local seen, paused = false, false
+    for _, w in ipairs(self.find_all("release.world", names.classes.world_settings)) do
+      local v, status = self.read("release.pauser", w, "PauserPlayerState")
+      if v ~= nil then seen, paused = true, true elseif status == "null" then seen = true end
     end
-    if opts.lightbar then
-      local hp = pawn and first_prop(pawn, names.guess.health_props)
-      local mx = pawn and first_prop(pawn, names.guess.max_health_props)
-      if type(hp) == "number" and type(mx) == "number" and mx > 0 then snap.health = hp / mx end
+    if seen then snap.paused = paused end
+    local _, pawn = player("release")
+    if pawn then
+      local weapon = weapon_of("release", pawn)
+      if weapon then
+        local r = self.call0("release.reloading", weapon, "IsReloading")
+        if type(r) == "boolean" then snap.reloading = r end
+        local h = self.call0("release.holstered", weapon, "IsHolstered")
+        if type(h) == "boolean" then snap.holstered = h end
+      else
+        snap.reloading, snap.holstered = false, false
+      end
+      local health = self.read("release.health", pawn, "HealthComponent")
+      if health then
+        local s = self.call0("release.state", health, "GetStateOfBeing")
+        if s ~= nil then snap.dead = modes.is_dead(s) end
+      end
+    else
+      snap.reloading, snap.holstered, snap.dead = false, false, false
     end
     return snap
   end
 
-  -- The only write path in the mod. It is narrow on purpose: one property name, only on a valid
-  -- object whose reflected class has it, only with a valid object value, never on a default object
-  -- unless the caller says it is the only holder. A bad access kills the game and pcall cannot
-  -- catch that, so every precondition is checked before the assignment.
-  local WRITABLE = { XboxControllerData = true }
-  function self.set(o, name, value, opts)
-    opts = opts or {}
-    if not WRITABLE[name] then return false, "refusing to write " .. tostring(name) .. ": not an allowed property" end
-    if not valid(o) then return false, "object is not valid" end
-    local full = text(safe("GetFullName", function() return o:GetFullName() end)) or ""
-    if full:find("Default__", 1, true) and not opts.allow_default then return false, "refusing to write a default object" end
-    local set = props_of(o)
-    if set == nil then return false, "the class's properties cannot be reflected" end
-    if set[name] == nil then return false, name .. " is not in the class's reflected property list" end
-    if set[name] ~= "ObjectProperty" then return false, name .. " is " .. tostring(set[name]) .. ", not ObjectProperty" end
-    if value == nil or type(value) == "string" or type(value) == "number" or type(value) == "boolean" then return false, "value is not an object" end
-    if not M.is_real(value) or not valid(value) then return false, "value is not a valid object" end
-    local ok, err = pcall(function() o[name] = value end)
-    if not ok then return false, "write raised: " .. tostring(err) end
-    return true, prop(o, name, true)
+  local waiting_logged = false
+
+  -- The equipped weapon and the trigger profiles that go with it.
+  function self.group_weapon()
+    local snap = { weapon_known = true }
+    local _, pawn = player("weapon")
+    if not pawn then return snap end
+    local weapon = weapon_of("weapon", pawn)
+    if not weapon then return snap end
+    local id = self.full_name("weapon.id", weapon)
+    local name_struct = self.read("weapon.name", weapon, "Name", true)
+    local loc = name_struct and acc("weapon.name.fields", "FLocString", function() return read_loc(name_struct) end) or nil
+    local mode = self.read("weapon.mode", weapon, "PrimaryMode")
+    local chain = mode and self.class_chain("weapon.modeclass", mode) or {}
+    local melee, ranged = false, false
+    for _, c in ipairs(chain) do
+      if c:find(names.chain.melee_mode, 1, true) then melee = true end
+      if c:find(names.chain.fire_mode, 1, true) then ranged = true end
+    end
+    local fire_mode = (ranged and not melee) and self.read("weapon.firemode", mode, "FireMode") or nil
+    local mode_name = modes.trigger_mode_for(fire_mode, melee)
+    local sel = datatables.select(data.triggers, mode_name, loc)
+    if not data.triggers and not waiting_logged then
+      waiting_logged = true
+      log.info("triggers: waiting on data; the trigger data asset is not loaded yet, so nothing is sent")
+    end
+    log.once("info", ("weapon %s: fire mode %s, trigger mode %s, name key %s -> %s"):format(
+      tostring(id), tostring(fire_mode), tostring(mode_name), tostring(datatables.loc_key(loc)), sel and sel.source or "no profiles"))
+    snap.weapon = { id = id or "?", fire = sel and sel.fire, aim = sel and sel.aim, disabled = sel and sel.disabled }
+    return snap
   end
 
-  self.prop_type = prop_type
-  self.find_first, self.find_all, self.static_find = find_first, find_all, static_find
-  self.prop, self.safe, self.valid, self.unwrap, self.text = prop, safe, valid, unwrap, text
-  self.props_of, self.array, self.soft_path = props_of, array, soft_path
+  -- Light bar states that can be read as state: time dilation and gadgets. Poisoning, proximity, med kit
+  -- and damage exist only as delegates, so they are not read (docs/lua-mod.md).
+  function self.group_lightbar()
+    local snap = { bars = {} }
+    local states = data.lightbar and data.lightbar.states or {}
+    local _, pawn = player("lightbar")
+    if not pawn then return snap end
+    local ttd = self.read("lightbar.ttd", pawn, "TacticalTimeDilationComponent")
+    if ttd and self.call0("lightbar.ttd.active", ttd, "IsTTDActive") == true and states.TacticleTimeDilation then
+      snap.bars.TacticleTimeDilation = states.TacticleTimeDilation
+    end
+    local eq = self.read("player.equip", pawn, "EquipmentComponent")
+    if eq then
+      if self.call0("lightbar.nray", eq, "IsUsingNRayScanner") == true and states.NRayScanner then snap.bars.NRayScanner = states.NRayScanner end
+      if self.call0("lightbar.gadget", eq, "IsGadgetActivated") == true and not snap.bars.NRayScanner and states.ShieldProjector then
+        local gadget = self.read("lightbar.equippedgadget", eq, "EquippedGadget")
+        local chain = gadget and self.class_chain("lightbar.gadgetclass", gadget) or {}
+        for _, c in ipairs(chain) do
+          if c:find(names.chain.shield_gadget, 1, true) then snap.bars.ShieldProjector = states.ShieldProjector; break end
+        end
+      end
+    end
+    return snap
+  end
+
+  function self.controller_class()
+    local pc = self.find_first("player.pc", names.classes.controller)
+    if pc then return "IndianaPlayerController" end
+    return nil
+  end
+
+  -- The one write ----------------------------------------------------------------------------
+
+  -- The only write path in the mod. It is narrow on purpose: one property name, only on a valid,
+  -- non-default object whose reflected class declares that property as an ObjectProperty, only with a
+  -- valid object value. Both of the mod's writes (the icon swap and its restore) come through here.
+  local WRITABLE = { XboxControllerData = true }
+  function self.set(o, name, value)
+    if not WRITABLE[name] then return false, "refusing to write " .. tostring(name) .. ": not an allowed property" end
+    if value == nil or type(value) ~= "userdata" and type(value) ~= "table" then return false, "value is not an object" end
+    local result, why = acc("glyphs.write", name, function()
+      if not raw_valid(o) then return false, "object is not valid" end
+      local full = text(o:GetFullName()) or ""
+      if full:find("Default__", 1, true) then return false, "refusing to write a default object" end
+      local r = reflect(o)
+      if r == nil then return false, "the class's properties cannot be reflected" end
+      if r.props[name] == nil then return false, name .. " is not in the class's reflected property list" end
+      if r.props[name] ~= "ObjectProperty" then return false, name .. " is " .. tostring(r.props[name]) .. ", not ObjectProperty" end
+      if not M.is_real(value) or not raw_valid(value) then return false, "value is not a valid object" end
+      o[name] = value
+      return true, unwrap(o[name])
+    end)
+    -- acc returns the function's two results as (result, why): for a success the second is the read-back.
+    if result == true then return true, why end
+    return false, why or "write step was skipped or failed"
+  end
+
+  -- Probe support ---------------------------------------------------------------------------
+
+  function self.set_trace(t) trace = t end
+
+  self.text, self.unwrap, self.acc = text, unwrap, acc
   return self
 end
 

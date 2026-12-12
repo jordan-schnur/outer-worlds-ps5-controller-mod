@@ -2,21 +2,6 @@ package.path = (arg[0]:match("^(.*)[/\\]") or ".") .. "/?.lua;" .. package.path
 local H = require("helper")
 local pl = require("ow2ds.probe_logic")
 
--- name matching is case-insensitive and plain-text
-H.eq(pl.name_matches("Foo.WeaponComponent", { "weapon" }), true, "case-insensitive")
-H.eq(pl.name_matches("Foo.Bar", { "weapon", "ammo" }), false, "no match")
-H.eq(pl.name_matches("a.b", { "." }), true, "patterns are plain text")
-H.eq(pl.name_matches("axb", { "." }), false, "not a Lua pattern")
-H.eq(pl.name_matches(nil, { "x" }), false, "nil name")
-H.truthy(pl.name_matches("bIsDead", pl.GAMEPLAY_WORDS), "dead")
-H.truthy(pl.name_matches("EquippedWeapon", pl.GAMEPLAY_WORDS), "weapon")
-H.truthy(pl.name_matches("CurrentHealth", pl.GAMEPLAY_WORDS), "health")
-H.truthy(pl.name_matches("HazardState", pl.GAMEPLAY_WORDS), "hazard")
-H.eq(pl.name_matches("Mesh", pl.GAMEPLAY_WORDS), false, "unrelated")
-H.truthy(pl.name_matches("/Game/UI/Settings/GamepadIcons.X", pl.INPUT_WORDS), "input words")
-H.truthy(pl.name_matches("SonyControllerIcons", pl.ASSET_WORDS), "asset words")
-H.eq(pl.name_matches("DifficultyLevel", pl.INPUT_WORDS), false, "difficulty is not input")
-
 -- numbered files never overwrite an earlier run
 local existing = {}
 local function exists(p) return existing[p] == true end

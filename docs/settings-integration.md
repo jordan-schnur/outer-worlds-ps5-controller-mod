@@ -31,7 +31,7 @@ A new game's pack starts with Level A only if the toggles are reflected, plain v
 - The two rows exist in the game's data, and both assets list them for every platform (A, re-read first-hand in T36). Nothing reflected hides them and the menu's Blueprint has no platform logic, so native code hides them (inference; T36 narrowed where, but did not find the function: S8).
 - The game's toggle values can be read safely: they are three plain bool members of the settings object. The mod can follow them (Level A, built, **off by default**: `game_settings = false` in `config.lua`).
 - No safe, reflected and reversible way to reveal the rows exists (Level B: no). A read-only probe capture shows whether they reach the menu's runtime list.
-- Our own rows **can** go into the game's menu through the game's own data path, the OEI settings (S9): a pak of new OEI setting assets plus an edited row list and settings collection. The game then draws the rows, saves their values in its own ini, and the Lua mod reads the values and sends them to the DLL. This is the recommendation (Level C, route C1'). The Lua half is built and tested, off and unwired; the pak needs tools we do not have yet.
+- Our own rows **can** go into the game's menu through the game's own data path, the OEI settings (S9): a pak of new OEI setting assets plus an edited row list and settings collection. The game then draws the rows, saves their values in its own ini, and the Lua mod reads the values and sends them to the DLL. This is the recommendation (Level C, route C1'). The Lua half is built and tested, off and unwired. A one-row pak ("Adaptive Triggers") is built by script on the Mac and checked offline, not installed; releasing it needs a player-side build, which needs an Oodle decision (see "The one-row pak").
 
 ### Sources
 
@@ -229,7 +229,7 @@ What the rows would carry: the DLL's live settings a player reaches for most, fr
 
 | Route | What it takes | Crash and patch risk | Other Unreal games | Values to and from the DLL |
 |---|---|---|---|---|
-| **C1'. OEI pak (recommended)** | A mod pak with (a) one `OEIBooleanSetting` or `OEIFloatSetting` asset per row, tag `OEIUserSetting.DualSense.<Row>`; (b) the game's `DefaultSettings` collection plus our assets; (c) `CombinedSettingsList` plus a DualSense group of `SubsystemAsset` rows; (d) a tag ini registering our tags; (e) label strings (below). Tools: an asset editor for cooked UE 5.4 assets with the game's `.usmap` (already on the PC, beside UE4SS), and an IoStore packer. Not on hand: see "What the IC needs to decide". | Data only, on the path the game uses for 34 rows today (S7, S9); no Lua writes and no hooks. A bad asset fails at load, at startup or when Options opens, and is undone by deleting the pak. Patches: (b) and (c) replace the game's own copies, so a patch that changes either is shadowed by our stale copy (new game rows missing) until we rebuild; the build must be a script over a fresh extraction, run per patch. Unknown: that the game mounts our pak and registers our tags (S9 inferences). | The method carries over (find the game's data-driven settings, add rows by pak); the assets do not. Obsidian's other UE5 games may share the OEI plugin (unchecked). | Game to DLL: built. The Lua mod reads the subsystem's value maps (no calls, no writes) and sends live `set`s; the game saves the values in its own ini. DLL to game: not needed; the game's row is the in-game control, and `ow2ds_tool` stays for the rest. |
+| **C1'. OEI pak (recommended)** | A mod pak with (a) one `OEIBooleanSetting` or `OEIFloatSetting` asset per row, tag `OEIUserSetting.DualSense.<Row>`; (b) the game's `DefaultSettings` collection plus our assets; (c) `CombinedSettingsList` plus a DualSense group of `SubsystemAsset` rows; (d) a tag ini registering our tags; (e) label strings (below). Tools: an asset editor for cooked UE 5.4 assets with the game's `.usmap` (already on the PC, beside UE4SS), and an IoStore packer. Built for one row: see "The one-row pak". | Data only, on the path the game uses for 34 rows today (S7, S9); no Lua writes and no hooks. A bad asset fails at load, at startup or when Options opens, and is undone by deleting the pak. Patches: (b) and (c) replace the game's own copies, so a patch that changes either is shadowed by our stale copy (new game rows missing) until we rebuild; the build must be a script over a fresh extraction, run per patch. Unknown: that the game mounts our pak and registers our tags (S9 inferences). | The method carries over (find the game's data-driven settings, add rows by pak); the assets do not. Obsidian's other UE5 games may share the OEI plugin (unchecked). | Game to DLL: built. The Lua mod reads the subsystem's value maps (no calls, no writes) and sends live `set`s; the game saves the values in its own ini. DLL to game: not needed; the game's row is the in-game control, and `ow2ds_tool` stays for the rest. |
 | C1. Pak edit with `ESetting` rows | Re-add 209 and 210 or new `ESetting` values to the list. | As C1', and it cannot work: the rows are already listed (S7) and native code drops them; there is no `ESetting` for our own settings. | No. | Through Level A only. |
 | C2. Native hook on the menu build | Find and patch the native row builder (S8 did not find it), from our DLL or a UE4SS C++ mod. | The highest: game-thread native code, unreadable, found again on every patch, untestable off-line. Reveals only the game's two rows. | No; per game and per build. | Through Level A. |
 | C3. Lua-built rows at runtime | From UE4SS Lua: construct OEI setting objects, add them to the subsystem's maps, and append rows to the widget's list, or point `OverrideSettingsList` at a constructed copy. | Many writes to nested struct arrays and maps, the kind that crashed earlier runs; no tag registration from Lua (new tags may be invalid). Patch risk: reflected names only, so moderate. | Partly: the approach, not the code. | As C1'. |
@@ -248,15 +248,54 @@ What the rows would carry: the DLL's live settings a player reaches for most, fr
 - Tests: `test_menu_rows.lua` (85): the rows, the lines, the rule, the reader against fakes, and the bounds (a map claiming 10^9 entries is not walked; a `ForEach` that ignores `return true` stops after the claimed size; a map without a size is not walked; a map of 1,000 is cut at 256).
 - Not wired: running it needs a `game_menu = false` flag in `config.lua` and a stage in `main.lua` that polls `group_menu_rows()` every 2 seconds after the settle period, sends `observe()`'s lines, and sends `replay()` on reconnect, like stage (f) for Level A. Both files belong to other tickets today; the hook is about ten lines.
 
-**What the IC needs to decide** (tools for the pak, which the ticket's limits leave to the IC):
+**The one-row pak (built 2026-12-12, not installed).** The IC approved UAssetAPI and retoc for the Mac on 2026-12-12 (option 1 of the earlier decision). The first pak carries one row, "Adaptive Triggers", to prove the route before the floats and the strings.
 
-- How it works now: our settings live outside the game (C5); the Lua half of C1' is built and dormant.
-- What goes wrong without a decision: the pak cannot be built; nothing else is blocked.
-- Options:
-  1. Approve two tools for a pak build on the Mac (nothing installed on the PC or in the game folder): UAssetAPI or UAssetGUI (atenfyr, GitHub; edits cooked UE5 assets with a `.usmap`) and retoc (trumank, GitHub; converts and packs IoStore containers for UE5). Cost: a ticket of tool work, then a pak per patch, scripted.
-  2. Install Unreal Engine 5.4 and build the assets in a stub project with stub classes. Cost: a large install and per-class stubs; more faithful cooking, much slower.
-  3. Stay with C5. Cost: no in-game rows.
-- Recommendation: option 1, starting with one boolean row ("Adaptive Triggers", labelled with string 6564) to prove the pak mounts, the tag registers and the row draws, before the floats and the strings.
+- **Recipe**: `tools/menu-pak.py build` (Python, standard library; tests in `tools/tests/test_menu_pak.py`, 17, on hand-written assets). Input: a legacy extraction (`retoc to-legacy`) of three game assets, `CombinedSettingsList`, `DefaultSettings` and `AimAssistEnabled` (the template, a boolean setting whose properties are exactly `bDefaultValue`, `DisplayName`, `Description`, `SettingTag`), plus `tools/menu-pak-rows.json`. Per row it writes a copy of the template as `/Game/Mods/OW2DualSense/DS_TriggersEnabled` (tag `OEIUserSetting.DualSense.TriggersEnabled`, strings 1/6564 and 1/6565, default true), appends it to `DefaultSettings.SettingAssets`, and inserts a copy of one of the list's own `SubsystemAsset` items pointing at it right after `EnableLightbar` in the controller group. New imports are appended, so no existing reference moves. Then it writes `Arkansas/Config/Tags/OW2DualSense.ini` into a legacy `.pak` (`tools/game-menu/pakfile`, repak) and packs the three assets into an IoStore container beside it with `retoc to-zen`. Output: `z_OW2DualSense_P.pak`, `.utoc`, `.ucas`, uncompressed.
+- **Helpers**, built from this repo: `tools/game-menu/assetjson` (C#, UAssetAPI 1.1.0 by project reference: `.uasset` to JSON and back with the `.usmap`) and `tools/game-menu/pakfile` (Rust, repak pinned by commit). retoc 0.1.5 is built from its source release. Versions, URLs and SHA-256 of every download are in the incident's T36 progress file.
+- **Not in git**: the extraction, the JSON, and the pak are the player's own game data; `.gitignore` covers `*.utoc`, `*.ucas`, `*.pak`, `*.uasset`, `*.uexp`, `*.usmap` and the helpers' build folders.
+
+**Offline checks (all on the Mac, 2026-12-12).**
+
+| Check | Result |
+|---|---|
+| UAssetAPI round trip of the three unedited assets (`.uasset` to JSON and back) | `.uexp` byte-identical; JSON identical; `.uasset` differs only in the 4-byte name-hash slots after each name (retoc writes zeros there, UAssetAPI the real hashes). |
+| Tests of the recipe | 17 pass: the row checks, the clone, the registration, the insertion and renumbering, refusals (wrong template, missing anchor, a second registration), the meaning-level diff, the ini text, and that each row's tag is one `menu_rows.lua` reads. |
+| `retoc verify` and `retoc info` on our container | verified; TOC version and container header version match the game's (`OnDemandMetaData`, `NoExportInfo`); 3 packages; directory index present. |
+| Our container read back (`retoc to-legacy` with the game's containers present, then `menu-pak.py diff` against the game's originals) | `CombinedSettingsList`: two added imports, one added dependency, one added item at controller group index 10 (after `EnableLightbar` at 9). `DefaultSettings`: two added imports, one added dependency, `SettingAssets[110]` added. Nothing else differs. What we wrote and what reads back are identical. |
+| New asset read back | class `OEIBooleanSetting`, `bDefaultValue` true, DisplayName 1/6564, Description 1/6565, tag `OEIUserSetting.DualSense.TriggersEnabled`. |
+| CUE4Parse (the extractor's reader, `tools/extract-data`, built offline from the NuGet cache) | Mounts our container with the global one; all three packages parse; our list item and our `SettingAssets` entry resolve to `/Game/Mods/OW2DualSense/DS_TriggersEnabled`. (References into the game's own packages print as null there because only the global container was mounted.) |
+| The ini pak | `ow2ds_pakfile list`: version V11, mount `../../../`, one file `Arkansas/Config/Tags/OW2DualSense.ini` with one `GameplayTagList` line. |
+| Determinism | Two builds from the same inputs are byte-identical. |
+
+What no offline check can show: that the game mounts a container from `Paks/~mods` and lets ours shadow its two assets; that it reads a tag ini from a mod pak, so our tag is valid when the asset loads; that the native menu code draws a `SubsystemAsset` row of ours (the same path draws `MouseSmoothing` today, S7) and does not drop it as it drops 209 and 210; that strings 6564 and 6565 show as "Adaptive Triggers" and its description; and that the game saves our value in `GameUserSettings.ini`.
+
+**One-launch test (for the BD to install and the IC to play; never in the recording launch).**
+
+1. With the game closed, back up `%LOCALAPPDATA%\Arkansas\Saved\Config\Windows\GameUserSettings.ini`.
+2. Copy the three files `z_OW2DualSense_P.pak`, `.utoc` and `.ucas` into `<game>\Arkansas\Content\Paks\~mods\` (make the folder). Nothing else changes; the Lua mod and the DLL are not involved.
+3. Start the game, open Options, Controls, the controller group.
+4. Look for: a row "Adaptive Triggers" (the game's own string) with an on/off control, placed after where Light Bar would be. Toggle it off, back out of Options (applying if asked), quit the game.
+5. Check `GameUserSettings.ini`: `RuntimeBoolSettings` should now hold `(TagName="OEIUserSetting.DualSense.TriggersEnabled")`, with `()` for off (the game writes false that way) or `(bValue=True)`.
+
+| What is seen | What it means |
+|---|---|
+| The row shows, toggles, and its value is in the ini | C1' works end to end; next, the Lua reader's capture in its own launch, then the floats and strings. |
+| Game starts, Options opens, no row; other controller rows unchanged | The container mounted but the row was dropped (native filter or a failed load of our asset), or the container did not mount. The shipping build writes no engine log (`Saved\Logs` is empty on the PC), so this launch cannot tell these apart; the next step would be a read-only UE4SS check, in a later launch, for our asset object (`DS_TriggersEnabled`) and our tag. |
+| A row with an empty or wrong label | Mounted and drawn; the `FLocString` lookup needs more than table and id (a `StringTableName`). |
+| Controller group missing rows, or Options empty | Our copy of the list loaded but is wrong. Remove the pak. |
+| Crash at start or when Options opens | Remove the pak; send the newest folder under `%LOCALAPPDATA%\Arkansas\Saved\Crashes` and `UE4SS.log`. |
+| The row draws but the ini gains no entry for our tag | The tag ini in the pak was probably not read, so the tag is invalid and the value is not saved under it. |
+
+**Undo**: with the game closed, delete the three files. Optionally restore the ini backup; a leftover entry for our tag is otherwise unused (not tested whether the game logs it).
+
+**Building on the player's machine (needed before release).** A prebuilt pak would hold edited copies of two of the game's assets, so it cannot ship; the player builds it from their own install. Two of the three assets (`CombinedSettingsList`, `DefaultSettings`) are Oodle-compressed in the game's containers (checked in the `.utoc` block table; the template is not), and the game has no separate Oodle library to borrow: Oodle is linked into the game's executable. Every player-side route therefore needs an Oodle decoder:
+
+1. Our extractor (CUE4Parse) with `OodleHelper`, which downloads Epic's Oodle library from github.com/WorkingRobot/OodleUE at build time, as FModel and other community tools do. Then the extractor writes the decompressed packages for `retoc to-legacy`, or legacy assets directly, and the rest of the recipe runs unchanged; retoc itself never needs Oodle, because it only reads uncompressed input and writes an uncompressed container. Cost: a download from a third-party mirror of Epic's library on every player's machine, with a pinned hash; the licence position is the IC's call.
+2. retoc on Windows with `oo2core_9_win64.dll` from the same mirror. Same download question as 1, plus a second tool for players.
+3. An open-source Oodle decoder (for example a reimplementation of the Kraken family) inside our own extractor. Cost: unverified that one covers the compressor these blocks use, or that its licence suits; no download at build time.
+4. Build the rows at runtime instead (C3). No Oodle, but the risks in the table above.
+
+On the Mac, today, the build used the approved `liboo2coremac64.2.9.10.dylib` through retoc. Not decided; see the T36 Report.
 
 ### What only a play session can confirm
 
@@ -266,4 +305,4 @@ What the rows would carry: the DLL's live settings a player reaches for most, fr
 - The ini's rumble value on a fresh PC install (inference 4).
 - That walking the list asset's nested struct arrays works through UE4SS `ForEach`. It is in the probe only, which is off by default and breadcrumbed.
 - That UE4SS can walk the subsystem's `TMap<FGameplayTag, ...>` value maps (`Num()`, then `TagName` on the key and `bValue` or `Value` on the value). Not captured yet; see "What is built". If it cannot, C1' needs another read (the reflected `GetSetting...Value` getters, a call).
-- For C1': that the game mounts a mod pak placed under `Paks`, that a tag ini in it registers our tags, and that a `SubsystemAsset` row of ours draws and saves.
+- For C1': that the game mounts a mod pak placed under `Paks`, that a tag ini in it registers our tags, and that a `SubsystemAsset` row of ours draws and saves. The one-launch test above checks all four.

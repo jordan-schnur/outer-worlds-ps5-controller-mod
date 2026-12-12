@@ -1,0 +1,25 @@
+{
+  "_comment": "Rows menu-pak.py adds to the game's Options menu, and the game-specific paths it needs. Tags must match lua/OW2DualSense/Scripts/ow2ds/menu_rows.lua. String ids 6564/6565 are the game's own Adaptive Triggers name and description (string table 1).",
+  "project": "Arkansas",
+  "engine": "UE5_4",
+  "pak_name": "z_OW2DualSense_P",
+  "tags_ini": "Arkansas/Config/Tags/OW2DualSense.ini",
+  "assets": {
+    "list": "Arkansas/Content/UI/Menus/SettingsMenu/CombinedSettingsList.uasset",
+    "collection": "Arkansas/Content/UI/Menus/SettingsMenu/Subsystem/DefaultSettings.uasset",
+    "template": "Arkansas/Content/UI/Menus/SettingsMenu/Subsystem/Gameplay/AimAssistEnabled.uasset"
+  },
+  "rows": [
+    {
+      "id": "triggers.enabled",
+      "tag": "OEIUserSetting.DualSense.TriggersEnabled",
+      "kind": "bool",
+      "default": true,
+      "name": "DS_TriggersEnabled",
+      "package": "/Game/Mods/OW2DualSense/DS_TriggersEnabled",
+      "display_name": [1, 6564],
+      "description": [1, 6565],
+      "after": "EnableLightbar"
+    }
+  ]
+}

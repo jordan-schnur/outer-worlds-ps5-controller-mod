@@ -6,6 +6,8 @@
 #include <vector>
 
 #include "ow2ds/haptics_dsp.h"
+#include "ow2ds/haptics_gate.h"
+#include "ow2ds/haptics_tuning.h"
 #include "ow2ds/haptics_pattern.h"
 #include "ow2ds/haptics_ring.h"
 #include "ow2ds/rumble_synth.h"
@@ -122,8 +124,30 @@ TEST_CASE("haptics dsp: decimator averages blocks of 16 regardless of how input 
     for (std::size_t chunk : {1u, 3u, 15u, 16u, 17u, 100u}) CHECK(run(chunk) == whole);
 }
 
+namespace {
+HapticsTuning ungated() {
+    HapticsTuning t;
+    t.gate = false;
+    return t;
+}
+
+// Steady-state output level of the processor for a 48 kHz sine.
+float processor_gain(AudioHapticsProcessor p, double hz) {
+    std::vector<StereoFrame> in;
+    for (int i = 0; i < 48000; ++i) {
+        const float x = static_cast<float>(0.5 * std::sin(2.0 * kPi * hz * i / 48000.0));
+        in.push_back({x, x});
+    }
+    std::vector<StereoFrame> out;
+    p.process(in, out);
+    float peak = 0.0f;
+    for (std::size_t i = out.size() / 2; i < out.size(); ++i) peak = std::max(peak, std::fabs(out[i].left));
+    return peak / 0.5f;
+}
+}  // namespace
+
 TEST_CASE("haptics dsp: the audio processor turns 48 kHz audio into a 3 kHz haptic signal") {
-    AudioHapticsProcessor p(48000, 1.0f, 200.0f);
+    AudioHapticsProcessor p(48000, 200.0f, ungated());
     CHECK(p.output_rate() == 3000.0);
     std::vector<StereoFrame> in;
     for (int i = 0; i < 48000; ++i) {
@@ -143,17 +167,41 @@ TEST_CASE("haptics dsp: the audio processor turns 48 kHz audio into a 3 kHz hapt
     CHECK(right < 0.01f);  // 5 kHz is not
 }
 
-TEST_CASE("haptics dsp: processor gain scales the output") {
-    AudioHapticsProcessor quiet(48000, 1.0f, 200.0f);
-    AudioHapticsProcessor loud(48000, 2.0f, 200.0f);
-    std::vector<StereoFrame> in(4800, StereoFrame{0.1f, 0.1f});
-    for (std::size_t i = 0; i < in.size(); ++i)
-        in[i].left = in[i].right = static_cast<float>(0.1 * std::sin(2.0 * kPi * 50.0 * i / 48000.0));
-    std::vector<StereoFrame> a, b;
-    quiet.process(in, a);
-    loud.process(in, b);
-    REQUIRE(a.size() == b.size());
-    CHECK(b[200].left == doctest::Approx(2.0f * a[200].left));
+TEST_CASE("haptics dsp: the high-pass removes sub-audible thump, the 4th-order low-pass is steeper") {
+    HapticsTuning t = ungated();
+    t.highpass_hz = 25.0f;
+    CHECK(processor_gain(AudioHapticsProcessor(48000, 150.0f, t), 8.0) < 0.15f);
+    CHECK(processor_gain(AudioHapticsProcessor(48000, 150.0f, t), 60.0) > 0.85f);
+
+    HapticsTuning second = ungated();
+    second.lowpass_order = 2;
+    HapticsTuning fourth = ungated();
+    fourth.lowpass_order = 4;
+    const float g2 = processor_gain(AudioHapticsProcessor(48000, 150.0f, second), 450.0);
+    const float g4 = processor_gain(AudioHapticsProcessor(48000, 150.0f, fourth), 450.0);
+    CHECK(g4 < g2 * 0.25f);
+    // Both are -3 dB at the cutoff (Butterworth).
+    CHECK(processor_gain(AudioHapticsProcessor(48000, 150.0f, fourth), 150.0) ==
+          doctest::Approx(0.707f).epsilon(0.05));
+}
+
+TEST_CASE("haptics dsp: the processor gates and reports what it did") {
+    AudioHapticsProcessor p(48000, 150.0f, HapticsTuning{});
+    std::vector<StereoFrame> in(48000, StereoFrame{});
+    for (int i = 0; i < 4800; ++i) {
+        const float x = static_cast<float>(0.5 * std::sin(2.0 * kPi * 60.0 * i / 48000.0));
+        in[24000 + i] = {x, x};
+    }
+    std::vector<StereoFrame> out;
+    p.process(in, out);
+    const HapticsGateStats s = p.take_stats();
+    CHECK(s.frames == 3000);
+    CHECK(s.open_frames > 0);
+    CHECK(s.open_frames < 1500);
+    CHECK(s.raw_peak > 0.4f);
+    CHECK(s.gated_peak > 0.3f);
+    CHECK(s.gated_peak <= s.raw_peak);
+    CHECK(p.take_stats().frames == 0);  // taking resets
 }
 
 TEST_CASE("haptics dsp: mixing adds rumble and limits") {
@@ -326,7 +374,7 @@ TEST_CASE("haptics dsp: upsampler interpolates linearly and keeps its place acro
 }
 
 TEST_CASE("haptics dsp: a non-finite input sample does not poison the processor") {
-    AudioHapticsProcessor p(48000, 1.0f, 200.0f);
+    AudioHapticsProcessor p(48000, 200.0f, ungated());
     std::vector<StereoFrame> in(480, StereoFrame{0.1f, 0.1f});
     in[10] = {std::nanf(""), INFINITY};
     std::vector<StereoFrame> out;

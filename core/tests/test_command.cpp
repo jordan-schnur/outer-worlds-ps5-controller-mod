@@ -209,3 +209,21 @@ TEST_CASE("command: trailing CR tolerated") {
     CHECK(as<TriggerCommand>(c)->args == TriggerArgs{TriggerFeedback{1, 2}});
     CHECK(as<LightbarRainbow>(parse_command("lightbar rainbow 2\r")));
 }
+
+TEST_CASE("command: haptics pause, resume and gain") {
+    REQUIRE(as<HapticsPauseCommand>(parse_command("haptics pause")));
+    CHECK(as<HapticsPauseCommand>(parse_command("haptics pause"))->paused);
+    REQUIRE(as<HapticsPauseCommand>(parse_command("haptics resume")));
+    CHECK_FALSE(as<HapticsPauseCommand>(parse_command("haptics resume"))->paused);
+    REQUIRE(as<HapticsGainCommand>(parse_command("haptics gain 0")));
+    CHECK(as<HapticsGainCommand>(parse_command("haptics gain 0"))->percent == 0);
+    CHECK(as<HapticsGainCommand>(parse_command("haptics gain 400"))->percent == 400);
+    CHECK(as<HapticsGainCommand>(parse_command("haptics gain 75\r"))->percent == 75);
+    CHECK_FALSE(parse_command("haptics gain 401"));
+    CHECK_FALSE(parse_command("haptics gain -1"));
+    CHECK_FALSE(parse_command("haptics gain"));
+    CHECK_FALSE(parse_command("haptics gain 50 1"));
+    CHECK_FALSE(parse_command("haptics pause now"));
+    CHECK_FALSE(parse_command("haptics"));
+    CHECK_FALSE(parse_command("haptics stop"));
+}

@@ -96,10 +96,17 @@ void Device::apply(const Command& command, double now) {
                 player_leds_ = c.mask;
             } else if constexpr (std::is_same_v<T, MicLedCommand>) {
                 mic_led_ = c.led;
+            } else if constexpr (std::is_same_v<T, HapticsPauseCommand>) {
+                haptics_paused_ = c.paused;
+            } else if constexpr (std::is_same_v<T, HapticsGainCommand>) {
+                haptics_gain_ = static_cast<float>(c.percent) / 100.0f;
             } else if constexpr (std::is_same_v<T, ResetCommand>) {
                 left_trigger_ = trigger_off();
                 right_trigger_ = trigger_off();
                 lightbar_.reset(now);
+                // A client that paused haptics for a menu and then reset (or
+                // left) must not leave them silent for good.
+                haptics_paused_ = false;
             }
             // HelloCommand carries nothing to act on.
         },

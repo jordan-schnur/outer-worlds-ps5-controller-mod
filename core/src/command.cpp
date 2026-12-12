@@ -221,6 +221,15 @@ std::optional<Command> parse_command(std::string_view line) {
         if (t[1] == "pulse") return MicLedCommand{MicLed::Pulse};
         return std::nullopt;
     }
+    if (verb == "haptics") {
+        if (t.count == 2 && t[1] == "pause") return HapticsPauseCommand{true};
+        if (t.count == 2 && t[1] == "resume") return HapticsPauseCommand{false};
+        unsigned percent = 0;
+        if (t.count == 3 && t[1] == "gain" && parse_uint(t[2], 400, percent)) {
+            return HapticsGainCommand{static_cast<std::uint16_t>(percent)};
+        }
+        return std::nullopt;
+    }
     if (verb == "reset") {
         if (t.count != 1) return std::nullopt;
         return ResetCommand{};

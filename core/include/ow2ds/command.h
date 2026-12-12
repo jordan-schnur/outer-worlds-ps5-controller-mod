@@ -56,13 +56,27 @@ struct MicLedCommand {
     bool operator==(const MicLedCommand&) const = default;
 };
 
+// `haptics pause` / `haptics resume`: silences the audio-derived haptics
+// (menus, conversations, loading) and leaves the game's rumble alone.
+struct HapticsPauseCommand {
+    bool paused;
+    bool operator==(const HapticsPauseCommand&) const = default;
+};
+
+// `haptics gain <0-400>`: the audio path's strength in percent, for live
+// tuning; replaces [haptics] gain until the DLL restarts.
+struct HapticsGainCommand {
+    std::uint16_t percent;
+    bool operator==(const HapticsGainCommand&) const = default;
+};
+
 struct ResetCommand {
     bool operator==(const ResetCommand&) const = default;
 };
 
 using Command = std::variant<HelloCommand, TriggerCommand, LightbarSolid, LightbarCycle,
                              LightbarRainbow, LightbarReset, PlayerLedsCommand, MicLedCommand,
-                             ResetCommand>;
+                             HapticsPauseCommand, HapticsGainCommand, ResetCommand>;
 
 // Parses one pipe line without its '\n'; a single trailing '\r' is tolerated.
 // Returns nullopt for anything that is not exactly a line of the protocol in

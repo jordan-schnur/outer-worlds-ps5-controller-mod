@@ -2,3 +2,8 @@ build/
 dist/
 .recon/
 .DS_Store
+
+tools/extract-data/out/
+tools/extract-data/**/*.json
+tools/extract-data/bin/
+tools/extract-data/obj/

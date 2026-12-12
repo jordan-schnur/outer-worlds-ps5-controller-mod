@@ -205,7 +205,7 @@ do
   H.truthy(table.concat(env.written, "", n + 1):find("trigger right weapon 4 6 6\n", 1, true), "back after it returns and settles")
   local stages = {}
   for _, m in ipairs(env.printed) do local s = m:match("stage active: (%w+)"); if s then stages[#stages + 1] = s end end
-  H.list_eq(stages, { "data", "triggers", "release", "lightbar" }, "enabled stages activate in order (glyphs is off in this config)")
+  H.list_eq(stages, { "data", "triggers", "release", "lightbar", "pause" }, "enabled stages activate in order (glyphs is off in this config)")
   H.eq(crumb(), "idle", "breadcrumb idle between polls")
 end
 
@@ -224,6 +224,36 @@ do
   local others = {}
   for _, k in ipairs(touched) do if k ~= "IsValid" and k ~= "GetFullName" then others[#others + 1] = k end end
   H.list_eq(others, {}, "while settling, only the controller's validity and name are read")
+end
+
+-- 4c. a conversation releases the triggers, pauses the haptics and holds the light bar; its end undoes all three
+do
+  clock_now = 1000
+  local w = world()
+  local anim_cls = F.class("Class /Script/Arkansas.FPVAnimInstance", { { "bIsInConversation", "BoolProperty" }, { "bIsInPlayerConversation", "BoolProperty" }, { "bIsInTerminalConversation", "BoolProperty" } })
+  local skel_cls = F.class("Class /Script/Engine.SkeletalMeshComponent", { { "AnimScriptInstance", "ObjectProperty" } })
+  local equip_cls = F.class("Class /Script/Arkansas.EquipmentComponent", { { "EquippedWeapon", "ObjectProperty" } }, nil, { "IsUsingNRayScanner", "IsGadgetActivated" })
+  local pawn_cls = F.class("Class /Game/Pawn.Pawn_C", { { "EquipmentComponent", "ObjectProperty" }, { "FPVMesh", "ObjectProperty" }, { "Mesh", "ObjectProperty" } })
+  local pc_cls = F.class("Class /Game/PC.PC_C", { { "Pawn", "ObjectProperty" } })
+  local anim_data = setmetatable({}, { __index = function(_, k) if k == "bIsInConversation" then return w.conv end end })
+  local anim = F.object(anim_data, { path = "ARK_P1P_AnimBP_C /a", cls = anim_cls })
+  local fpv = F.object({ AnimScriptInstance = anim }, { path = "FPVMesh /f", cls = skel_cls })
+  local pawn = F.object({ EquipmentComponent = F.object({ EquippedWeapon = w.weapon }, { path = "Eq /e", cls = equip_cls }), FPVMesh = fpv }, { path = "Pawn /p", cls = pawn_cls })
+  w.pc = F.object({ Pawn = pawn }, { path = "IndianaPlayerController_BP_C /Game/Maps/L.L:PersistentLevel.PC_1", cls = pc_cls })
+  run(w.ue, { config = { probe = false, glyphs = false }, files = { [DATA_PATH_KEY] = DATA_FILE } })
+  ticks(160, 0.25)     -- 40 s: every stage is active and the world has settled
+  H.truthy(table.concat(env.written, ""):find("trigger right weapon 4 6 6\n", 1, true), "playing: the trigger is armed")
+  H.eq(table.concat(env.written, ""):find("haptics", 1, true), nil, "playing: no haptics line")
+  local n = #env.written
+  w.conv = true; ticks(12, 0.25)
+  local got = table.concat(env.written, "", n + 1)
+  H.truthy(got:find("trigger right off\n", 1, true), "a conversation releases the trigger")
+  H.truthy(got:find("haptics pause\n", 1, true), "and pauses the haptics")
+  n = #env.written
+  w.conv = false; ticks(12, 0.25)
+  got = table.concat(env.written, "", n + 1)
+  H.truthy(got:find("trigger right weapon 4 6 6\n", 1, true), "its end restores the trigger")
+  H.truthy(got:find("haptics resume\n", 1, true), "and the haptics")
 end
 
 -- 5. a stage's flag switches it off and the others still run; in-game loading is off unless asked for ------------------------------

@@ -471,6 +471,38 @@ function M.new(env)
     return snap
   end
 
+  -- A menu, conversation or cutscene, from the player's animation instances (docs/lua-mod.md, "Pause
+  -- and conversations"). Every object is reached from the pawn within this poll; each read has its own
+  -- step so a crash disables only itself. A value that cannot be read is left out, so the last one stands.
+  -- opts.cinematic: also read the third-person instance's cinematic flag.
+  local CONVERSATION_FLAGS = {
+    { "pause.conv", "bIsInConversation" }, { "pause.pconv", "bIsInPlayerConversation" }, { "pause.tconv", "bIsInTerminalConversation" },
+  }
+  function self.group_pause(pc, opts)
+    local snap = {}
+    if not pc then return snap end
+    local _, pawn = player(pc)
+    if not pawn then snap.paused = false; return snap end
+    local any, known = false, false
+    local function take(v)
+      if type(v) ~= "boolean" then return end
+      known = true
+      if v then any = true end
+    end
+    local fpv = self.read("pause.fpvmesh", pawn, "FPVMesh")
+    local anim = fpv and self.read("pause.fpvanim", fpv, "AnimScriptInstance")
+    if anim then
+      for _, f in ipairs(CONVERSATION_FLAGS) do take((self.read(f[1], anim, f[2]))) end
+    end
+    if opts and opts.cinematic then
+      local mesh = self.read("pause.mesh", pawn, "Mesh")
+      local tpv = mesh and self.read("pause.tpvanim", mesh, "AnimScriptInstance")
+      if tpv then take((self.read("pause.cine", tpv, "bIsInCinematicMode"))) end
+    end
+    if known then snap.paused = any end
+    return snap
+  end
+
   local waiting_logged = false
   local last_feel = { id = nil, values = {} }
 

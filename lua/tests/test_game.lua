@@ -47,7 +47,14 @@ local weapon_cls = F.class("Class /Script/Arkansas.Weapon", { { "Name", "StructP
 local equip_cls = F.class("Class /Script/Arkansas.EquipmentComponent", { { "EquippedWeapon", "ObjectProperty" }, { "EquippedGadget", "ObjectProperty" } }, nil, { "IsUsingNRayScanner", "IsGadgetActivated" })
 local health_cls = F.class("Class /Script/Arkansas.HealthComponent", {}, nil, { "GetStateOfBeing" })
 local ttd_cls = F.class("Class /Script/Arkansas.TacticalTimeDilationComponent", {}, nil, { "IsTTDActive" })
-local pawn_cls = F.class("BlueprintGeneratedClass /Game/IndianaPlayerCharacter_BP.IndianaPlayerCharacter_BP_C", { { "EquipmentComponent", "ObjectProperty" }, { "HealthComponent", "ObjectProperty" }, { "TacticalTimeDilationComponent", "ObjectProperty" } })
+local pawn_cls = F.class("BlueprintGeneratedClass /Game/IndianaPlayerCharacter_BP.IndianaPlayerCharacter_BP_C", { { "EquipmentComponent", "ObjectProperty" }, { "HealthComponent", "ObjectProperty" }, { "TacticalTimeDilationComponent", "ObjectProperty" },
+  { "FPVMesh", "ObjectProperty" }, { "Mesh", "ObjectProperty" } })
+local skel_cls = F.class("Class /Script/Engine.SkeletalMeshComponent", { { "AnimScriptInstance", "ObjectProperty" } })
+-- ARK_P1P_AnimBP_C derives from /Script/Arkansas.FPVAnimInstance (dump: sps of the blueprint class)
+local fpv_anim_cls = F.class("BlueprintGeneratedClass /Game/Blueprints/Player/Animation/ARK_P1P_AnimBP.ARK_P1P_AnimBP_C", {},
+  F.class("Class /Script/Arkansas.FPVAnimInstance", { { "bIsInConversation", "BoolProperty" }, { "bIsInPlayerConversation", "BoolProperty" }, { "bIsInTerminalConversation", "BoolProperty" } }))
+local tpv_anim_cls = F.class("BlueprintGeneratedClass /Game/Blueprints/Player/Animation/ARK_PlayerCharacterTPV_AnimBP.ARK_PlayerCharacterTPV_AnimBP_C", {},
+  F.class("Class /Script/Arkansas.PlayerTPVAnimInstance", { { "bIsInCinematicMode", "BoolProperty" } }))
 local pc_cls = F.class("BlueprintGeneratedClass /Game/IndianaPlayerController_BP.IndianaPlayerController_BP_C", { { "Pawn", "ObjectProperty" } })
 local ws_cls = F.class("Class /Script/Arkansas.IndianaWorldSettings", { { "PauserPlayerState", "ObjectProperty" } })
 
@@ -76,7 +83,15 @@ local function world(over)
   })
   w.health = obj("HealthComponent /Game/.../Health", health_cls, { GetStateOfBeing = function() return w.state end })
   w.ttdc = obj("TacticalTimeDilationComponent /Game/.../TTD", ttd_cls, { IsTTDActive = function() return w.ttd end })
-  w.pawn = obj("IndianaPlayerCharacter_BP_C /Game/Maps/L.L:PersistentLevel.Pawn", pawn_cls, { EquipmentComponent = w.equip, HealthComponent = w.health, TacticalTimeDilationComponent = w.ttdc })
+  w.conv, w.pconv, w.tconv, w.cine = false, false, false, false
+  -- booleans read live, as the game would change them
+  local fpv_live = setmetatable({}, { __index = function(_, k)
+    if k == "bIsInConversation" then return w.conv elseif k == "bIsInPlayerConversation" then return w.pconv elseif k == "bIsInTerminalConversation" then return w.tconv end
+  end })
+  w.tpv_live = setmetatable({}, { __index = function(_, k) if k == "bIsInCinematicMode" then return w.cine end return nil end })
+  w.fpv_obj = obj("FPVMesh /Game/.../FPVMesh", skel_cls, { AnimScriptInstance = over.no_fpv_anim and NULL or obj("ARK_P1P_AnimBP_C /Game/.../FPVMesh.ARK_P1P_AnimBP_C_0", fpv_anim_cls, setmetatable({}, { __index = function(_, k) return fpv_live[k] end })) })
+  w.tpv_obj = obj("CharacterMesh0 /Game/.../CharacterMesh0", skel_cls, { AnimScriptInstance = obj("ARK_PlayerCharacterTPV_AnimBP_C /Game/.../CharacterMesh0.ARK_PlayerCharacterTPV_AnimBP_C_0", tpv_anim_cls, setmetatable({}, { __index = function(_, k) return w.tpv_live[k] end })) })
+  w.pawn = obj("IndianaPlayerCharacter_BP_C /Game/Maps/L.L:PersistentLevel.Pawn", pawn_cls, { EquipmentComponent = w.equip, HealthComponent = w.health, TacticalTimeDilationComponent = w.ttdc, FPVMesh = w.fpv_obj, Mesh = w.tpv_obj })
   w.pc = obj("IndianaPlayerController_BP_C /Game/Maps/L.L:PersistentLevel.PC", pc_cls, { Pawn = w.pawn })
   w.ws = obj("IndianaWorldSettings /Game/Maps/L.L:PersistentLevel.IndianaWorldSettings", ws_cls, { PauserPlayerState = NULL })
   w.ue = {
@@ -144,6 +159,43 @@ do
   local w3 = world{ no_weapon = true }
   local s3 = (function() local gg = make(w3); return gg.group_release((gg.controller())) end)()
   H.eq(s3.reloading, false, "no weapon: not reloading"); H.eq(s3.holstered, false, "no weapon: not holstered")
+end
+
+-- 1b. pause group: conversation and cutscene, reached from the pawn's two meshes ------------------------------
+do
+  local w = world()
+  local g = make(w)
+  local s = g.group_pause((g.controller()), { cinematic = true })
+  H.eq(s.paused, false, "no conversation, no cutscene: not paused")
+  w.conv = true; H.eq(g.group_pause((g.controller()), { cinematic = true }).paused, true, "UFPVAnimInstance.bIsInConversation")
+  w.conv, w.pconv = false, true; H.eq(g.group_pause((g.controller()), { cinematic = true }).paused, true, "bIsInPlayerConversation")
+  w.pconv, w.tconv = false, true; H.eq(g.group_pause((g.controller()), { cinematic = true }).paused, true, "bIsInTerminalConversation")
+  w.tconv, w.cine = false, true; H.eq(g.group_pause((g.controller()), { cinematic = true }).paused, true, "UPlayerTPVAnimInstance.bIsInCinematicMode")
+  H.eq(g.group_pause((g.controller()), { cinematic = false }).paused, false, "the cinematic read is off when its flag is off")
+  w.cine = false
+  H.eq(g.group_pause((g.controller()), { cinematic = true }).paused, false, "back to play")
+  local seen = {}; for _, id in ipairs(crumb_ids()) do seen[id] = true end
+  for _, id in ipairs{ "pause.fpvmesh", "pause.fpvanim", "pause.conv", "pause.pconv", "pause.tconv", "pause.mesh", "pause.tpvanim", "pause.cine" } do
+    H.truthy(seen[id], "breadcrumb written before step " .. id)
+  end
+  -- an unreadable anim instance says nothing, so the last value stands
+  local w2 = world{ no_fpv_anim = true }
+  local g2 = make(w2)
+  H.eq(g2.group_pause((g2.controller()), { cinematic = false }).paused, nil, "no anim instance: unknown")
+  w2.cine = true
+  H.eq(g2.group_pause((g2.controller()), { cinematic = true }).paused, true, "the cutscene still reads without the first-person instance")
+  -- no player: not paused
+  local g3 = make(world{ no_pc = true })
+  H.eq(g3.group_pause((g3.controller())).paused, nil, "no controller: nothing to say")
+  -- a crash in the conversation step disables only that step
+  local w4 = world(); w4.conv = true
+  local g4 = make(w4, "pause.conv\n")
+  H.eq(g4.group_pause((g4.controller()), { cinematic = true }).paused, false, "a denied step reads as unknown; the others still answer")
+  -- no world settings, no FindAllOf
+  local asked = false
+  local w5 = world(); local old = w5.ue.FindAllOf; w5.ue.FindAllOf = function(c) asked = true; return old(c) end
+  local g5 = make(w5); g5.group_pause((g5.controller()), { cinematic = true })
+  H.eq(asked, false, "no FindAllOf in the pause group")
 end
 
 -- 2. weapon group: fire mode to profiles, custom by name, melee ---------------------------------------------

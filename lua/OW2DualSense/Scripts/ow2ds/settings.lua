@@ -10,6 +10,11 @@ M.DEFAULTS = {
   -- break point is confirmed in play, so that can be tested alone first.
   trigger_feel = false,
   lightbar = true,  -- (d) light bar default colour and states
+  -- (g) release the triggers, pause the audio haptics and hold the light bar steady during conversations
+  -- and cutscenes (docs/lua-mod.md, "Pause and conversations"). A new read of the player's animation instances.
+  pause = true,
+  -- (g) within pause: also read the third-person instance's cinematic flag (a second, separate read path)
+  pause_cinematic = true,
   glyphs = true,    -- (e) the PlayStation icon swap
   -- (f) follow the game's own rumble, adaptive trigger and light bar rows. Off until the IC has
   -- tested it: a new read of a game object (docs/settings-integration.md).
@@ -35,7 +40,7 @@ function M.resolve(user)
   for k, v in pairs(M.DEFAULTS) do s[k] = v end
   if type(user) ~= "table" then return s end
 
-  for _, k in ipairs{ "data", "triggers", "release", "trigger_feel", "lightbar", "glyphs", "game_settings", "probe", "load_assets_in_game" } do
+  for _, k in ipairs{ "data", "triggers", "release", "trigger_feel", "lightbar", "pause", "pause_cinematic", "glyphs", "game_settings", "probe", "load_assets_in_game" } do
     if type(user[k]) == "boolean" then s[k] = user[k] end
   end
   if type(user.probe_path) == "string" and user.probe_path ~= "" then s.probe_path = user.probe_path end

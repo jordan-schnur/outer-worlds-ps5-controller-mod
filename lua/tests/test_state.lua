@@ -23,9 +23,9 @@ H.list_eq(feed(S, { type = "equip", fire = semi, aim = aim }), sorted(L_AIM, R_S
 H.list_eq(feed(S, { type = "equip", fire = semi, aim = aim }), {}, "duplicate suppressed")
 H.list_eq(feed(S, { type = "reload_start" }), sorted(L_OFF, R_OFF), "reload releases")
 H.list_eq(feed(S, { type = "reload_start" }), {}, "duplicate reload")
-H.list_eq(feed(S, { type = "pause" }), {}, "pause while already released")
+H.list_eq(feed(S, { type = "pause" }), { "haptics pause" }, "pause while already released: only the haptics go quiet")
 H.list_eq(feed(S, { type = "reload_end" }), {}, "still paused")
-H.list_eq(feed(S, { type = "unpause" }), sorted(L_AIM, R_SEMI), "unpause restores")
+H.list_eq(feed(S, { type = "unpause" }), sorted(L_AIM, R_SEMI, "haptics resume"), "unpause restores")
 H.list_eq(feed(S, { type = "holster" }), sorted(L_OFF, R_OFF), "holster releases")
 H.list_eq(feed(S, { type = "unholster" }), sorted(L_AIM, R_SEMI), "unholster restores")
 H.list_eq(feed(S, { type = "death" }), sorted(L_OFF, R_OFF), "death releases")
@@ -60,8 +60,8 @@ feed(P, { type = "equip", fire = semi, aim = aim })
 feed(P, { type = "lightbar_enter", name = "MedKit", data = { PresentationEffect = 0, BaseColour = { R = 0, G = 255, B = 0 } } })
 local rp = P:replay(); H.all_valid(rp, "replay"); table.sort(rp)
 H.list_eq(rp, sorted(L_AIM, R_SEMI, "lightbar solid 0 255 0"), "replay sends the full current state")
-H.list_eq(P:handle({ type = "pause" }), sorted(L_OFF, R_OFF), "diffing resumes after a replay")
-H.list_eq(P:replay(), { "lightbar solid 0 255 0" }, "replay while released sends only the light bar")
+H.list_eq(sorted(table.unpack(P:handle({ type = "pause" }))), sorted(L_OFF, R_OFF, "haptics pause"), "diffing resumes after a replay")
+H.list_eq(sorted(table.unpack(P:replay())), sorted("haptics pause", "lightbar solid 0 255 0"), "replay while paused sends the light bar and the haptics pause")
 H.list_eq(state.new():replay(), {}, "replay of an empty state")
 
 -- light bar: priority, leave, defaults
@@ -80,7 +80,7 @@ H.list_eq(feed(B, { type = "lightbar_leave", name = "Unknown" }), {}, "leave of 
 feed(B, { type = "lightbar_leave", name = "NRayScanner" })
 H.list_eq(feed(B, { type = "lightbar_leave", name = "MedKit" }), { "lightbar reset" }, "all gone: reset")
 H.list_eq(feed(B, { type = "lightbar_enter", name = "X", data = nil }), {}, "enter without data is ignored")
-H.list_eq(feed(B, { type = "pause" }), {}, "light bar unaffected by pause")
+H.list_eq(feed(B, { type = "pause" }), { "haptics pause" }, "a pause does not change the light bar")
 
 local D = state.new()
 -- The resting colour goes to the DLL as `lightbar resting`, which shows it on `lightbar reset`
@@ -108,5 +108,17 @@ do
   H.list_eq(feed(T, { type = "unequip" }), sorted(F_OFF, R_OFF), "unequip: feel off")
   feed(T, { type = "equip", fire = semi, feel = auto })
   H.list_eq(T:replay(), sorted(F_AUTO, R_SEMI), "replay after reconnect resends the feel")
+end
+-- pause (menu, conversation, cutscene): triggers released, haptics paused, light bar held steady
+do
+  local P2 = state.new()
+  feed(P2, { type = "equip", fire = semi, aim = aim })
+  H.list_eq(feed(P2, { type = "lightbar_enter", name = "MedKit", data = green }), { "lightbar solid 0 255 0" }, "pause: a state shows")
+  H.list_eq(feed(P2, { type = "pause" }), sorted(L_OFF, R_OFF, "haptics pause"), "pause releases both triggers and pauses the haptics")
+  H.list_eq(feed(P2, { type = "pause" }), {}, "pause is sent once")
+  H.list_eq(feed(P2, { type = "lightbar_enter", name = "TacticleTimeDilation", data = blue }), {}, "the light bar holds steady while paused: no change in")
+  H.list_eq(feed(P2, { type = "lightbar_leave", name = "MedKit" }), {}, "and none out")
+  H.list_eq(feed(P2, { type = "unpause" }), sorted(L_AIM, R_SEMI, "haptics resume", "lightbar solid 0 0 255"), "unpause restores the triggers, the haptics and the light bar's current state")
+  H.list_eq(feed(P2, { type = "level_change" }), sorted(L_OFF, R_OFF), "a level load does not pause the haptics by itself")
 end
 H.done("state")

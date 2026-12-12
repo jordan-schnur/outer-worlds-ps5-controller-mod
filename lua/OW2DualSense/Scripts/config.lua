@@ -8,6 +8,8 @@ return {
   release = true,     -- (c) release the triggers when paused, reloading, holstered or dead
   trigger_feel = false, -- (b) also: weapons feel different by how they fire (a kick per round on automatics, a ramp on charge weapons); needs triggers
   lightbar = true,    -- (d) light bar default colour and states
+  pause = true,       -- (g) conversations and cutscenes: release the triggers, pause the audio haptics, hold the light bar steady
+  pause_cinematic = true, -- (g) within pause: also follow the cutscene flag on the third-person animation instance
   glyphs = true,      -- (e) PlayStation button prompts: swaps the game's Xbox icon data for its Sony data, F7 restores
   game_settings = false, -- (f) follow the game's own Rumble, Adaptive Triggers and Light Bar rows once you change one (untested; see docs/settings-integration.md)
   probe = false,      -- write numbered reports of what the game exposes: F8, or 20 s after the player appears

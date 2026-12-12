@@ -12,9 +12,9 @@ State.__index = State
 -- What the DLL holds after connect or `reset`, so these are never worth sending. The resting
 -- colour has no baseline: a restarted DLL has forgotten it.
 local BASELINE = { left = "trigger left off", right = "trigger right off", lightbar = "lightbar reset", resting = "",
-  feel = "triggerfeel right off" }
+  feel = "triggerfeel right off", haptics = "haptics resume" }
 -- Resting before the light bar, so a reset that follows already shows the new colour.
-local TARGETS = { "left", "right", "resting", "lightbar", "feel" }
+local TARGETS = { "left", "right", "resting", "lightbar", "feel", "haptics" }
 
 local HOLD_EVENTS = {
   pause = { "paused", true }, unpause = { "paused", false },
@@ -82,9 +82,22 @@ function State:_resting_line()
   return BASELINE.resting
 end
 
+-- A menu, conversation or cutscene: the audio-derived haptics have nothing to say there (design
+-- guide H3). Only `paused` does this; a level load keeps its own hold.
+function State:_haptics_line()
+  return self.holds.paused and "haptics pause" or BASELINE.haptics
+end
+
 function State:_diff()
   local want = { left = self:_trigger_line("left"), right = self:_trigger_line("right"), resting = self:_resting_line(),
-    lightbar = self:_lightbar_line(), feel = self:_feel_line() }
+    lightbar = self:_lightbar_line(), feel = self:_feel_line(), haptics = self:_haptics_line() }
+  -- Steady while paused: whatever is showing stays, and states that come and go meanwhile are
+  -- applied together when play resumes (a bar that changes behind a menu reads as noise).
+  if self.holds.paused then
+    want.lightbar = self.shown_bar or BASELINE.lightbar
+  else
+    self.shown_bar = want.lightbar
+  end
   local out = {}
   for _, t in ipairs(TARGETS) do
     if want[t] ~= self.sent[t] then

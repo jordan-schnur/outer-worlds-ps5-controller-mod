@@ -51,6 +51,20 @@ M.props = {
   bControllerAdaptiveTriggersEnabled = "Arkansas.hpp:25147 UIndianaGameUserSettings (bool)",
   bControllerLightBarEnabled = "Arkansas.hpp:25148 UIndianaGameUserSettings (bool)",
   bControllerRumbleEnabled = "Arkansas.hpp:25156 UIndianaGameUserSettings (bool)",
+  -- Gap 1 (menus, conversations, cutscenes). Arkansas.hpp:9956 AIndianaPlayerCharacter::FPVMesh (a
+  -- USkeletalMeshComponent*, dump 61098; the live player's own FPVMesh and an ARK_P1P_AnimBP_C
+  -- outered to it are in the dump at 471627 and 472027). Engine.hpp:9066 ACharacter::Mesh (dump 17950;
+  -- CharacterMesh0 with ARK_PlayerCharacterTPV_AnimBP_C at 471606 and 471977). Engine.hpp:22819
+  -- USkeletalMeshComponent::AnimScriptInstance (dump 5660). The three bools are on UFPVAnimInstance
+  -- (Arkansas.hpp:22208 to 22210, dump 55526 to 55528); bIsInCinematicMode is on UPlayerTPVAnimInstance
+  -- (Arkansas.hpp:33172, dump 68402).
+  FPVMesh = "Arkansas.hpp:9956 AIndianaPlayerCharacter (USkeletalMeshComponent*)",
+  Mesh = "Engine.hpp:9066 ACharacter (USkeletalMeshComponent*)",
+  AnimScriptInstance = "Engine.hpp:22819 USkeletalMeshComponent (UAnimInstance*)",
+  bIsInConversation = "Arkansas.hpp:22208 UFPVAnimInstance (bool)",
+  bIsInPlayerConversation = "Arkansas.hpp:22209 UFPVAnimInstance (bool)",
+  bIsInTerminalConversation = "Arkansas.hpp:22210 UFPVAnimInstance (bool)",
+  bIsInCinematicMode = "Arkansas.hpp:33172 UPlayerTPVAnimInstance (bool)",
   XboxControllerData = "Arkansas.hpp UGlobalUIData (UIndianaUIControllerIconsData*)",
   SonyControllerData = "Arkansas.hpp UGlobalUIData (UIndianaUIControllerIconsData*)",
   PCMouseData = "Arkansas.hpp UGlobalUIData (UIndianaUIControllerIconsData*)",

@@ -32,6 +32,7 @@ function H.valid_line(line)
   local c = t[1]
   if c == "hello" then return #t == 2 and t[2] == "1" end
   if c == "reset" then return #t == 1 end
+  if c == "haptics" then return #t == 2 and (t[2] == "pause" or t[2] == "resume") end
   if c == "trigger" then
     local side, kind = t[2], t[3]
     if side ~= "left" and side ~= "right" and side ~= "both" then return false end

@@ -45,6 +45,15 @@ H.list_eq(feed(S, { type = "bogus" }), {}, "unknown event")
 H.list_eq(feed(S, {}), {}, "no type")
 H.eq(#S:handle(nil), 0, "nil event")
 
+-- empty magazine: the fire trigger only
+local E = state.new()
+feed(E, { type = "equip", fire = semi, aim = aim })
+H.list_eq(feed(E, { type = "empty_start" }), { R_OFF }, "an empty magazine releases the fire trigger")
+H.list_eq(feed(E, { type = "empty_start" }), {}, "duplicate")
+H.list_eq(feed(E, { type = "reload_start" }), { L_OFF }, "a reload then releases the aim trigger too")
+H.list_eq(feed(E, { type = "reload_end" }), { L_AIM }, "reload end: the aim trigger returns, the fire trigger stays released while empty")
+H.list_eq(feed(E, { type = "empty_end" }), { R_SEMI }, "refilled: the fire trigger returns")
+
 -- replay after reconnect
 local P = state.new()
 feed(P, { type = "equip", fire = semi, aim = aim })

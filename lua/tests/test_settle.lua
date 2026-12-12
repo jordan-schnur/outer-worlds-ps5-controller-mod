@@ -1,0 +1,18 @@
+package.path = (arg[0]:match("^(.*)[/\\]") or ".") .. "/?.lua;" .. package.path
+local H = require("helper")
+local settle = require("ow2ds.settle")
+
+local s = settle.new(5)
+H.eq(s:observe(0, nil), false, "no controller: not ready")
+H.eq(s:observe(1, "PC_1"), false, "controller just appeared")
+H.eq(s:observe(5.9, "PC_1"), false, "4.9 s later")
+H.eq(s:observe(6, "PC_1"), true, "5 s later: ready")
+H.eq(s:observe(100, "PC_1"), true, "stays ready")
+H.eq(s:observe(101, "PC_2"), false, "a different controller restarts the wait")
+H.eq(s:observe(105.9, "PC_2"), false, "still settling")
+H.eq(s:observe(106, "PC_2"), true, "ready again")
+H.eq(s:observe(107, nil), false, "controller gone: not ready")
+H.eq(s:observe(108, "PC_2"), false, "the same name back after a gap still waits")
+H.eq(s:observe(113, "PC_2"), true, "and settles")
+H.eq(settle.new(0):observe(1, "PC"), true, "zero seconds: ready at once")
+H.done("settle")

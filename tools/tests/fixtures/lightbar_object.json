@@ -1,0 +1,47 @@
+[
+ {
+  "Type": "ArkansasLightBarData",
+  "Name": "Fixture_LightBar2",
+  "Properties": {
+   "DefaultColour": {
+    "Hex": "#0A141E"
+   },
+   "DamageLightBarData": {
+    "Physical": {
+     "Hex": "C80A14"
+    },
+    "5": {
+     "R": 10,
+     "G": 200,
+     "B": 250
+    }
+   },
+   "LightBarStates": {
+    "MedKit": {
+     "PresentationEffect": "Rainbow",
+     "ColorCycleDuration": 1.5
+    },
+    "ShieldProjector": {
+     "PresentationEffect": 0,
+     "BaseColour": {
+      "Hex": "010203FF"
+     }
+    },
+    "ELightBarStateName::TacticleTimeDilation": {
+     "PresentationEffect": "ELightBarEffectType::TwoStateCycle",
+     "BaseColour": {
+      "R": 100,
+      "G": 110,
+      "B": 120
+     },
+     "SecondaryColour": {
+      "R": 0,
+      "G": 0,
+      "B": 0
+     },
+     "ColorCycleDuration": 2
+    }
+   }
+  }
+ }
+]

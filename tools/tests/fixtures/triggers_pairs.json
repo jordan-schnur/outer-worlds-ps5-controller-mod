@@ -1,0 +1,654 @@
+[
+ {
+  "Type": "AdaptiveTriggerDataAsset",
+  "Name": "Fixture_Triggers",
+  "Class": "Script/Fixture",
+  "Package": "Fixture",
+  "Properties": {
+   "CommonWeaponTriggerProfiles": [
+    {
+     "Key": "EAdaptiveTriggerMode::Automatic",
+     "Value": {
+      "MainFireProfile": {
+       "ProfileType": "EAdaptiveTriggerProfileType::Weapon",
+       "SlopeStartPos": 0,
+       "SlopeEndPos": 0,
+       "SlopeStartStrength": 0,
+       "SlopeEndStrength": 0,
+       "FeedbackPosition": 0,
+       "FeedbackStrength": 0,
+       "WeaponStartPos": 3,
+       "WeaponEndPos": 7,
+       "WeaponStrength": 5,
+       "VibrationPosition": 2,
+       "VibrationAmplitude": 3,
+       "VibrationFrequency": 33,
+       "MultiPosFBStrengths": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[1]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[2]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[3]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[4]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[5]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[6]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[7]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[8]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[9]": {
+        "Value": 0
+       },
+       "MultiPosVibeFrequency": 0,
+       "MultiPosVibeAmplitudes": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[1]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[2]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[3]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[4]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[5]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[6]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[7]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[8]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[9]": {
+        "Value": 0
+       },
+       "Priority": 0
+      },
+      "AlternativeFireProfile": {
+       "ProfileType": "EAdaptiveTriggerProfileType::None",
+       "SlopeStartPos": 0,
+       "SlopeEndPos": 0,
+       "SlopeStartStrength": 0,
+       "SlopeEndStrength": 0,
+       "FeedbackPosition": 0,
+       "FeedbackStrength": 0,
+       "WeaponStartPos": 0,
+       "WeaponEndPos": 0,
+       "WeaponStrength": 0,
+       "VibrationPosition": 0,
+       "VibrationAmplitude": 0,
+       "VibrationFrequency": 0,
+       "MultiPosFBStrengths": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[1]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[2]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[3]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[4]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[5]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[6]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[7]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[8]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[9]": {
+        "Value": 0
+       },
+       "MultiPosVibeFrequency": 0,
+       "MultiPosVibeAmplitudes": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[1]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[2]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[3]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[4]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[5]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[6]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[7]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[8]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[9]": {
+        "Value": 0
+       },
+       "Priority": 0
+      }
+     }
+    },
+    {
+     "Key": "EAdaptiveTriggerMode::Melee",
+     "Value": {
+      "MainFireProfile": {
+       "ProfileType": "EAdaptiveTriggerProfileType::Feedback",
+       "SlopeStartPos": 0,
+       "SlopeEndPos": 0,
+       "SlopeStartStrength": 0,
+       "SlopeEndStrength": 0,
+       "FeedbackPosition": 5,
+       "FeedbackStrength": 3,
+       "WeaponStartPos": 0,
+       "WeaponEndPos": 0,
+       "WeaponStrength": 0,
+       "VibrationPosition": 0,
+       "VibrationAmplitude": 0,
+       "VibrationFrequency": 0,
+       "MultiPosFBStrengths": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[1]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[2]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[3]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[4]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[5]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[6]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[7]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[8]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[9]": {
+        "Value": 0
+       },
+       "MultiPosVibeFrequency": 0,
+       "MultiPosVibeAmplitudes": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[1]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[2]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[3]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[4]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[5]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[6]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[7]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[8]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[9]": {
+        "Value": 0
+       },
+       "Priority": 0
+      },
+      "AlternativeFireProfile": {
+       "ProfileType": "EAdaptiveTriggerProfileType::None",
+       "SlopeStartPos": 0,
+       "SlopeEndPos": 0,
+       "SlopeStartStrength": 0,
+       "SlopeEndStrength": 0,
+       "FeedbackPosition": 0,
+       "FeedbackStrength": 0,
+       "WeaponStartPos": 0,
+       "WeaponEndPos": 0,
+       "WeaponStrength": 0,
+       "VibrationPosition": 0,
+       "VibrationAmplitude": 0,
+       "VibrationFrequency": 0,
+       "MultiPosFBStrengths": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[1]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[2]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[3]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[4]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[5]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[6]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[7]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[8]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[9]": {
+        "Value": 0
+       },
+       "MultiPosVibeFrequency": 0,
+       "MultiPosVibeAmplitudes": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[1]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[2]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[3]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[4]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[5]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[6]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[7]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[8]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[9]": {
+        "Value": 0
+       },
+       "Priority": 0
+      }
+     }
+    },
+    {
+     "Key": "EAdaptiveTriggerMode::Charge",
+     "Value": {
+      "MainFireProfile": {
+       "ProfileType": "EAdaptiveTriggerProfileType::MultiPositionFeedback",
+       "SlopeStartPos": 0,
+       "SlopeEndPos": 0,
+       "SlopeStartStrength": 0,
+       "SlopeEndStrength": 0,
+       "FeedbackPosition": 0,
+       "FeedbackStrength": 0,
+       "WeaponStartPos": 0,
+       "WeaponEndPos": 0,
+       "WeaponStrength": 0,
+       "VibrationPosition": 0,
+       "VibrationAmplitude": 0,
+       "VibrationFrequency": 0,
+       "MultiPosFBStrengths": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[1]": {
+        "Value": 1
+       },
+       "MultiPosFBStrengths[2]": {
+        "Value": 2
+       },
+       "MultiPosFBStrengths[3]": {
+        "Value": 3
+       },
+       "MultiPosFBStrengths[4]": {
+        "Value": 4
+       },
+       "MultiPosFBStrengths[5]": {
+        "Value": 5
+       },
+       "MultiPosFBStrengths[6]": {
+        "Value": 6
+       },
+       "MultiPosFBStrengths[7]": {
+        "Value": 7
+       },
+       "MultiPosFBStrengths[8]": {
+        "Value": 8
+       },
+       "MultiPosFBStrengths[9]": {
+        "Value": 8
+       },
+       "MultiPosVibeFrequency": 0,
+       "MultiPosVibeAmplitudes": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[1]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[2]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[3]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[4]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[5]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[6]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[7]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[8]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[9]": {
+        "Value": 0
+       },
+       "Priority": 2
+      },
+      "AlternativeFireProfile": {
+       "ProfileType": "EAdaptiveTriggerProfileType::SlopeFeedback",
+       "SlopeStartPos": 1,
+       "SlopeEndPos": 8,
+       "SlopeStartStrength": 2,
+       "SlopeEndStrength": 7,
+       "FeedbackPosition": 0,
+       "FeedbackStrength": 0,
+       "WeaponStartPos": 0,
+       "WeaponEndPos": 0,
+       "WeaponStrength": 0,
+       "VibrationPosition": 0,
+       "VibrationAmplitude": 0,
+       "VibrationFrequency": 0,
+       "MultiPosFBStrengths": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[1]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[2]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[3]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[4]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[5]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[6]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[7]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[8]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[9]": {
+        "Value": 0
+       },
+       "MultiPosVibeFrequency": 0,
+       "MultiPosVibeAmplitudes": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[1]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[2]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[3]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[4]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[5]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[6]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[7]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[8]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[9]": {
+        "Value": 0
+       },
+       "Priority": 0
+      }
+     }
+    }
+   ],
+   "CustomWeaponTriggerProfiles": [
+    {
+     "Key": {
+      "StringTableID": 9,
+      "StringID": 1234,
+      "StringTableName": "None"
+     },
+     "Value": {
+      "MainFireProfile": {
+       "ProfileType": "EAdaptiveTriggerProfileType::Weapon",
+       "SlopeStartPos": 0,
+       "SlopeEndPos": 0,
+       "SlopeStartStrength": 0,
+       "SlopeEndStrength": 0,
+       "FeedbackPosition": 0,
+       "FeedbackStrength": 0,
+       "WeaponStartPos": 2,
+       "WeaponEndPos": 5,
+       "WeaponStrength": 7,
+       "VibrationPosition": 0,
+       "VibrationAmplitude": 0,
+       "VibrationFrequency": 0,
+       "MultiPosFBStrengths": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[1]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[2]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[3]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[4]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[5]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[6]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[7]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[8]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[9]": {
+        "Value": 0
+       },
+       "MultiPosVibeFrequency": 0,
+       "MultiPosVibeAmplitudes": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[1]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[2]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[3]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[4]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[5]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[6]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[7]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[8]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[9]": {
+        "Value": 0
+       },
+       "Priority": 0
+      },
+      "AlternativeFireProfile": {
+       "ProfileType": "EAdaptiveTriggerProfileType::None",
+       "SlopeStartPos": 0,
+       "SlopeEndPos": 0,
+       "SlopeStartStrength": 0,
+       "SlopeEndStrength": 0,
+       "FeedbackPosition": 0,
+       "FeedbackStrength": 0,
+       "WeaponStartPos": 0,
+       "WeaponEndPos": 0,
+       "WeaponStrength": 0,
+       "VibrationPosition": 0,
+       "VibrationAmplitude": 0,
+       "VibrationFrequency": 0,
+       "MultiPosFBStrengths": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[1]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[2]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[3]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[4]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[5]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[6]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[7]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[8]": {
+        "Value": 0
+       },
+       "MultiPosFBStrengths[9]": {
+        "Value": 0
+       },
+       "MultiPosVibeFrequency": 0,
+       "MultiPosVibeAmplitudes": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[1]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[2]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[3]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[4]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[5]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[6]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[7]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[8]": {
+        "Value": 0
+       },
+       "MultiPosVibeAmplitudes[9]": {
+        "Value": 0
+       },
+       "Priority": 0
+      }
+     }
+    }
+   ]
+  }
+ }
+]

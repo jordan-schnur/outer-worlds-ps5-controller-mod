@@ -101,6 +101,48 @@ local function start()
   local watch = (cfg.probe or cfg.glyphs) and logic.new_menu_watch{ delay = 20, menu_word = "MainMenu" } or nil
   local swap_due
 
+  -- Nothing below the player controller is read until the controller has been the same object for
+  -- settle_seconds (see settle.lua); the triggers are released meanwhile.
+  local settle = require("ow2ds.settle").new(cfg.settle_seconds)
+  local world_ready = false
+  local datafile = require("ow2ds.datafile")
+  local data_path = DIR .. "ow2ds_data.lua"
+  local file_tried, file_ok = false, false
+
+  -- Data source, in order: ow2ds_data.lua beside config.lua; then, only if load_assets_in_game is on, the running game.
+  local function stage_data()
+    if not file_tried then
+      file_tried = true
+      local tbl, err = datafile.read(data_path)
+      if tbl then
+        local errs = datafile.validate(tbl)
+        if #errs == 0 then
+          local d = datafile.to_data(tbl)
+          local set = game.inject_data(d)
+          file_ok = true
+          L.info(("data: loaded from %s: %s%s"):format(data_path,
+            d.triggers and ("%d common and %d custom trigger entries"):format(d.triggers.counts.common, d.triggers.counts.custom) or "no trigger section",
+            d.lightbar and (", %d light bar states"):format((function() local n = 0 for _ in pairs(d.lightbar.states) do n = n + 1 end return n end)()) or ", no light bar section"))
+          if #set > 0 then write_data_report() end
+        else
+          L.warn(("data: %s is invalid and was not used (%d problems); first ones:"):format(data_path, #errs))
+          for i = 1, math.min(#errs, 10) do L.warn("data:   " .. errs[i]) end
+        end
+      elseif err == "not found" then
+        L.info("data: no ow2ds_data.lua beside config.lua")
+      else
+        L.warn("data: ow2ds_data.lua could not be read: " .. tostring(err))
+      end
+      if not file_ok and not cfg.load_assets_in_game then
+        L.warn("data: no data source: ow2ds_data.lua is missing or invalid and load_assets_in_game is off, so no trigger lines or light bar states will be sent")
+      end
+    end
+    if not file_ok and cfg.load_assets_in_game then
+      local _, fresh = game.load_data()
+      if #fresh > 0 then write_data_report() end
+    end
+  end
+
   local ROTATION = { "release", "weapon", "release", "lightbar" }
   local tick_n = 0
   local last_keepalive = os.clock()
@@ -116,20 +158,27 @@ local function start()
       local now = os.clock()
       for _, id in ipairs(stager:newly_active(now)) do L.info("stage active: " .. id) end
 
-      if stager:active("data", now) then
-        run_stage("data", function()
-          local _, fresh = game.load_data()
-          if #fresh > 0 then write_data_report() end
-        end)
-      end
+      if stager:active("data", now) then run_stage("data", stage_data) end
+
+      -- The controller is found once per poll; everything else is reached from it, and only after the
+      -- world has settled. While it has not, the triggers are held released (the game's level-transition reason).
+      -- The controller is watched from the time the data stage would start (5 s), so that the world has
+      -- settled by the time the first stage that reads below it activates.
+      local needs_world = now - start_time >= 5 and (cfg.release or cfg.triggers or cfg.lightbar or (watch and not watch.fired))
+      local pc, pc_id
+      if needs_world then pc, pc_id = game.controller() end
+      world_ready = needs_world and settle:observe(now, pc_id) or false
+      local snap = { weapon_known = false }
+      if needs_world then snap.loading = not world_ready end
 
       -- One group per tick, so the breadcrumb writes stay at a few per second.
       local group = ROTATION[(tick_n % #ROTATION) + 1]
       tick_n = tick_n + 1
-      local snap = { weapon_known = false }
-      if group == "release" and stager:active("release", now) then run_stage("release", function() merge(snap, game.group_release()) end)
-      elseif group == "weapon" and stager:active("triggers", now) then run_stage("triggers", function() merge(snap, game.group_weapon()) end)
-      elseif group == "lightbar" and stager:active("lightbar", now) then run_stage("lightbar", function() merge(snap, game.group_lightbar()) end) end
+      if world_ready then
+        if group == "release" and stager:active("release", now) then run_stage("release", function() merge(snap, game.group_release(pc)) end)
+        elseif group == "weapon" and stager:active("triggers", now) then run_stage("triggers", function() merge(snap, game.group_weapon(pc)) end)
+        elseif group == "lightbar" and stager:active("lightbar", now) then run_stage("lightbar", function() merge(snap, game.group_lightbar(pc)) end) end
+      end
       if stager:active("lightbar", now) then
         local lb = game.data().lightbar
         if lb and lb.default then snap.default = lb.default end
@@ -141,7 +190,7 @@ local function start()
       end
 
       if watch and not watch.fired then
-        if watch:observe(now, game.controller_class()) then
+        if watch:observe(now, world_ready and "IndianaPlayerController" or nil) then
           bc:idle()
           local reported = true
           if probe then reported = probe.run(probe_base, "automatic, 20 s after the player controller appeared") ~= nil end
@@ -193,7 +242,12 @@ local function start()
       L.debug("Key." .. name .. " is not available; the " .. name .. " binding is skipped")
     end
   end
-  if probe then bind_key("F8", "probe: press F8 to write a report", function() probe.run(probe_base, "F8") end) end
+  if probe then
+    bind_key("F8", "probe: press F8 to write a report", function()
+      if not world_ready then L.warn("probe: the world is settling or there is no player yet; press F8 again in a few seconds"); return end
+      probe.run(probe_base, "F8")
+    end)
+  end
   if cfg.glyphs and glyphs then bind_key("F7", "glyphs: press F7 to restore the Xbox icons (again to swap)", function() glyphs.toggle(report_dir) end) end
 
   L.info(("started (data=%s triggers=%s release=%s lightbar=%s glyphs=%s probe=%s); stages activate 5 s apart"):format(

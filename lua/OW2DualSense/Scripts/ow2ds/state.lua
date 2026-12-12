@@ -18,6 +18,8 @@ local HOLD_EVENTS = {
   holster = { "holster", true }, unholster = { "holster", false },
   death = { "dead", true }, revive = { "dead", false },
   level_change = { "level", true }, level_entered = { "level", false },
+  -- An empty magazine releases only the fire trigger (design guide rule 2); the aim trigger stays.
+  empty_start = { "empty", true }, empty_end = { "empty", false },
 }
 
 -- When light bar states overlap, the higher one shows. The order is the design guide's
@@ -46,6 +48,7 @@ function State:_trigger_line(side)
   local off = "trigger " .. side .. " off"
   local w = self.weapon
   if self:_held() or not w or w.disabled then return off end
+  if side == "right" and self.holds.empty then return off end
   return profile.to_line(side, side == "right" and w.fire or w.aim)
 end
 

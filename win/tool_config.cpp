@@ -10,10 +10,12 @@
 #include "win_util.h"
 
 #include "ow2ds/device.h"
+#include "ow2ds/setting_rows.h"
 #include "ow2ds/settings.h"
 #include "ow2ds/settings_protocol.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <cstring>
 #include <iostream>
@@ -38,11 +40,15 @@ public:
     virtual ~Store() = default;
     virtual bool live() const = 0;
     virtual std::string where() const = 0;
-    // Fills `config` with the current values; false with `why` on failure.
-    virtual bool load(Config& config, std::string& why) = 0;
+    // Every setting with its current value: the DLL's own and any a game
+    // pack defined. False with `why` on failure.
+    virtual bool load(std::vector<SettingRow>& rows, std::string& why) = 0;
     // One reply line: "ok <id> <value> live|restart" or "error ...".
-    virtual std::string set(const SettingDef& def, const std::string& text) = 0;
+    virtual std::string set(const SettingRow& row, const std::string& text) = 0;
     virtual std::string save() = 0;
+    // The settings as the tool itself holds them, to feel a change on the
+    // pad; nullptr while the game holds the pad.
+    virtual const Config* local_config() const { return nullptr; }
 };
 
 // Whether the game's command pipe exists, which means the DLL is running.
@@ -103,8 +109,43 @@ public:
     bool live() const override { return true; }
     std::string where() const override { return "the running game (changes apply at once)"; }
 
-    bool load(Config& config, std::string& why) override {
-        if (lost_ || !send("list")) {
+    // The rows come from the DLL, so a game pack's own settings show up
+    // beside the DLL's without the tool knowing any of them.
+    bool load(std::vector<SettingRow>& rows, std::string& why) override {
+        std::vector<std::string> described, values;
+        if (!fetch("describe", described, why) || !fetch("list", values, why)) return false;
+        rows.clear();
+        for (const std::string& l : described)
+            if (auto r = parse_row_line(l)) rows.push_back(std::move(*r));
+        if (rows.empty()) {
+            why = "the game's DLL did not describe its settings (an older DLL?)";
+            return false;
+        }
+        for (const std::string& l : values) {
+            // "value <id> <text>"; the text may hold spaces (a bus list).
+            if (l.rfind("value ", 0) != 0) continue;
+            const std::string rest = l.substr(6);
+            const std::size_t sp = rest.find(' ');
+            if (sp == std::string::npos) continue;
+            for (SettingRow& r : rows)
+                if (row_id(r) == rest.substr(0, sp)) r.value = rest.substr(sp + 1);
+        }
+        return true;
+    }
+
+    std::string set(const SettingRow& row, const std::string& text) override {
+        return request("set " + row_id(row) + " " + text).value_or("error no answer from the game");
+    }
+
+    // Saving flushes the file to disk, which a slow or scanned disk can
+    // stretch past the usual wait.
+    std::string save() override {
+        return request("save", kSaveTimeoutMs).value_or("error no answer from the game");
+    }
+
+    // Sends `verb` and collects the lines up to `end`.
+    bool fetch(const char* verb, std::vector<std::string>& lines, std::string& why) {
+        if (lost_ || !send(verb)) {
             why = "the game closed the settings pipe";
             return false;
         }
@@ -116,23 +157,12 @@ public:
                 return false;
             }
             if (*line == "end") return true;
-            // "value <id> <text>"; the text may hold spaces (a bus list).
-            if (line->rfind("value ", 0) != 0) continue;
-            const std::string rest = line->substr(6);
-            const std::size_t sp = rest.find(' ');
-            if (sp == std::string::npos) continue;
-            assign_setting(config, rest.substr(0, sp), rest.substr(sp + 1));
+            if (line->rfind("error ", 0) == 0) {
+                why = *line;
+                return false;
+            }
+            lines.push_back(*line);
         }
-    }
-
-    std::string set(const SettingDef& def, const std::string& text) override {
-        return request("set " + setting_id(def) + " " + text).value_or("error no answer from the game");
-    }
-
-    // Saving flushes the file to disk, which a slow or scanned disk can
-    // stretch past the usual wait.
-    std::string save() override {
-        return request("save", kSaveTimeoutMs).value_or("error no answer from the game");
     }
 
     std::optional<std::string> request(const std::string& line, DWORD timeout_ms = kReplyTimeoutMs) {
@@ -195,23 +225,30 @@ public:
     bool live() const override { return false; }
     std::string where() const override { return narrow(path_) + " (the game is not running)"; }
 
-    bool load(Config& config, std::string& why) override {
+    // Without the game there is no game pack, so only the DLL's own
+    // settings are known; a pack's saved lines stay in the file untouched.
+    bool load(std::vector<SettingRow>& rows, std::string& why) override {
         if (module_dir(nullptr).empty()) {
             why = "cannot find the tool's own folder";
             return false;
         }
         const auto text = read_text_file(path_);
         config_ = parse_config(text.value_or(std::string{}));
-        config = config_;
+        rows.clear();
+        for (const SettingDef& d : all_settings()) rows.push_back(row_from_def(d, config_));
         return true;
     }
 
-    std::string set(const SettingDef& def, const std::string& text) override {
+    std::string set(const SettingRow& row, const std::string& text) override {
+        const SettingDef* def = find_setting(row_id(row));
+        if (def == nullptr) return "error " + row_id(row) + " unknown setting";
         std::string why;
-        if (!assign_setting(config_, def, text, &why)) return "error " + setting_id(def) + " " + why;
-        return "ok " + setting_id(def) + " " + setting_text(def, config_) +
-               (def.apply == SettingApply::Live ? " live" : " restart");
+        if (!assign_setting(config_, *def, text, &why)) return "error " + setting_id(*def) + " " + why;
+        return "ok " + setting_id(*def) + " " + setting_text(*def, config_) +
+               (def->apply == SettingApply::Live ? " live" : " restart");
     }
+
+    const Config* local_config() const override { return &config_; }
 
     std::string save() override {
         const std::string before = read_text_file(path_).value_or(std::string{});
@@ -234,78 +271,95 @@ std::unique_ptr<Store> open_store() {
     return std::make_unique<FileStore>();
 }
 
-const char* apply_word(const SettingDef& d) {
-    if (!d.persisted) return "live, not saved";
-    return d.apply == SettingApply::Live ? "live" : "restart";
+const char* apply_word(const SettingRow& r) {
+    if (!r.persisted) return "live, not saved";
+    return r.apply == SettingApply::Live ? "live" : "restart";
+}
+
+// Ids are matched without regard to case, as the ini does.
+SettingRow* find_row(std::vector<SettingRow>& rows, std::string_view id) {
+    const auto lower = [](std::string_view v) {
+        std::string out(v);
+        for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return out;
+    };
+    const std::string want = lower(id);
+    for (SettingRow& r : rows)
+        if (lower(row_id(r)) == want) return &r;
+    return nullptr;
+}
+
+// The value in "ok <id> <value> live|restart"; the value may hold spaces.
+std::string reply_value(const std::string& reply) {
+    const std::size_t id_end = reply.find(' ', 3);
+    const std::size_t last = reply.rfind(' ');
+    if (id_end == std::string::npos || last <= id_end) return {};
+    return reply.substr(id_end + 1, last - id_end - 1);
 }
 
 int config_list(Store& store, bool verbose) {
-    Config c;
+    std::vector<SettingRow> rows;
     std::string why;
-    if (!store.load(c, why)) {
+    if (!store.load(rows, why)) {
         std::fprintf(stderr, "%s\n", why.c_str());
         return 1;
     }
     std::printf("settings from %s\n", store.where().c_str());
-    std::string_view section;
-    for (const SettingDef& d : all_settings()) {
-        if (d.section != section) {
-            section = d.section;
-            std::printf("\n[%.*s]\n", static_cast<int>(section.size()), section.data());
+    std::string section;
+    for (const SettingRow& r : rows) {
+        if (r.section != section) {
+            section = r.section;
+            std::printf("\n[%s]%s\n", section.c_str(), r.pack ? "  (from the game pack)" : "");
         }
-        std::printf("  %-22.*s = %s\n", static_cast<int>(d.key.size()), d.key.data(),
-                    setting_text(d, c).c_str());
+        std::printf("  %-22s = %s\n", r.key.c_str(), r.value.c_str());
         if (verbose)
-            std::printf("      %.*s Range: %s; %s.\n", static_cast<int>(d.description.size()),
-                        d.description.data(), setting_range_text(d).c_str(), apply_word(d));
+            std::printf("      %s Range: %s; %s.\n", r.description.c_str(), row_range_text(r).c_str(),
+                        apply_word(r));
     }
     return 0;
 }
 
 int config_get(Store& store, const char* id) {
-    const SettingDef* d = find_setting(id);
-    if (d == nullptr) {
-        std::fprintf(stderr, "unknown setting %s (ow2ds_tool config list shows them)\n", id);
-        return 2;
-    }
-    Config c;
+    std::vector<SettingRow> rows;
     std::string why;
-    if (!store.load(c, why)) {
+    if (!store.load(rows, why)) {
         std::fprintf(stderr, "%s\n", why.c_str());
         return 1;
     }
-    std::printf("%s = %s\n", setting_id(*d).c_str(), setting_text(*d, c).c_str());
+    const SettingRow* r = find_row(rows, id);
+    if (r == nullptr) {
+        std::fprintf(stderr, "unknown setting %s (ow2ds_tool config list shows them)\n", id);
+        return 2;
+    }
+    std::printf("%s = %s\n", row_id(*r).c_str(), r->value.c_str());
     return 0;
 }
 
 int config_set(Store& store, const char* id, const std::string& value) {
-    const SettingDef* d = find_setting(id);
-    if (d == nullptr) {
-        std::fprintf(stderr, "unknown setting %s (ow2ds_tool config list shows them)\n", id);
-        return 2;
-    }
-    Config c;
+    std::vector<SettingRow> rows;
     std::string why;
-    if (!store.load(c, why)) {
+    if (!store.load(rows, why)) {
         std::fprintf(stderr, "%s\n", why.c_str());
         return 1;
     }
-    const std::string reply = store.set(*d, value);
+    const SettingRow* r = find_row(rows, id);
+    if (r == nullptr) {
+        std::fprintf(stderr, "unknown setting %s (ow2ds_tool config list shows them)\n", id);
+        return 2;
+    }
+    const std::string reply = store.set(*r, value);
     if (reply.rfind("ok ", 0) != 0) {
         std::fprintf(stderr, "%s\n", reply.c_str());
         return 1;
     }
-    const std::string saved = d->persisted ? store.save() : "ok save";
+    const std::string saved = r->persisted ? store.save() : "ok save";
     if (saved != "ok save") {
         std::fprintf(stderr, "changed but not saved: %s\n", saved.c_str());
         return 1;
     }
-    // "ok <id> <value> live|restart"
     const bool restart = reply.size() > 8 && reply.compare(reply.size() - 8, 8, " restart") == 0;
-    const std::string shown = reply.substr(3, reply.rfind(' ') - 3);
-    const std::size_t sp = shown.find(' ');
-    std::printf("%s =%s%s\n", shown.substr(0, sp).c_str(), shown.substr(sp).c_str(),
-                !d->persisted ? " (until the game restarts; not saved)"
+    std::printf("%s = %s%s\n", row_id(*r).c_str(), reply_value(reply).c_str(),
+                !r->persisted ? " (until the game restarts; not saved)"
                 : restart      ? " (saved; applies the next time the game starts)"
                 : store.live() ? " (applied and saved)"
                                : " (saved; applies when the game starts)");
@@ -426,7 +480,7 @@ std::vector<std::string> wrap(std::string_view text, int width) {
 
 // Runs the pad with `config` for a few seconds, through the same Device the
 // DLL uses, so the player feels the setting as the game would apply it.
-std::string feel(const SettingDef& d, const Config& config, Console& console) {
+std::string feel(const SettingRow& d, const Config& config, Console& console) {
     if (d.section == "haptics") {
         console.write("\x1b[2J\x1b[H");
         haptics_test();
@@ -479,17 +533,24 @@ std::string feel(const SettingDef& d, const Config& config, Console& console) {
     return "done: " + what;
 }
 
+// Every row comes from the store: the DLL's table, plus any rows the game
+// pack defined. Nothing here is laid out per setting.
 int config_menu(Store& store) {
-    Config c;
+    std::vector<SettingRow> all;
     std::string why;
-    if (!store.load(c, why)) {
+    if (!store.load(all, why)) {
         std::fprintf(stderr, "%s\n", why.c_str());
         return 1;
     }
-    // The [game] mirror is the Lua mod's to set; it would only confuse here.
-    std::vector<const SettingDef*> rows;
-    for (const SettingDef& d : all_settings())
-        if (d.persisted) rows.push_back(&d);
+    // Session-only rows (the game's own toggles, mirrored by the game pack)
+    // are the pack's to set; they would only confuse here.
+    std::vector<SettingRow> rows;
+    for (SettingRow& r : all)
+        if (r.persisted) rows.push_back(std::move(r));
+    if (rows.empty()) {
+        std::fprintf(stderr, "no settings to show\n");
+        return 1;
+    }
 
     Console console;
     if (!console.ok()) {
@@ -512,15 +573,15 @@ int config_menu(Store& store) {
         if (selected >= top + static_cast<std::size_t>(list_rows)) top = selected - list_rows + 1;
 
         std::string screen = "\x1b[H\x1b[2J";
-        screen += "\x1b[1mOW2 DualSense settings\x1b[0m  " + store.where() + "\r\n";
+        screen += "\x1b[1mDualSense settings\x1b[0m  " + store.where() + "\r\n";
         screen += std::string(static_cast<std::size_t>(std::max(10, cols - 1)), '-') + "\r\n";
         for (std::size_t i = top; i < rows.size() && i < top + static_cast<std::size_t>(list_rows); ++i) {
-            const SettingDef& d = *rows[i];
-            const bool first_of_section = i == 0 || rows[i - 1]->section != d.section;
-            const std::string name = (first_of_section ? "[" + std::string(d.section) + "] "
+            const SettingRow& d = rows[i];
+            const bool first_of_section = i == 0 || rows[i - 1].section != d.section;
+            const std::string name = (first_of_section ? "[" + d.section + "] "
                                                        : std::string(d.section.size() + 3, ' ')) +
-                                     std::string(d.key);
-            std::string value = setting_text(d, c);
+                                     d.key;
+            std::string value = d.value;
             if (static_cast<int>(value.size()) > cols - 40) value = value.substr(0, std::max(10, cols - 43)) + "...";
             char line[512];
             std::snprintf(line, sizeof(line), "%s %-34s %s%s", i == selected ? "\x1b[7m>" : " ",
@@ -529,11 +590,12 @@ int config_menu(Store& store) {
             screen += "\r\n";
         }
         // Footer: the selected setting's help.
-        const SettingDef& cur = *rows[selected];
+        SettingRow& cur = rows[selected];
         screen += "\x1b[" + std::to_string(rows_on_screen - footer + 1) + ";1H";
         screen += std::string(static_cast<std::size_t>(std::max(10, cols - 1)), '-') + "\r\n";
-        screen += "\x1b[1m" + setting_id(cur) + "\x1b[0m  (" + setting_range_text(cur) + "; " +
-                  apply_word(cur) + "; default " + std::string(cur.default_text).substr(0, 40) + ")\r\n";
+        screen += "\x1b[1m" + row_id(cur) + "\x1b[0m  (" + row_range_text(cur) + "; " +
+                  apply_word(cur) + (cur.pack ? "; from the game pack" : "") + "; default " +
+                  cur.default_text.substr(0, 40) + ")\r\n";
         const auto help = wrap(cur.description, std::max(20, cols - 2));
         for (std::size_t i = 0; i < 3; ++i) screen += (i < help.size() ? help[i] : "") + "\r\n";
         screen += status.substr(0, static_cast<std::size_t>(std::max(10, cols - 1))) + "\r\n";
@@ -544,10 +606,10 @@ int config_menu(Store& store) {
         const auto apply = [&](const std::string& text) {
             const std::string reply = store.set(cur, text);
             if (reply.rfind("ok ", 0) == 0) {
-                assign_setting(c, cur, text);
+                cur.value = reply_value(reply);
                 unsaved = true;
-                const bool restart = reply.find(" restart") != std::string::npos;
-                status = setting_id(cur) + " = " + setting_text(cur, c) +
+                const bool restart = reply.size() > 8 && reply.compare(reply.size() - 8, 8, " restart") == 0;
+                status = row_id(cur) + " = " + cur.value +
                          (restart ? ": saved values apply the next time the game starts"
                           : store.live() ? ": applied" : ": changed (S saves)");
             } else {
@@ -561,18 +623,20 @@ int config_menu(Store& store) {
         else if (k.vk == VK_HOME) selected = 0;
         else if (k.vk == VK_END) selected = rows.size() - 1;
         else if (k.vk == VK_LEFT || k.vk == VK_RIGHT) {
-            if (const auto next = step_setting(cur, cur.read(c), k.vk == VK_LEFT ? -1 : +1))
-                apply(format_setting(cur, *next));
+            if (const auto next = step_row(cur, k.vk == VK_LEFT ? -1 : +1))
+                apply(*next);
             else
-                status = "Press Enter to type a value for " + setting_id(cur) + ".";
+                status = "Press Enter to type a value for " + row_id(cur) + ".";
         } else if (k.vk == VK_RETURN) {
-            if (const auto text = console.read_line(setting_id(cur) + " = ", rows_on_screen))
+            if (const auto text = console.read_line(row_id(cur) + " = ", rows_on_screen))
                 if (!text->empty()) apply(*text);
         } else if (k.ch == L'd' || k.ch == L'D') {
-            apply(std::string(cur.default_text));
+            apply(cur.default_text);
         } else if (k.ch == L't' || k.ch == L'T') {
-            status = store.live() ? "The game holds the controller: feel the change in the game."
-                                  : feel(cur, c, console);
+            const Config* local = store.local_config();
+            status = local == nullptr ? "The game holds the controller: feel the change in the game."
+                     : cur.pack       ? "Nothing to feel for a game pack's setting here."
+                                      : feel(cur, *local, console);
         } else if (k.ch == L's' || k.ch == L'S') {
             const std::string reply = store.save();
             if (reply == "ok save") {

@@ -24,7 +24,8 @@ core/   portable, unit-tested
   config           the Config struct; parse_config and default_config_text come from settings
   settings         the one table of user settings: ini parsing, defaults text, validation,
                    values as text, menu steps, saving into an existing ini, the install.md table
-  settings_protocol  set/get/list/save/reload lines and their answers
+  settings_protocol  set/get/list/save/reload/describe/define lines and their answers
+  setting_rows       a setting as plain data (the menu's rows), and the rows a game pack defines
   command          one pipe line -> a Command
   lightbar         Solid, TwoStateCycle and Rainbow light bar animation over time
   device           one controller: reads reports, holds the latest ControllerState, sends OutputState changes
@@ -80,24 +81,42 @@ The DLL serves the named pipe `\\.\pipe\ow2ds`. A client writes ASCII lines endi
 | `list` | Answered on the settings pipe only. |
 | `save` | Writes the current settings into `ow2ds.ini`, keeping its comments and unknown lines. |
 | `reload` | Re-reads `ow2ds.ini` (the DLL also does this by itself within a second of the file changing). |
+| `define <section>.<key> <type> <range> <default> <description>` | Adds a setting of the game pack's own (see "Settings a game pack defines"). |
+| `describe` | Answered on the settings pipe only. |
 
 `<side>` is `left`, `right` or `both`.
 
 ### Settings over the pipe
 
-`\\.\pipe\ow2ds-settings` is a second, duplex pipe for `ow2ds_tool config` and its menu. It exists because the command pipe takes one client at a time and the Lua mod holds it for the whole session; and the command pipe stays one-way because its client, the Lua mod, never reads, so replies there would fill the pipe and stall it. The settings pipe is local only, one client at a time, and accepts only the settings lines (`set`, `get`, `list`, `save`, `reload`) and `hello <n>`; a device command gets `error device commands go to \\.\pipe\ow2ds`, and a disconnect changes nothing. Each line gets answers, one per line:
+`\\.\pipe\ow2ds-settings` is a second, duplex pipe for `ow2ds_tool config` and its menu. It exists because the command pipe takes one client at a time and the Lua mod holds it for the whole session; and the command pipe stays one-way because its client, the Lua mod, never reads, so replies there would fill the pipe and stall it. The settings pipe is local only, one client at a time, and accepts only the settings lines (`set`, `get`, `list`, `save`, `reload`, `describe`, `define`) and `hello <n>`; a device command gets `error device commands go to \\.\pipe\ow2ds`, and a disconnect changes nothing. Each line gets answers, one per line:
 
 | Request | Answer |
 |---|---|
 | `hello <n>` | `hello 2` |
 | `get <id>` | `value <id> <value>` or `error <id> <reason>` |
 | `set <id> <value>` | `ok <id> <value as stored> live` or `... restart`, or `error <id> <reason>` (nothing changed) |
-| `list` | one `value <id> <value>` per setting, in table order, then `end` |
+| `list` | one `value <id> <value>` per setting, in table order, then the game pack's, then `end` |
+| `describe` | one `row <id> <type> <apply> <origin> <range> <default> <description>` per setting, in the same order, then `end`. `type`: `bool`, `int`, `float`, `choice`, `color` or `list`; `apply`: `live`, `restart` or `session` (never saved); `origin`: `core` or `pack`; `range`: `<min>..<max>`, `a\|b\|c` or `-`; `default`: `%20` for a space, `%25` for `%`. The menu builds itself from this answer. |
+| `define ...` | `ok define <id>` or `error define <reason>` |
 | `save` | `ok save` or `error save <reason>` |
 | `reload` | `ok reload <number of settings changed>` or `error reload <reason>` |
 | anything else | `error ...` |
 
 On the command pipe the same settings lines are applied without an answer, and errors go to `ow2ds.log`. That is how the Lua mod mirrors the game's own toggles (`set game.rumble no`), when its `game_settings` flag is on ([settings-integration.md](settings-integration.md)).
+
+### Settings a game pack defines
+
+The DLL is meant to serve many games, so its own settings describe only controller behaviour, and nothing in the registry, the settings verbs or the menu names a game. A setting that makes sense for one game belongs to that game's pack (today the Lua mod), which adds it at runtime:
+
+```
+define mygame.aim_rumble float 0..2 1.0 Rumble when aim assist locks on.
+define mygame.style choice soft|hard soft How the triggers feel.
+```
+
+- **Shape.** The id is `<section>.<key>`, each 1 to 32 of `a-z`, `0-9` and `_`. The section must be the pack's own: a section the DLL uses (`general`, `rumble`, `game` and so on) is refused, so a pack cannot shadow or reshape the DLL's settings. Types are `bool`, `int`, `float`, `choice` and `color`; a range is `<min>..<max>` for numbers, `a|b|c` (2 to 16) for a choice and `-` otherwise; the default must be valid; the description is one line of at most 200 characters. At most 64 rows. Every pack row is `live`.
+- **Values.** A new row takes its saved value from `ow2ds.ini` (its own section), if valid, else the default. Redefining a row with the same type and range keeps its value. `get`, `set`, `list` and `describe` cover pack rows like the DLL's, `save` writes them into their section with the description as a comment, and `reload` re-reads them. The menu shows them under their section, marked "from the game pack".
+- **Lifetime.** The DLL forgets pack rows when it restarts, so a pack sends its `define` lines each time it connects, before anything that depends on them. Without the game the tool cannot know a pack's rows; their saved lines in `ow2ds.ini` are kept untouched.
+- **Handing a change back to the pack: designed, not built.** The command pipe is one-way, and a UE4SS Lua mod cannot read a pipe without blocking the game thread. The plan: whenever a pack value changes (a `set` from the menu, a `reload`), the DLL rewrites a small file beside itself, `ow2ds_pack.txt`, with one `value <id> <value>` line per pack row, by the same write-then-rename as `save`; the pack reads it every couple of seconds (a few hundred bytes) and acts on the values. Until then the DLL logs each change, and a pack can read its saved values from `ow2ds.ini` at start.
 
 The trigger effects are the six Sony effects (Feedback, Weapon, Vibration, SlopeFeedback, MultiplePositionFeedback, MultiplePositionVibration). They match the game's `EAdaptiveTriggerProfileType` one for one, so the Lua mod forwards the game's own numbers unchanged. An out-of-range argument makes the whole line invalid.
 

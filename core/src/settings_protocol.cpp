@@ -26,10 +26,11 @@ std::optional<SettingsRequest> parse_settings_request(std::string_view line) {
     const std::string_view verb = next_token(rest);
 
     SettingsRequest r{};
-    if (verb == "list" || verb == "save" || verb == "reload") {
-        r.verb = verb == "list" ? SettingsVerb::List
-               : verb == "save" ? SettingsVerb::Save
-                                : SettingsVerb::Reload;
+    if (verb == "list" || verb == "save" || verb == "reload" || verb == "describe") {
+        r.verb = verb == "list"     ? SettingsVerb::List
+               : verb == "save"     ? SettingsVerb::Save
+               : verb == "describe" ? SettingsVerb::Describe
+                                    : SettingsVerb::Reload;
         if (!line.substr(verb.size()).empty()) r.error = "error " + std::string(verb) + " takes no arguments";
         return r;
     }
@@ -39,6 +40,13 @@ std::optional<SettingsRequest> parse_settings_request(std::string_view line) {
         if (key.empty() || !rest.empty() || line.size() == verb.size())
             r.error = "error get expected: get <section>.<key>";
         r.key = std::string(key);
+        return r;
+    }
+    if (verb == "define") {
+        r.verb = SettingsVerb::Define;
+        r.value = std::string(trim(rest));
+        if (r.value.empty())
+            r.error = "error define expected: define <section>.<key> <type> <range> <default> <description>";
         return r;
     }
     if (verb == "set") {
@@ -54,6 +62,12 @@ std::optional<SettingsRequest> parse_settings_request(std::string_view line) {
 }
 
 SettingsOutcome handle_settings_request(Config& config, const SettingsRequest& request) {
+    PackSettings none;
+    return handle_settings_request(config, none, request);
+}
+
+SettingsOutcome handle_settings_request(Config& config, PackSettings& pack,
+                                        const SettingsRequest& request) {
     SettingsOutcome out;
     if (!request.error.empty()) {
         out.replies.push_back(request.error);
@@ -65,13 +79,49 @@ SettingsOutcome handle_settings_request(Config& config, const SettingsRequest& r
         case SettingsVerb::List:
             for (const SettingDef& d : all_settings())
                 out.replies.push_back("value " + setting_id(d) + " " + setting_text(d, config));
+            for (const SettingRow& r : pack.rows())
+                out.replies.push_back("value " + row_id(r) + " " + r.value);
             out.replies.push_back("end");
             return out;
+        case SettingsVerb::Describe:
+            for (const SettingDef& d : all_settings())
+                out.replies.push_back(format_row_line(row_from_def(d, config)));
+            for (const SettingRow& r : pack.rows()) out.replies.push_back(format_row_line(r));
+            out.replies.push_back("end");
+            return out;
+        case SettingsVerb::Define: {
+            std::string why;
+            auto row = parse_define(request.value, &why);
+            if (!row || !pack.define(*row, &why)) {
+                out.replies.push_back("error define " + why);
+                return out;
+            }
+            out.replies.push_back("ok define " + row_id(*row));
+            return out;
+        }
         case SettingsVerb::Get:
         case SettingsVerb::Set: break;
     }
     const SettingDef* d = find_setting(request.key);
     if (d == nullptr) {
+        // A game pack's row; ids are compared as written (pack names are lower case).
+        if (const SettingRow* r = pack.find(request.key)) {
+            const std::string id = row_id(*r);
+            if (request.verb == SettingsVerb::Get) {
+                out.replies.push_back("value " + id + " " + r->value);
+                return out;
+            }
+            const std::string before = r->value;
+            std::string why;
+            if (!pack.set(id, request.value, &why)) {
+                out.replies.push_back("error " + id + " " + why);
+                return out;
+            }
+            const SettingRow* after = pack.find(id);
+            out.pack_changed = after->value != before;
+            out.replies.push_back("ok " + id + " " + after->value + " live");
+            return out;
+        }
         out.replies.push_back("error " + request.key + " unknown setting");
         return out;
     }

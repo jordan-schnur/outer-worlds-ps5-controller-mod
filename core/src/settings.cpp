@@ -484,17 +484,17 @@ const SettingDef kSettings[] = {
              c.haptics_wwise_probe_buses = *p;
      }},
 
-    // [game]: sent by the Lua mod, never in the ini.
+    // [game]: the running game's own toggles, sent by its game pack; never in the ini.
     {.section = "game", .key = "rumble", .type = Bool, .default_text = "yes",
-     .description = "The game's own vibration setting, as mirrored by the Lua mod; no silences "
+     .description = "The game's own vibration setting, as mirrored by the game pack (the Lua mod); no silences "
                     "rumble and audio haptics. Not saved.",
      .persisted = false, OW2DS_BOOL(game_rumble)},
     {.section = "game", .key = "adaptive_triggers", .type = Bool, .default_text = "yes",
-     .description = "The game's own adaptive trigger setting, as mirrored by the Lua mod; no "
+     .description = "The game's own adaptive trigger setting, as mirrored by the game pack (the Lua mod); no "
                     "releases the triggers. Not saved.",
      .persisted = false, OW2DS_BOOL(game_triggers)},
     {.section = "game", .key = "lightbar", .type = Bool, .default_text = "yes",
-     .description = "The game's own light bar setting, as mirrored by the Lua mod; no keeps the "
+     .description = "The game's own light bar setting, as mirrored by the game pack (the Lua mod); no keeps the "
                     "light bar dark. Not saved.",
      .persisted = false, OW2DS_BOOL(game_lightbar)},
 };
@@ -799,7 +799,7 @@ std::vector<ConfigProblem> validate_config_text(std::string_view text) {
             return;
         }
         if (!d->persisted) {
-            out.push_back({number, setting_id(*d) + " is set by the Lua mod and is not read from "
+            out.push_back({number, setting_id(*d) + " is set by the game pack and is not read from "
                                                     "the file; ignored"});
             return;
         }
@@ -812,8 +812,42 @@ std::vector<ConfigProblem> validate_config_text(std::string_view text) {
 }
 
 std::string update_ini_text(std::string_view text, const Config& config) {
+    return update_ini_text(text, config, {});
+}
+
+std::string setting_number_text(double value) { return format_number(value); }
+
+std::optional<double> parse_setting_number(std::string_view text) {
+    const auto f = parse_float_in(trim(text), -1e7f, 1e7f);
+    if (!f) return std::nullopt;
+    return static_cast<double>(*f);
+}
+
+std::optional<std::string> ini_value(std::string_view text, std::string_view section,
+                                     std::string_view key) {
+    std::optional<std::string> out;
+    std::string current;
+    const std::string want_section = lower(section);
+    const std::string want_key = lower(key);
+    for_each_line(text, [&](std::string_view raw, int, bool) {
+        const IniLine l = split_line(raw);
+        if (l.is_section) {
+            current = lower(l.section);
+            return;
+        }
+        if (l.key.empty() || current != want_section || lower(l.key) != want_key) return;
+        std::string_view v = raw.substr(l.value_begin, l.value_end - l.value_begin);
+        if (!v.empty() && v.back() == '\r') v.remove_suffix(1);
+        out = std::string(trim(v));
+    });
+    return out;
+}
+
+std::string update_ini_text(std::string_view text, const Config& config,
+                            std::span<const IniValue> extra) {
     const std::string_view eol = text.find("\r\n") != std::string_view::npos ? "\r\n" : "\n";
     std::vector<const SettingDef*> written;
+    std::vector<std::size_t> extra_written;  // indexes into `extra`
     // Where each section's last key or header line ends in `out`, for inserts.
     std::vector<std::pair<std::string, std::size_t>> section_end;
     std::string out;
@@ -831,6 +865,13 @@ std::string update_ini_text(std::string_view text, const Config& config) {
             if (d != nullptr && d->persisted) {
                 line.replace(l.value_begin, l.value_end - l.value_begin, setting_text(*d, config));
                 written.push_back(d);
+            } else if (d == nullptr) {
+                const std::string key = lower(l.key);
+                for (std::size_t i = 0; i < extra.size(); ++i) {
+                    if (lower(extra[i].section) != section || lower(extra[i].key) != key) continue;
+                    line.replace(l.value_begin, l.value_end - l.value_begin, extra[i].value);
+                    extra_written.push_back(i);
+                }
             }
         }
         out += line;
@@ -882,6 +923,29 @@ std::string update_ini_text(std::string_view text, const Config& config) {
         } else {
             if (!out.empty() || !appended.empty()) appended += eol;
             appended += "[" + std::string(s) + "]" + std::string(eol) + block;
+        }
+    }
+    // Then the values the table does not know, by section in first-seen order.
+    std::vector<std::string> extra_sections;
+    for (const IniValue& v : extra)
+        if (std::find(extra_sections.begin(), extra_sections.end(), lower(v.section)) == extra_sections.end())
+            extra_sections.push_back(lower(v.section));
+    for (const std::string& s : extra_sections) {
+        std::string block;
+        for (std::size_t i = 0; i < extra.size(); ++i) {
+            if (lower(extra[i].section) != s) continue;
+            if (std::find(extra_written.begin(), extra_written.end(), i) != extra_written.end()) continue;
+            if (!extra[i].comment.empty()) block += "; " + extra[i].comment + std::string(eol);
+            block += extra[i].key + " = " + extra[i].value + std::string(eol);
+        }
+        if (block.empty()) continue;
+        auto it = std::find_if(section_end.begin(), section_end.end(),
+                               [&](const auto& p) { return p.first == s; });
+        if (it != section_end.end()) {
+            inserts.emplace_back(it->second, std::move(block));
+        } else {
+            if (!out.empty() || !appended.empty()) appended += eol;
+            appended += "[" + s + "]" + std::string(eol) + block;
         }
     }
     std::sort(inserts.begin(), inserts.end(),

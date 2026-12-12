@@ -119,7 +119,14 @@ Runtime* Runtime::start(const Config& config, std::wstring ini_path) noexcept {
     } catch (...) {
         return nullptr;
     }
-    if (!rt->ini_path_.empty()) rt->ini_time_.store(file_write_time(rt->ini_path_));
+    if (!rt->ini_path_.empty()) {
+        rt->ini_time_.store(file_write_time(rt->ini_path_));
+        try {
+            rt->pack_.set_ini_text(read_text_file(rt->ini_path_).value_or(std::string{}));
+        } catch (...) {
+            // A pack's saved values are lost for this session, nothing more.
+        }
+    }
     rt->exit_event_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     rt->first_discovery_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (config.haptics_mode == HapticsMode::Audio) {
@@ -281,21 +288,25 @@ std::vector<std::string> Runtime::settings_request(const SettingsRequest& reques
             if (ini_path_.empty()) return {"error save the DLL's folder is unknown"};
             AcquireSRWLockShared(&settings_lock_);
             const Config current = settings_;
+            const std::vector<IniValue> pack_values = pack_.ini_values();
             ReleaseSRWLockShared(&settings_lock_);
             const std::string before = read_text_file(ini_path_).value_or(std::string{});
-            const std::string after = update_ini_text(before, current);
+            const std::string after = update_ini_text(before, current, pack_values);
             if (after != before && !replace_text_file(ini_path_, after)) {
                 const DWORD error = GetLastError();
                 log().write("save: cannot write ow2ds.ini (error %lu)", error);
                 return {"error save cannot write ow2ds.ini (error " + std::to_string(error) + ")"};
             }
             ini_time_.store(file_write_time(ini_path_));
+            AcquireSRWLockExclusive(&settings_lock_);
+            pack_.set_ini_text(after);
+            ReleaseSRWLockExclusive(&settings_lock_);
             log().write("save: ow2ds.ini %s", after != before ? "written" : "already up to date");
             return {"ok save"};
         }
         AcquireSRWLockExclusive(&settings_lock_);
         const Config before = settings_;
-        SettingsOutcome out = handle_settings_request(settings_, request);
+        SettingsOutcome out = handle_settings_request(settings_, pack_, request);
         const Config after = settings_;
         ReleaseSRWLockExclusive(&settings_lock_);
         if (out.changed) {
@@ -303,8 +314,11 @@ std::vector<std::string> Runtime::settings_request(const SettingsRequest& reques
             log().write("setting changed over the pipe: %s",
                         describe_changes(changed_settings(before, after), after).c_str());
         }
+        if (out.pack_changed && !out.replies.empty())
+            log().write("game pack setting changed over the pipe: %s", out.replies.front().c_str());
         for (const std::string& line : out.replies)
-            if (line.rfind("error ", 0) == 0) log().write("pipe: %s", line.c_str());
+            if (line.rfind("error ", 0) == 0 || line.rfind("ok define ", 0) == 0)
+                log().write("pipe: %s", line.c_str());
         return std::move(out.replies);
     } catch (...) {
         return {"error internal"};
@@ -324,6 +338,7 @@ std::vector<std::string> Runtime::reload_settings(const char* why) {
     AcquireSRWLockExclusive(&settings_lock_);
     const Config before = settings_;
     settings_ = reloaded_config(settings_, *text);
+    pack_.reload(*text);
     const Config after = settings_;
     ReleaseSRWLockExclusive(&settings_lock_);
     const auto changed = changed_settings(before, after);

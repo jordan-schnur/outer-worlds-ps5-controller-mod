@@ -99,6 +99,26 @@ std::vector<ConfigProblem> validate_config_text(std::string_view text);
 // end of their section, and missing sections at the end of the file.
 std::string update_ini_text(std::string_view text, const Config& config);
 
+// A value the compiled table does not know, saved beside the table's own:
+// a game pack's setting (setting_rows.h).
+struct IniValue {
+    std::string section;
+    std::string key;
+    std::string value;
+    std::string comment;  // one line, written above a key that is added
+};
+std::string update_ini_text(std::string_view text, const Config& config,
+                            std::span<const IniValue> extra);
+
+// The trimmed value of `key` in `section`, case-insensitive; the last one
+// wins, as in parse_config. nullopt when the file has no such line.
+std::optional<std::string> ini_value(std::string_view text, std::string_view section,
+                                     std::string_view key);
+
+// The table's number spelling (four decimals, no locale) and its inverse.
+std::string setting_number_text(double value);
+std::optional<double> parse_setting_number(std::string_view text);
+
 // The settings table of docs/install.md.
 std::string settings_markdown();
 

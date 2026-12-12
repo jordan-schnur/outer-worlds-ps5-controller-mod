@@ -128,6 +128,10 @@ private:
     // Game threads never take this lock.
     mutable SRWLOCK settings_lock_;
     Config settings_;
+    // Settings a game pack defined over a pipe (setting_rows.h). The DLL
+    // only holds, checks and saves them; handing a changed value back to the
+    // pack is designed but not built (docs/architecture.md).
+    PackSettings pack_;
     std::atomic<std::uint64_t> settings_gen_{0};
     // Worker only.
     std::uint64_t settings_seen_ = 0;

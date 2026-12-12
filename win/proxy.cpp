@@ -71,6 +71,10 @@ struct XKeystroke {
 static_assert(sizeof(XKeystroke) == 8, "must match XINPUT_KEYSTROKE");
 
 constexpr DWORD kUserIndexAny = 0xFF;
+// Long enough to enumerate HID devices and open a pad, short enough that a
+// hitch at start-up goes unnoticed. With no pad, enumeration alone ends the
+// wait early.
+constexpr DWORD kFirstDiscoveryWaitMs = 200;
 constexpr BYTE kDevTypeGamepad = 0x01;
 constexpr BYTE kDevSubTypeGamepad = 0x01;
 constexpr WORD kCapsWireless = 0x0002;
@@ -200,8 +204,15 @@ void start_up() {
         log().write("could not start the worker thread; pass-through only");
         return;
     }
+    // The one wait an export may make (docs/architecture.md): a bounded wait
+    // for the worker's first discovery, so the game's first answer for the
+    // DualSense's slot is already right when the pad is present. A game may
+    // check a slot it saw as empty only after a device-change message.
+    const double before = now_seconds();
+    const bool in_time = rt->wait_first_discovery(kFirstDiscoveryWaitMs);
+    log().write("first discovery %s after %.0f ms", in_time ? "finished" : "still running",
+                (now_seconds() - before) * 1000.0);
     g_runtime.store(rt, std::memory_order_release);
-    log().write("waiting for a DualSense");
 }
 
 BOOL CALLBACK init_once(PINIT_ONCE, PVOID, PVOID*) {
@@ -264,13 +275,19 @@ void fill_capabilities(const Route& r, XCapabilities* out) {
 
 DWORD get_state(DWORD user_index, XState* state, bool ex) {
     const Route r = route(user_index);
+    DWORD result = ERROR_DEVICE_NOT_CONNECTED;
     if (is_dualsense(r)) {
-        if (state == nullptr) return ERROR_BAD_ARGUMENTS;
-        fill_state(r, state, ex);
-        return ERROR_SUCCESS;
+        result = ERROR_BAD_ARGUMENTS;
+        if (state != nullptr) {
+            fill_state(r, state, ex);
+            result = ERROR_SUCCESS;
+        }
+    } else {
+        const GetStateFn real = ex ? g_real.get_state_ex : g_real.get_state;
+        if (real != nullptr) result = real(r.system_index, state);
     }
-    const GetStateFn real = ex ? g_real.get_state_ex : g_real.get_state;
-    return real ? real(r.system_index, state) : ERROR_DEVICE_NOT_CONNECTED;
+    if (r.rt != nullptr) r.rt->note_get_state(user_index, ex, is_dualsense(r), result);
+    return result;
 }
 
 // Each export catches everything: an exception escaping into the game would

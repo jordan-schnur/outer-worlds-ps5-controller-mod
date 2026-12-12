@@ -12,6 +12,7 @@
 #include "ow2ds/config.h"
 #include "ow2ds/controller_state.h"
 #include "ow2ds/pipe_events.h"
+#include "ow2ds/presence_notifier.h"
 #include "ow2ds/rumble_requests.h"
 #include "ow2ds/xinput_map.h"
 
@@ -55,6 +56,16 @@ public:
     void set_rumble(const XInputVibration& vibration) noexcept;
     void set_xinput_enabled(bool enabled) noexcept;
 
+    // Waits at most timeout_ms for the worker's first discovery attempt, so
+    // the game's first XInput call already sees a pad that is present. The
+    // wait is on an event, never on device I/O from this thread.
+    // True when the attempt finished in time.
+    bool wait_first_discovery(DWORD timeout_ms) noexcept;
+
+    // Records how an XInputGetState (ex: ordinal 100) call was answered.
+    // Lock-free; the worker does the logging.
+    void note_get_state(DWORD user_index, bool ex, bool dualsense, DWORD result) noexcept;
+
     // Called from the pipe thread.
     void post_command(const Command& command) noexcept;
     void post_client_gone() noexcept;
@@ -74,6 +85,9 @@ private:
     void publish(const Device& device) noexcept;
     void prepare_exit_report(const Device& device, const HidTransport& transport) noexcept;
     void clear_exit_report() noexcept;
+    std::uint64_t answers_for(bool present) const noexcept;
+    void tick_notifier(PresenceNotifier& notifier, bool present, double now);
+    void log_first_answers();
 
     Config config_;
 
@@ -95,6 +109,18 @@ private:
     OVERLAPPED exit_ov_{};
     // Created up front so the exit path makes no new kernel objects.
     HANDLE exit_event_ = nullptr;
+
+    // Signalled after the worker's first discovery attempt.
+    HANDLE first_discovery_ = nullptr;
+    // XInputGetState answers given as the DualSense (successful), and given
+    // for the DualSense's index while it is away. The notifier stops once the
+    // game has asked again under the new presence.
+    std::atomic<std::uint64_t> answered_present_{0};
+    std::atomic<std::uint64_t> answered_absent_{0};
+    // First answer per user index, [index][ex]; 0 means none yet. Written once
+    // by game threads, logged by the worker.
+    std::atomic<std::uint64_t> first_answer_[4][2]{};
+    bool first_answer_logged_[4][2]{};
 };
 
 }  // namespace ow2ds::win

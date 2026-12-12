@@ -20,7 +20,7 @@ function(ow2ds_win_target target)
 endfunction()
 
 add_library(ow2ds_win STATIC hid_transport.cpp log.cpp win_util.cpp)
-target_link_libraries(ow2ds_win PUBLIC ow2ds_core hid setupapi)
+target_link_libraries(ow2ds_win PUBLIC ow2ds_core hid setupapi user32)
 ow2ds_win_target(ow2ds_win)
 
 add_library(ow2ds_xinput SHARED proxy.cpp runtime.cpp pipe_server.cpp xinput1_4.def)

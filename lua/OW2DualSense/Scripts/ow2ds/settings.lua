@@ -18,6 +18,10 @@ M.DEFAULTS = {
   -- (h) release the fire trigger while a weapon with a long enough rechamber cycles its action
   -- (docs/lua-mod.md, "Rechamber"). Polls the weapon every tick while such a weapon is equipped.
   rechamber = true,
+  -- (d) within lightbar: show radiation exposure as ZyraniumPoisoning and a med kit dose as MedKit
+  -- (docs/lua-mod.md, "Poisoning and the med kit"). Two new reads, each behind its own flag.
+  lightbar_poison = true,
+  lightbar_medkit = true,
   glyphs = true,    -- (e) the PlayStation icon swap
   -- (f) follow the game's own rumble, adaptive trigger and light bar rows. Off until the IC has
   -- tested it: a new read of a game object (docs/settings-integration.md).
@@ -43,7 +47,7 @@ function M.resolve(user)
   for k, v in pairs(M.DEFAULTS) do s[k] = v end
   if type(user) ~= "table" then return s end
 
-  for _, k in ipairs{ "data", "triggers", "release", "trigger_feel", "lightbar", "pause", "pause_cinematic", "rechamber", "glyphs", "game_settings", "probe", "load_assets_in_game" } do
+  for _, k in ipairs{ "data", "triggers", "release", "trigger_feel", "lightbar", "pause", "pause_cinematic", "rechamber", "lightbar_poison", "lightbar_medkit", "glyphs", "game_settings", "probe", "load_assets_in_game" } do
     if type(user[k]) == "boolean" then s[k] = user[k] end
   end
   if type(user.probe_path) == "string" and user.probe_path ~= "" then s.probe_path = user.probe_path end

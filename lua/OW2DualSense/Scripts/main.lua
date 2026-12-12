@@ -40,7 +40,8 @@ local function start()
   local state = require("ow2ds.state").new{ default_lightbar = cfg.default_lightbar }
   local mirror = require("ow2ds.game_settings").new()
   local poller = require("ow2ds.poller").new()
-  local game = require("ow2ds.game").new{ ue = ue, log = L, bc = bc, clock = os.clock, trigger_feel = cfg.trigger_feel, rechamber = cfg.rechamber }
+  local game = require("ow2ds.game").new{ ue = ue, log = L, bc = bc, clock = os.clock, trigger_feel = cfg.trigger_feel, rechamber = cfg.rechamber,
+    lightbar_poison = cfg.lightbar_poison, lightbar_medkit = cfg.lightbar_medkit }
   local tabledump = require("ow2ds.tabledump")
 
   local pipe

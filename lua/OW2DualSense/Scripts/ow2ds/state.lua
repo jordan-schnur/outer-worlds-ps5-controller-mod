@@ -29,9 +29,11 @@ local HOLD_EVENTS = {
   rechamber_start = { "rechamber", true }, rechamber_end = { "rechamber", false },
 }
 
--- When light bar states overlap, the higher one shows. The order is the design guide's
--- suggestion (poisoning, proximity, time dilation, gadgets, med kit), not the game's.
-local BAR_PRIORITY = { ZyraniumPoisoning = 6, ZyraniumProximity = 5, TacticleTimeDilation = 4, NRayScanner = 3, ShieldProjector = 2, MedKit = 1 }
+-- When light bar states overlap, the higher one shows. The order is the design guide's section 4c
+-- (poisoning, proximity, med kit, time dilation, then the gadgets), not the game's. The med kit is
+-- above time dilation because it is brief and would never show otherwise; the guide's order of the
+-- two gadgets (shield above N-ray) is not followed here: it has never been played either way.
+local BAR_PRIORITY = { ZyraniumPoisoning = 7, ZyraniumProximity = 6, MedKit = 5, TacticleTimeDilation = 4, NRayScanner = 3, ShieldProjector = 2 }
 
 function M.new(opts)
   opts = opts or {}

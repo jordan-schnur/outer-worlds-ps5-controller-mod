@@ -34,4 +34,5 @@ H.eq(settings.resolve{ trigger_feel = true }.trigger_feel, true, "trigger feel o
 H.eq(settings.resolve{}.pause, true, "pause on by default"); H.eq(settings.resolve{}.pause_cinematic, true, "cinematic read on by default")
 H.eq(settings.resolve{ pause = false }.pause, false, "pause can be turned off")
 H.eq(settings.resolve{}.rechamber, true, "rechamber on by default"); H.eq(settings.resolve{ rechamber = false }.rechamber, false, "rechamber can be turned off")
+H.eq(settings.resolve{}.lightbar_poison, true, "poison on"); H.eq(settings.resolve{}.lightbar_medkit, true, "med kit on"); H.eq(settings.resolve{ lightbar_medkit = false }.lightbar_medkit, false, "med kit off")
 H.done("settings")

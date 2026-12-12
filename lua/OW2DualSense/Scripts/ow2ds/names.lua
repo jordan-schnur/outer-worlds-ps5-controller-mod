@@ -71,6 +71,9 @@ M.props = {
   ReChamberTime = "Arkansas.hpp:22427 UFireMode (float, seconds)",
   bUseAlternateADSRechamberTime = "Arkansas.hpp:22428 UFireMode (bool)",
   ADSRechamberTime = "Arkansas.hpp:22429 UFireMode (float, seconds)",
+  -- Gap 11 (poisoning, med kit). Arkansas.hpp:9994 AIndianaPlayerCharacter::MedKitComponent
+  -- (UMedKitComponent*; dump 61140; the live one is at dump 471620's neighbours).
+  MedKitComponent = "Arkansas.hpp:9994 AIndianaPlayerCharacter (UMedKitComponent*)",
   XboxControllerData = "Arkansas.hpp UGlobalUIData (UIndianaUIControllerIconsData*)",
   SonyControllerData = "Arkansas.hpp UGlobalUIData (UIndianaUIControllerIconsData*)",
   PCMouseData = "Arkansas.hpp UGlobalUIData (UIndianaUIControllerIconsData*)",
@@ -101,6 +104,9 @@ M.callable = {
   IsTTDActive = { "TacticalTimeDilationComponent", "bool" },
   IsUsingNRayScanner = { "EquipmentComponent", "bool" },
   IsGadgetActivated = { "EquipmentComponent", "bool" },
+  -- Gap 11. Arkansas.hpp:24348 and :28912; dump 57299, 57300 and 64656, 64657: a float ReturnValue and nothing else.
+  GetNormalizedRadToxicity = { "HealthComponent", "float" },
+  GetCurrentToxicity = { "MedKitComponent", "float" },
   IsRechambering = { "Weapon", "bool" },  -- Arkansas.hpp:39748; dump 74683, 74684: ReturnValue (bool) is its only parameter
 }
 

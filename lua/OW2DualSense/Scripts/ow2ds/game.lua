@@ -11,6 +11,8 @@ local modes = require("ow2ds.modes")
 local datatables = require("ow2ds.datatables")
 local feel = require("ow2ds.feel")
 local rechamber = require("ow2ds.rechamber")
+local lightbar = require("ow2ds.lightbar")
+local signals = require("ow2ds.signals")
 
 local M = {}
 
@@ -39,6 +41,8 @@ function M.new(env)
   local ue, log, bc = env.ue or {}, env.log, env.bc
   local trigger_feel = env.trigger_feel == true
   local follow_rechamber = env.rechamber == true
+  local follow_poison, follow_medkit = env.lightbar_poison == true, env.lightbar_medkit == true
+  local poison, medkit = signals.new_poison(), signals.new_medkit()
   local clock = env.clock or os.clock
   local self = {}
   local trace = nil
@@ -514,7 +518,10 @@ function M.new(env)
   local rechamber_watch = false
   function self.watching_rechamber() return rechamber_watch end
   -- A new level: nothing is followed until the weapon group has read the weapon again.
-  function self.level_changed() rechamber_watch = false end
+  function self.level_changed()
+    rechamber_watch = false
+    poison:reset(); medkit:reset()
+  end
 
   function self.group_weapon(pc)
     local snap = { weapon_known = true }
@@ -600,7 +607,15 @@ function M.new(env)
     return snap
   end
 
-  -- Light bar states that can be read as state: time dilation and gadgets. Poisoning, proximity, med kit
+  -- A light bar state from the game's data, with its cycle held to the flash-rate limit (design guide L8).
+  local function rate_limited(name, state)
+    local out, stretched = lightbar.limit_rate(state)
+    if stretched then log.once("info", ("light bar: %s cycles every %s s in the game's data; shown every %s s (design guide L8)"):format(name, tostring(state.ColorCycleDuration), tostring(out.ColorCycleDuration))) end
+    return out
+  end
+
+  -- Light bar states that can be read as state: time dilation and gadgets, and, behind their own flags,
+  -- radiation exposure (shown as ZyraniumPoisoning) and a dose from the med kit (shown as MedKit). Proximity
   -- and damage exist only as delegates, so they are not read (docs/lua-mod.md).
   function self.group_lightbar(pc)
     local snap = { bars = {} }
@@ -621,6 +636,16 @@ function M.new(env)
           if c:find(names.chain.shield_gadget, 1, true) then snap.bars.ShieldProjector = states.ShieldProjector; break end
         end
       end
+    end
+    if follow_poison then
+      local health = self.read("release.health", pawn, "HealthComponent")
+      local rad = health and self.call0("lightbar.rad", health, "GetNormalizedRadToxicity")
+      if poison:observe(rad) and states.ZyraniumPoisoning then snap.bars.ZyraniumPoisoning = rate_limited("ZyraniumPoisoning", states.ZyraniumPoisoning) end
+    end
+    if follow_medkit then
+      local kit = self.read("lightbar.medkitcomp", pawn, "MedKitComponent")
+      local tox = kit and self.call0("lightbar.toxicity", kit, "GetCurrentToxicity")
+      if medkit:observe(clock(), tox) and states.MedKit then snap.bars.MedKit = rate_limited("MedKit", states.MedKit) end
     end
     return snap
   end

@@ -2,6 +2,8 @@
 -- Each stage has its own flag and starts a few seconds after the one before, so the logs and
 -- ow2ds_breadcrumb.txt show how far a run got. A step that killed the game is disabled on the next
 -- start (ow2ds_denylist.txt beside the reports; delete it to re-enable).
+-- pause, rechamber, lightbar_poison and lightbar_medkit also take "observe": every read runs (and goes
+-- into the trace), and the log says what would have been sent, but nothing is sent.
 return {
   data = true,        -- (a) read the trigger and light bar data from ow2ds_data.lua (beside this file) and write ow2ds_data_<n>.txt
   triggers = true,    -- (b) adaptive triggers: follow the equipped weapon
@@ -17,6 +19,8 @@ return {
   rechamber = true,   -- (h) release the fire trigger while a slow-cycling weapon (the tactical rifle, the snipers) rechambers after a shot
   glyphs = true,      -- (e) PlayStation button prompts: swaps the game's Xbox icon data for its Sony data, F7 restores
   game_settings = false, -- (f) follow the game's own Rumble, Adaptive Triggers and Light Bar rows once you change one (untested; see docs/settings-integration.md)
+  trace = false,      -- record every value the mod reads, when it changes, to ow2ds_trace_<n>.txt beside the reports (docs/lua-mod.md, "Recording a session")
+  trace_mark_key = "F6", -- with trace on: writes MARK <n> into the trace, to stamp a moment (F1-F4, F6, F9-F12 or NUM_ZERO)
   probe = false,      -- write numbered reports of what the game exposes: F8, or 20 s after the player appears
   -- probe_path = "C:\\Users\\you\\Desktop\\ow2ds_probe.txt",  -- first report; later ones get _2, _3 ...; default: next to the mod
 

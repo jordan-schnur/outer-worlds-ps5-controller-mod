@@ -154,6 +154,7 @@ The table is generated from the settings table in `core/src/settings.cpp`; a uni
 | `[haptics]` | `rumble_mix` | `1.0` | restart | Strength of the game's own rumble in the actuators in audio mode. Range: 0 to 2. |
 | `[haptics]` | `rumble_low_hz` | `70` | restart | Frequency standing in for the heavy rumble motor in audio mode. Range: 20 to 500. |
 | `[haptics]` | `rumble_high_hz` | `180` | restart | Frequency standing in for the light rumble motor in audio mode. Range: 20 to 500. |
+| `[haptics]` | `ring_ms` | `32` | restart | How much of the game's sound may wait for the controller, in ms. Lower feels sooner; too low and the haptics drop out now and then. Range: 16 to 64. |
 | `[haptics]` | `gate` | `on` | restart | off sends a filtered copy of all sound (mostly music), without the onset gate, beat lock, fatigue limit or ducking. Range: yes or no. |
 | `[haptics]` | `highpass_hz` | `25` | restart | Removes sub-audible thump below this; 0 is off. Range: 0 to 200. |
 | `[haptics]` | `lowpass_order` | `4` | restart | Steepness of the low-pass filter. Range: 2 or 4. |
@@ -198,9 +199,13 @@ The table is generated from the settings table in `core/src/settings.cpp`; a uni
 | `[haptics]` | `ui_tick_gain` | `0.25` | restart | Strength of the menu tick. Range: 0 to 1. |
 | `[haptics]` | `ui_tick_threshold` | `0.05` | restart | A UI sound quieter than this (peak, 0 to 1) does not tick. Range: 0 to 1. |
 | `[haptics]` | `ui_tick_rise_db` | `9` | restart | How far a UI sound must rise above the UI bus's recent level to tick; keeps menu music and ambience out. Range: 0 to 30. |
-| `[haptics]` | `shot_kick` | `off` | restart | In audio mode, a kick in the actuators the moment the fire trigger's click breaks, for guns with a triggerfeel line; the shot's own sound is held down meanwhile so it is not felt twice. Range: yes or no. |
-| `[haptics]` | `shot_kick_gain` | `0.6` | restart | Strength of the hardest weapon's kick. Range: 0 to 1. |
-| `[haptics]` | `shot_kick_duck_ms` | `150` | restart | How long after a kick the game's sound stays held down. Range: 0 to 1000. |
+| `[haptics]` | `shot_kick` | `off` | live | In audio mode, a kick in the actuators the moment the fire trigger's click breaks, for guns with a triggerfeel line; the shot's own sound is held down meanwhile so it is not felt twice. Range: yes or no. |
+| `[haptics]` | `shot_kick_gain` | `0.6` | live | Strength of the hardest weapon's kick. Range: 0 to 1. |
+| `[haptics]` | `shot_kick_floor` | `0` | live | Share of shot_kick_gain every kick gets, however light the weapon; the rest follows the weapon's own strength. Range: 0 to 1. |
+| `[haptics]` | `shot_kick_min_hz` | `20` | live | A weapon's kick below this frequency (Hz) plays at it instead. Range: 20 to 300. |
+| `[haptics]` | `shot_kick_duck_ms` | `150` | live | How long after a kick the game's sound stays held down. Range: 0 to 1000. |
+| `[haptics]` | `shot_kick_duck_db` | `9` | live | How far the game's sound drops around a kick, in dB; 60 silences it. Needs gate = on. Range: 0 to 60. |
+| `[haptics]` | `shot_kick_rumble_duck_db` | `0` | live | How far the game's own rumble drops around a kick, in dB; 0 leaves it, 60 silences it. Range: 0 to 60. |
 | `[game]` | `rumble` | `yes` | live, not saved | The game's own vibration setting, as mirrored by the game pack; no silences rumble and audio haptics. Not saved. Range: yes or no. |
 | `[game]` | `adaptive_triggers` | `yes` | live, not saved | The game's own adaptive trigger setting, as mirrored by the game pack; no releases the triggers. Not saved. Range: yes or no. |
 | `[game]` | `lightbar` | `yes` | live, not saved | The game's own light bar setting, as mirrored by the game pack; no keeps the light bar dark. Not saved. Range: yes or no. |
@@ -212,7 +217,7 @@ To get the T14 behaviour back: `gate = off`, `highpass_hz = 0`, `lowpass_order =
 
 To compare the two ways of choosing what you feel, set `drive = buses` and restart the game, then `drive = mix` and restart again. With `buses` the game's own mixer decides: the sound passes only while the buses in `drive_buses` (by default `SFX` and `Impacts`) make up a large part of everything playing, so music and voices stay out even when they are loud. It needs the MSVC build and a game whose sound engine the probe recognises; otherwise, or whenever the bus levels stop, it feels the whole gated mix, like `mix`, and the log says so. The status line's `buses open` is how often the buses let the sound through. Lower `drive_share_floor` if quiet effects under music go missing; raise it if music still comes through. With `drive = buses` the menus also get a light tick for each menu sound (`ui_ticks`), even in the main menu and while paused; set `ui_ticks = off` to drop it, or lower `ui_tick_gain`. The status line counts them as `ui ticks`.
 
-`shot_kick = on` makes your own shots kick the moment the fire trigger's click breaks, instead of when the game's sound or rumble for the shot arrives. It needs the Lua mod's `trigger_feel` (the weapon's `triggerfeel` line) and works in either `drive`. While the kick plays and for `shot_kick_duck_ms` after, the game's sound is held down so the shot is not felt twice. It cannot know whether the game really fired, so a pull the game ignores still kicks. The log's `latency` line, every 10 seconds, shows how long each path takes inside the mod.
+`shot_kick = on` makes your own shots kick the moment the fire trigger's click breaks, instead of when the game's sound or rumble for the shot arrives. It needs the Lua mod's `trigger_feel` (the weapon's `triggerfeel` line) and works in either `drive`. While the kick plays and for `shot_kick_duck_ms` after, the game's sound is held down by `shot_kick_duck_db` so the shot is not felt twice, and with `shot_kick_rumble_duck_db` the game's own rumble too. The `shot_kick` keys are live: change them with `ow2ds_tool config` while playing and the next shot uses them. To tune them with no game, `ow2ds_tool shot-kick` plays the kick on each pull of the right trigger, followed by a made-up late shot sound through the same mix, and prints the numbers it used; its options override `ow2ds.ini` for that run only. It cannot know whether the game really fired, so a pull the game ignores still kicks. The log's `latency` line, every 10 seconds, shows how long each path takes inside the mod.
 
 The rumble carriers (`rumble_low_hz`, `rumble_high_hz`) are our choice; published suggestions disagree and none was measured (see architecture.md).
 

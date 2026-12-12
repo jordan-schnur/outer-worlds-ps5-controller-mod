@@ -161,8 +161,8 @@ Ducker::Ducker(double rate, const HapticsTuning& t)
       rel_(coef(t.duck_release_ms / 1000.0, rate)),
       ducked_(db_to_gain(-std::fabs(t.duck_db))) {}
 
-StereoFrame Ducker::process(StereoFrame in, bool rumble_active) {
-    const double target = rumble_active ? ducked_ : 1.0;
+StereoFrame Ducker::process(StereoFrame in, bool rumble_active, double floor_gain) {
+    const double target = std::min(rumble_active ? ducked_ : 1.0, floor_gain);
     gain_ = target < gain_ ? att_ * gain_ + (1.0 - att_) * target
                            : rel_ * gain_ + (1.0 - rel_) * target;
     const float g = static_cast<float>(gain_);
@@ -178,12 +178,13 @@ AudioPathMixer::AudioPathMixer(double rate, const HapticsTuning& t, float gain, 
       fatigue_(rate, t, std::clamp(t.ceiling, 0.05f, 1.0f)),
       ducker_(rate, t) {}
 
-StereoFrame AudioPathMixer::process(StereoFrame audio, StereoFrame rumble, bool rumble_active) {
+StereoFrame AudioPathMixer::process(StereoFrame audio, StereoFrame rumble, bool rumble_active,
+                                    double duck_gain) {
     StereoFrame a{audio.left * gain_, audio.right * gain_};
     if (enabled_) {
         a = {ceiling_ * soft_limit(a.left / ceiling_), ceiling_ * soft_limit(a.right / ceiling_)};
         a = fatigue_.process(a);
-        a = ducker_.process(a, rumble_active);
+        a = ducker_.process(a, rumble_active, duck_gain);
     }
     // A linear fade: the pause takes effect over pause_fade_ms, no click.
     fade_ = paused_ ? std::max(0.0, fade_ - fade_step_) : std::min(1.0, fade_ + fade_step_);

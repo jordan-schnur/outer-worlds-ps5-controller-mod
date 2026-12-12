@@ -10,6 +10,7 @@
 
 #include "ow2ds/command.h"
 #include "ow2ds/device.h"
+#include "ow2ds/game_mix.h"
 #include "ow2ds/haptics_gate.h"
 #include "ow2ds/haptics_pattern.h"
 #include "ow2ds/wav.h"
@@ -69,6 +70,20 @@ int usage() {
                  "                              a weapon's stats) over the base effect (default\n"
                  "                              weapon 4 6 4, or feedback 4 2 for melee) and print\n"
                  "                              each effect it applies (Ctrl+C stops)\n"
+                 "  ow2ds_tool shot-kick <trigger-feel arguments> [--base <effect>] [--gain x]\n"
+                 "                              [--floor x] [--min-hz x] [--duck-db x] [--duck-ms x]\n"
+                 "                              [--rumble-duck-db x] [--strength x] [--compare]\n"
+                 "                              [--audio-delay ms] [--audio-level x] [--audio-ms ms]\n"
+                 "                              [--audio-hz x] [--rumble-delay ms]\n"
+                 "                              [--rumble-level x] [--rumble-ms ms]\n"
+                 "                              rehearse [haptics] shot_kick with no game: each\n"
+                 "                              pull of the right trigger plays the kick as the\n"
+                 "                              DLL would, then a made-up late shot sound (and\n"
+                 "                              rumble, with --rumble-level) through the same\n"
+                 "                              mix and duck; options override ow2ds.ini for the\n"
+                 "                              run and the numbers used are printed; --compare\n"
+                 "                              takes turns: sound alone, kick + sound, kick\n"
+                 "                              with the sound ducked\n"
                  "  ow2ds_tool haptics-test     play a 5 s pattern on the actuators: 60 Hz left,\n"
                  "                              right, both, then a 30-300 Hz sweep\n"
                  "  ow2ds_tool haptics-capture [seconds]\n"
@@ -384,6 +399,251 @@ int trigger_feel(int argc, char** argv) {
     return device.connected() ? 1 : 0;
 }
 
+// The first kick's largest sample at the actuators' rate: the decay starts
+// at once, so a slow kick peaks well under its amplitude.
+float kick_peak(const ShotTrain& t) {
+    ShotTrain one = t;
+    one.start = 0.0;
+    float p = 0.0f;
+    for (double s = 0.0; s * 1000.0 < one.length_ms; s += 1.0 / kHapticsRate)
+        p = std::max(p, std::fabs(shot_kick_sample(one, s)));
+    return p;
+}
+
+// What the audio path makes of a sound of peak `level` in the ring: the
+// strength, the ceiling, then a duck of `duck` (1 for none). Leaves out the
+// gate's onset shaping and fatigue, so it is an upper bound.
+float felt_sound(float level, const Config& c, double duck) {
+    float a = level * c.haptics_gain;
+    if (c.haptics.gate) {
+        const float ceiling = std::clamp(c.haptics.ceiling, 0.05f, 1.0f);
+        a = ceiling * soft_limit(a / ceiling);
+    }
+    return static_cast<float>(a * duck);
+}
+
+bool take_float(int& i, int argc, char** argv, float lo, float hi, float& out) {
+    if (i + 1 >= argc) return false;
+    char* end = nullptr;
+    const float v = std::strtof(argv[i + 1], &end);
+    if (end == argv[i + 1] || *end != '\0' || !(v >= lo && v <= hi)) {
+        std::fprintf(stderr, "%s: %s is not a number from %g to %g\n", argv[i], argv[i + 1],
+                     static_cast<double>(lo), static_cast<double>(hi));
+        return false;
+    }
+    out = v;
+    ++i;
+    return true;
+}
+
+// `shot-kick <triggerfeel arguments> [options]`: the shot kick rehearsed on
+// the pad with no game. Each real pull of the right trigger past its break
+// plays the kick exactly as the DLL would (the same trigger program, tracker,
+// sender and mix), followed by a made-up late sound and, if asked, a late
+// rumble, as the game would send them, so the kick can be judged and tuned
+// against them. Options override ow2ds.ini for this run only.
+int shot_kick(int argc, char** argv) {
+    std::string feel_line = "triggerfeel right";
+    std::string base_args;
+    Config config = load_config(module_dir(nullptr));
+    ShotKickTuning& kick = config.haptics_shot_kick;
+    RehearsalTuning reh;
+    bool compare = false;
+    int i = 2;
+    for (; i < argc && std::string_view(argv[i]).rfind("--", 0) != 0; ++i)
+        feel_line += std::string(" ") + argv[i];
+    for (; i < argc; ++i) {
+        const std::string_view o = argv[i];
+        bool ok = true;
+        if (o == "--base") {
+            for (; i + 1 < argc && std::string_view(argv[i + 1]).rfind("--", 0) != 0; ++i)
+                base_args += std::string(" ") + argv[i + 1];
+        } else if (o == "--compare") {
+            compare = true;
+        } else if (o == "--gain") {
+            ok = take_float(i, argc, argv, 0, 1, kick.gain);
+        } else if (o == "--floor") {
+            ok = take_float(i, argc, argv, 0, 1, kick.floor);
+        } else if (o == "--min-hz") {
+            ok = take_float(i, argc, argv, 20, 300, kick.min_hz);
+        } else if (o == "--duck-db") {
+            ok = take_float(i, argc, argv, 0, 60, kick.duck_db);
+        } else if (o == "--duck-ms") {
+            ok = take_float(i, argc, argv, 0, 1000, kick.duck_tail_ms);
+        } else if (o == "--rumble-duck-db") {
+            ok = take_float(i, argc, argv, 0, 60, kick.rumble_duck_db);
+        } else if (o == "--strength") {
+            ok = take_float(i, argc, argv, 0, 4, config.haptics_gain);
+        } else if (o == "--audio-delay") {
+            ok = take_float(i, argc, argv, 0, 500, reh.audio_delay_ms);
+        } else if (o == "--audio-level") {
+            ok = take_float(i, argc, argv, 0, 1, reh.audio_level);
+        } else if (o == "--audio-ms") {
+            ok = take_float(i, argc, argv, 10, 300, reh.audio_ms);
+        } else if (o == "--audio-hz") {
+            ok = take_float(i, argc, argv, 20, 300, reh.audio_hz);
+        } else if (o == "--rumble-delay") {
+            ok = take_float(i, argc, argv, 0, 500, reh.rumble_delay_ms);
+        } else if (o == "--rumble-level") {
+            ok = take_float(i, argc, argv, 0, 1, reh.rumble_level);
+        } else if (o == "--rumble-ms") {
+            ok = take_float(i, argc, argv, 10, 1000, reh.rumble_ms);
+        } else {
+            std::fprintf(stderr, "unknown option %s\n", argv[i]);
+            ok = false;
+        }
+        if (!ok) return 2;
+    }
+    const auto feel = parse_command(feel_line);
+    const auto* spec = feel ? std::get_if<TriggerFeelCommand>(&*feel) : nullptr;
+    if (spec == nullptr || !spec->spec) {
+        std::fprintf(stderr, "rejected: %s\n", feel_line.c_str());
+        return 2;
+    }
+    if (base_args.empty())
+        base_args = spec->spec->mode == FeelMode::Melee ? " feedback 4 2" : " weapon 4 6 4";
+    const std::string base_line = "trigger right" + base_args;
+    const auto base = parse_command(base_line);
+    if (!base || !std::holds_alternative<TriggerCommand>(*base)) {
+        std::fprintf(stderr, "rejected: %s\n", base_line.c_str());
+        return 2;
+    }
+    // The rehearsal is of the kick: it is on, and so is the trigger program
+    // it fires from, whatever ow2ds.ini says.
+    kick.enabled = true;
+    config.trigger_feel = true;
+    const ShotEdge edge = spec->spec->mode == FeelMode::Charge ||
+                                  spec->spec->mode == FeelMode::BurstCharge
+                              ? ShotEdge::Release
+                              : ShotEdge::Press;
+    const auto sample = shot_train(*spec->spec, edge, 0.0, kick);
+    if (!sample) {
+        std::fprintf(stderr, "%s never kicks (melee)\n", feel_line.c_str());
+        return 2;
+    }
+
+    auto transport = open_or_complain();
+    if (!transport) return 1;
+    SetConsoleCtrlHandler(on_ctrl, TRUE);
+    Device device(config);
+    device.attach(*transport, now_seconds());
+    pump(device, 0.05);
+    device.apply(*base, now_seconds());
+    device.apply(*feel, now_seconds());
+    pump(device, 0.05);
+    HapticsShared shared(config);
+    std::string why;
+    std::unique_ptr<HapticsSender> sender =
+        transport->connection() == Connection::Bluetooth
+            ? start_bluetooth_sender(*transport, make_rehearsal_source(shared, reh), shared, why)
+            : start_usb_sender(transport->info(), make_rehearsal_source(shared, reh), shared, why);
+    if (!sender) {
+        std::fprintf(stderr, "haptics did not start: %s\n", why.c_str());
+        device.apply(ResetCommand{}, now_seconds());
+        pump(device, 0.2);
+        device.shutdown();
+        return 1;
+    }
+    device.set_audio_haptics(true);
+
+    // The ducker runs only with the gate on.
+    const double sound_duck = config.haptics.gate ? shot_duck_gain(kick.duck_db) : 1.0;
+    const float kick_felt = soft_limit(kick_peak(*sample));
+    const float sound_free = felt_sound(reh.audio_level, config, 1.0);
+    const float sound_ducked = felt_sound(reh.audio_level, config, sound_duck);
+    char rumble_text[96] = "none (--rumble-level adds one)";
+    if (reh.rumble_level > 0.0f)
+        std::snprintf(rumble_text, sizeof(rumble_text),
+                      "%.0f ms after the kick, level %.2f on both motors for %.0f ms",
+                      static_cast<double>(reh.rumble_delay_ms), static_cast<double>(reh.rumble_level),
+                      static_cast<double>(reh.rumble_ms));
+    std::printf(
+        "%s + %s through %s\n"
+        "kick: amplitude %.3f (gain %.2f, floor %.2f), %.0f Hz (min %.0f), %.0f ms, %s; "
+        "peak at the actuators %.3f\n"
+        "late sound: %.0f ms after the kick, level %.2f, %.0f Hz, %.0f ms; through strength %.2f "
+        "and ceiling %.2f about %.3f, ducked %.0f dB to about %.3f\n"
+        "late rumble: %s\n"
+        "duck window: from the kick to %.0f ms after the last kick ends (%s for an automatic, "
+        "until release); sound -%.0f dB, game rumble -%.0f dB\n"
+        "rumble_mix %.2f. Pull the right trigger past its break; Ctrl+C stops.\n",
+        base_line.c_str(), feel_line.c_str(), sender->description().c_str(),
+        static_cast<double>(sample->amplitude), static_cast<double>(kick.gain),
+        static_cast<double>(kick.floor), static_cast<double>(sample->hz),
+        static_cast<double>(kick.min_hz), static_cast<double>(sample->length_ms),
+        sample->count < 0    ? "one per round while held"
+        : sample->count == 1 ? (edge == ShotEdge::Release ? "one at the release" : "one per pull")
+                             : "a burst per pull",
+        static_cast<double>(kick_felt), static_cast<double>(reh.audio_delay_ms),
+        static_cast<double>(reh.audio_level), static_cast<double>(reh.audio_hz),
+        static_cast<double>(reh.audio_ms), static_cast<double>(config.haptics_gain),
+        static_cast<double>(config.haptics.ceiling), static_cast<double>(sound_free),
+        static_cast<double>(kick.duck_db), static_cast<double>(sound_ducked),
+        rumble_text,
+        static_cast<double>(sample->duck_tail_ms), sample->count < 0 ? "and" : "not",
+        static_cast<double>(kick.duck_db), static_cast<double>(kick.rumble_duck_db),
+        static_cast<double>(config.haptics_rumble_mix));
+    std::fflush(stdout);
+
+    if (compare)
+        std::printf("--compare: shots take turns: 1 the late sound alone (shot_kick off, as the "
+                    "game is today), 2 the kick and the late sound undimmed, 3 the kick with the "
+                    "sound ducked as above\n");
+    // With --compare, the tuning the next shot gets, in turn; the depths and
+    // the kick's level travel in the train, as in the DLL.
+    const auto turn_tuning = [&](std::uint32_t shot) {
+        ShotKickTuning t = kick;
+        if (!compare || shot % 3 == 0) return t;
+        t.duck_db = 0.0f;
+        t.rumble_duck_db = 0.0f;
+        if (shot % 3 == 1) t.gain = 0.0f;
+        return t;
+    };
+    ShotTracker tracker(turn_tuning(1));
+    std::uint32_t shown_id = 0;
+    double next_latency = now_seconds() + 1.0;
+    while (device.connected() && !g_stop.load() && !sender->failed()) {
+        device.poll(4, &now_seconds);
+        const double now = now_seconds();
+        device.update(now);
+        if (const auto train = tracker.update(shot_inputs(device.program(false), true, now))) {
+            shared.shot.store(*train);
+            if (train->id != shown_id) {
+                shown_id = train->id;
+                tracker.set_tuning(turn_tuning(shown_id + 1));
+                if (compare)
+                    std::printf("-- shot %u is %s\n", train->id,
+                                train->id % 3 == 1   ? "the late sound alone"
+                                : train->id % 3 == 2 ? "kick + late sound, undimmed"
+                                                     : "kick, late sound ducked");
+                if (train->count < 0)
+                    std::printf("-- shot %u: a kick every %d ms until release\n", train->id,
+                                train->interval_ms);
+                else
+                    std::printf("-- shot %u: %d kick%s\n", train->id, train->count,
+                                train->count == 1 ? "" : "s");
+            }
+        }
+        if (now >= next_latency) {
+            next_latency = now + 1.0;
+            const LatencyStat::Summary s = shared.kick_delay.take();
+            if (s.count > 0)
+                std::printf("   press to report: mean %.1f ms, max %.1f ms (%llu), peak sent %.3f\n",
+                            s.mean_ms, s.max_ms, static_cast<unsigned long long>(s.count),
+                            static_cast<double>(shared.take_peak()));
+        }
+        std::fflush(stdout);
+    }
+    const bool failed = sender->failed();
+    sender.reset();
+    device.set_audio_haptics(false);
+    std::printf("releasing the trigger%s\n", failed ? "; the haptics stream gave up" : "");
+    device.apply(ResetCommand{}, now_seconds());
+    pump(device, 0.2);
+    device.shutdown();
+    return failed || device.connected() ? 1 : 0;
+}
+
 int pipe() {
     HANDLE p = INVALID_HANDLE_VALUE;
     for (int attempt = 0; attempt < 2 && p == INVALID_HANDLE_VALUE; ++attempt) {
@@ -618,6 +878,7 @@ int main(int argc, char** argv) {
         if (cmd == "pipe" && argc == 2) return pipe();
         if (cmd == "trigger-cal" && argc >= 3) return trigger_cal(argc, argv);
         if (cmd == "trigger-feel" && argc >= 4) return trigger_feel(argc, argv);
+        if (cmd == "shot-kick" && argc >= 4) return shot_kick(argc, argv);
         if (cmd == "haptics-test" && argc == 2) return haptics_test();
         if (cmd == "haptics-capture" && argc == 2) return haptics_capture(60);
         if (cmd == "haptics-capture" && argc == 3) {

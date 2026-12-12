@@ -22,9 +22,11 @@ constexpr float kMaxLengthMs = 100.0f;
 constexpr float kMaxDutyCycle = 0.8f;
 constexpr int kMinIntervalMs = 20;
 
-float kick_amplitude(const FeelSpec& s, float gain) {
+float kick_amplitude(const FeelSpec& s, const ShotKickTuning& t) {
     const int a = s.kick_amplitude > 0 ? s.kick_amplitude : feel::kKickAmplitude;
-    return std::clamp(gain, 0.0f, 1.0f) * static_cast<float>(std::clamp(a, 1, 8)) / 8.0f;
+    const float floor = std::clamp(t.floor, 0.0f, 1.0f);
+    const float share = static_cast<float>(std::clamp(a, 1, 8)) / 8.0f;
+    return std::clamp(t.gain, 0.0f, 1.0f) * (floor + (1.0f - floor) * share);
 }
 
 // The kick's start, in seconds from the train's start.
@@ -88,10 +90,12 @@ std::optional<ShotTrain> shot_train(const FeelSpec& spec, ShotEdge edge, double 
         return std::nullopt;
     }
     if (t.count != 1) t.interval_ms = std::max(t.interval_ms, kMinIntervalMs);
-    t.amplitude = kick_amplitude(spec, tuning.gain);
+    t.amplitude = kick_amplitude(spec, tuning);
     t.duck_tail_ms = std::max(0.0f, tuning.duck_tail_ms);
+    t.duck_db = std::max(0.0f, tuning.duck_db);
+    t.rumble_duck_db = std::max(0.0f, tuning.rumble_duck_db);
     const int hz = spec.kick_frequency > 0 ? spec.kick_frequency : feel::kKickFrequency;
-    t.hz = static_cast<float>(std::clamp(hz, 20, 300));
+    t.hz = std::clamp(std::max(static_cast<float>(hz), tuning.min_hz), 20.0f, 300.0f);
     const int ms = spec.kick_ms > 0 ? spec.kick_ms : feel::kKickMs;
     t.length_ms = std::clamp(static_cast<float>(ms), kMinLengthMs, kMaxLengthMs);
     if (t.count != 1)
@@ -131,23 +135,38 @@ bool shot_duck_window(const ShotTrain& t, double s) {
     return s < end + t.duck_tail_ms / 1000.0;
 }
 
+ShotInputs shot_inputs(const TriggerProgram& p, bool allowed, double now) {
+    ShotInputs in;
+    in.presses = p.presses();
+    in.releases = p.releases();
+    in.pressed_at = p.pressed_at();
+    in.released_at = p.released_at();
+    in.firing = p.phase() == TriggerProgram::Phase::Firing;
+    in.feel = p.feel();
+    in.has_feel = p.has_feel();
+    in.allowed = allowed;
+    in.now = now;
+    return in;
+}
+
 std::optional<ShotTrain> ShotTracker::update(const ShotInputs& in) {
+    // The counters move while off too, so edges from then never kick later.
     const bool new_press = primed_ && in.presses != presses_;
     const bool new_release = primed_ && in.releases != releases_;
     primed_ = true;
     presses_ = in.presses;
     releases_ = in.releases;
-    if (!tuning_.enabled) return std::nullopt;
+    const bool allowed = in.allowed && tuning_.enabled;
     bool changed = false;
     const bool running = train_.count != 0 && !std::isfinite(train_.stop);
-    if (running && !in.allowed) {
+    if (running && !allowed) {
         train_.stop = in.now;
         changed = true;
     } else if (running && train_.count < 0 && (new_release || !in.firing)) {
         train_.stop = new_release ? in.released_at : in.now;
         changed = true;
     }
-    if (in.allowed && in.has_feel) {
+    if (allowed && in.has_feel) {
         std::optional<ShotTrain> next;
         if (new_press) next = shot_train(in.feel, ShotEdge::Press, in.pressed_at, tuning_);
         if (new_release && !next)
@@ -198,7 +217,8 @@ void ShotTrainBox::store(const ShotTrain& t) noexcept {
     w[2] = pack2(t.id, bits32(t.count));
     w[3] = pack2(bits32(t.interval_ms), bits32(t.hz));
     w[4] = pack2(bits32(t.amplitude), bits32(t.length_ms));
-    w[5] = bits32(t.duck_tail_ms);
+    w[5] = pack2(bits32(t.duck_tail_ms), bits32(t.duck_db));
+    w[6] = bits32(t.rumble_duck_db);
     const std::uint32_t s = seq_.load(std::memory_order_relaxed);
     seq_.store(s + 1, std::memory_order_relaxed);
     std::atomic_thread_fence(std::memory_order_release);
@@ -228,6 +248,8 @@ bool ShotTrainBox::load(ShotTrain& out) const noexcept {
             from32(lo(w[4]), t.amplitude);
             from32(hi(w[4]), t.length_ms);
             from32(lo(w[5]), t.duck_tail_ms);
+            from32(hi(w[5]), t.duck_db);
+            from32(lo(w[6]), t.rumble_duck_db);
         }
         out = t;
         return true;

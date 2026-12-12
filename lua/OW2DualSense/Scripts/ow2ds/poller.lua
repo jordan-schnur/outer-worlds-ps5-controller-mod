@@ -46,6 +46,7 @@ end
 -- A rechamber starts and ends with every shot of a weapon that cycles, so it is logged at debug.
 local DEBUG_HOLDS = { rechamber_start = true, rechamber_end = true }
 -- Returns the text and the log level for it.
+M.FLAGS = FLAGS
 function M.describe_hold(ev)
   local text = HOLD_EVENTS[ev.type]
   if text == nil then return nil end

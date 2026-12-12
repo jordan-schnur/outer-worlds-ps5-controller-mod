@@ -26,6 +26,21 @@ struct ShotKickTuning {
     // the same shot's sound, which arrives later, is not felt as a second
     // kick. Covers a capture path measured (T21) at well under this.
     float duck_tail_ms = 150.0f;  // [haptics] shot_kick_duck_ms
+    // Ours (T40): every kick at least this share of the gain, so a light
+    // weapon's kick is not lost under the sound: gain * (floor + (1 - floor)
+    // * amplitude / 8). 0 keeps the plain gain * amplitude / 8.
+    float floor = 0.0f;  // [haptics] shot_kick_floor
+    // Ours (T40): a weapon's kick below this frequency plays at it. The feel
+    // table's kicks run 36-58 Hz; 20 is shot_train's own clamp, so no change.
+    float min_hz = 20.0f;  // [haptics] shot_kick_min_hz
+    // How far the captured sound is held down in the shot's window. 9 is the
+    // depth the rumble ducker gave it before (T21) at its default duck_db;
+    // it no longer follows [haptics] duck_db. 60 or more is silence. Only
+    // with the gate on, as the ducker runs only then.
+    float duck_db = 9.0f;  // [haptics] shot_kick_duck_db
+    // How far the game's own rumble is held down in the shot's window, for a
+    // game that rumbles for the player's shot after the kick. 0: untouched.
+    float rumble_duck_db = 0.0f;  // [haptics] shot_kick_rumble_duck_db
     bool operator==(const ShotKickTuning&) const = default;
 };
 
@@ -45,6 +60,10 @@ struct ShotTrain {
     float amplitude = 0.0f;
     float length_ms = 0.0f;
     float duck_tail_ms = 0.0f;
+    // The tuning's depths, carried with the train so the sender follows a
+    // live change from the next shot on.
+    float duck_db = 0.0f;
+    float rumble_duck_db = 0.0f;
     bool operator==(const ShotTrain&) const = default;
 };
 
@@ -79,6 +98,9 @@ struct ShotInputs {
     double now = 0.0;
 };
 
+// The fire trigger's program as the tracker reads it.
+ShotInputs shot_inputs(const TriggerProgram& fire, bool allowed, double now);
+
 // Turns the program's edge counters into trains: one per new press (or
 // release, for charge modes), an automatic's stop at its release or when the
 // program stops firing for another reason (an Off base), and any train's
@@ -88,6 +110,9 @@ struct ShotInputs {
 class ShotTracker {
 public:
     explicit ShotTracker(const ShotKickTuning& t) : tuning_(t) {}
+    // A live settings change: trains from the next edge on use it, and
+    // turning it off stops a running train at the next update.
+    void set_tuning(const ShotKickTuning& t) { tuning_ = t; }
     std::optional<ShotTrain> update(const ShotInputs& in);
 
 private:
@@ -111,6 +136,7 @@ public:
     float sample(double t) const { return shot_kick_sample(train_, t - shift_); }
     bool duck(double t) const { return shot_duck_window(train_, t - shift_); }
     const ShotTrain& train() const { return train_; }
+    double shift() const { return shift_; }
 
 private:
     ShotTrain train_;
@@ -126,7 +152,7 @@ public:
     bool load(ShotTrain& out) const noexcept;
 
 private:
-    static constexpr std::size_t kWords = 6;
+    static constexpr std::size_t kWords = 7;
     std::atomic<std::uint32_t> seq_{0};
     std::array<std::atomic<std::uint64_t>, kWords> words_{};
 };

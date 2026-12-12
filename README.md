@@ -1,5 +1,7 @@
 # OW2 DualSense
 
+Working title: **Fifth Sense**. The name is not final; the repo, files and settings keep their current names.
+
 Native PS5 DualSense support for The Outer Worlds 2 on PC (Steam). No DSX and no Steam Input: the mod talks to the controller over HID itself, over USB or Bluetooth. The one thing in the download built from the game is the small menu pak that adds the DualSense rows to the game's Options menu (see `docs/install.md`).
 
 - Controller input and rumble through a drop-in `xinput1_4.dll`.

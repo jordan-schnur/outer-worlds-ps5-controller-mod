@@ -262,19 +262,11 @@ function Remove-MenuPak([string]$Game) {
     }
 }
 
-function Install-MenuPak([string]$Game, [string]$Payload) {
-    # Returns the game build the pak was made for, or $null when no pak was installed.
+function Get-MenuPakStamp([string]$Payload) {
+    # Checks the release's menu pak before anything is changed, so a damaged release stops the install
+    # with the game untouched. Returns the pak's .json, or $null when the release has no pak.
     $source = Join-Path $Payload $MenuPakRel
-    if (-not (Test-Path -LiteralPath (Join-Path $source "$MenuPakName.utoc"))) {
-        Step 'This release has no menu pak; the DualSense rows stay out of the game menu'
-        return $null
-    }
-    if ($NoUE4SS -or $NoMenuPak) {
-        Step 'Skipping the menu pak'
-        Remove-MenuPak $Game
-        return $null
-    }
-    Step "Installing the menu pak into $MenuPakRel"
+    if (-not (Test-Path -LiteralPath (Join-Path $source "$MenuPakName.utoc"))) { return $null }
     foreach ($name in $MenuPakFiles) {
         if (-not (Test-Path -LiteralPath (Join-Path $source $name))) { throw "The release's menu pak is incomplete: $name is missing." }
     }
@@ -284,6 +276,22 @@ function Install-MenuPak([string]$Game, [string]$Payload) {
         $have = Get-FileHashOrNull (Join-Path $source $name)
         if ($null -eq $recorded -or [string]$recorded.Value -ne $have.ToLowerInvariant()) { throw "The release's menu pak is damaged: $name does not match its recorded hash." }
     }
+    return $stamp
+}
+
+function Install-MenuPak([string]$Game, [string]$Payload, $Stamp) {
+    # Returns the game build the pak was made for, or $null when no pak was installed.
+    if ($NoUE4SS -or $NoMenuPak) {
+        Step 'Skipping the menu pak'
+        Remove-MenuPak $Game
+        return $null
+    }
+    if ($null -eq $Stamp) {
+        Step 'This release has no menu pak; the DualSense rows stay out of the game menu'
+        return $null
+    }
+    Step "Installing the menu pak into $MenuPakRel"
+    $source = Join-Path $Payload $MenuPakRel
     $dest = Join-Path $Game $MenuPakRel
     Invoke-Change "copy the four $MenuPakName files" {
         New-Item -ItemType Directory -Path $dest -Force | Out-Null
@@ -291,7 +299,7 @@ function Install-MenuPak([string]$Game, [string]$Payload) {
     }
     # The pak holds copies of two of the game's own menu assets, so after a game update it may hide the
     # update's menu changes or fail to load. Warn and carry on: the player decides.
-    $built = [string]$stamp.game_build
+    $built = [string]$Stamp.game_build
     $installed = Get-GameBuild $Game
     if ($null -eq $installed) {
         Warn "Could not read the game's Steam build (no appmanifest_$SteamAppId.acf), so the menu pak, made for build $built, is not checked against it."
@@ -307,6 +315,9 @@ function Install-Mod([string]$Game) {
     $bin = Join-Path $Game $BinRel
     $payload = Get-Payload
     $payloadBin = Join-Path $payload $BinRel
+    # A pak the player skips is not checked, so a damaged one cannot block -NoMenuPak.
+    $menuPakStamp = $null
+    if (-not ($NoUE4SS -or $NoMenuPak)) { $menuPakStamp = Get-MenuPakStamp $payload }
     $marker = Read-Marker $bin
     $installedUE4SS = [bool](Get-MarkerValue $marker 'installedUE4SS')
 
@@ -358,7 +369,7 @@ function Install-Mod([string]$Game) {
         if ($Probe) { Invoke-Change 'turn on the probe in config.lua' { Set-ProbeFlag $userConfig } }
     }
 
-    $menuPakBuild = Install-MenuPak $Game $payload
+    $menuPakBuild = Install-MenuPak $Game $payload $menuPakStamp
 
     if (-not $DryRun) {
         $record = [ordered]@{

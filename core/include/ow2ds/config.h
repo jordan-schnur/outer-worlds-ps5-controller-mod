@@ -15,6 +15,7 @@ struct Config {
     bool touchpad_as_back = true;         // [input] touchpad_as_back
     bool rumble_enabled = true;           // [rumble] enabled
     float rumble_scale = 1.0f;            // [rumble] scale, 0.0-2.0
+    float rumble_timeout_seconds = 0.0f;  // [rumble] timeout_seconds, 0 (never) to 60
     Rgb lightbar_color{0, 0, 255};        // [lightbar] color = r,g,b
     std::uint8_t player_leds = 0;         // [lightbar] player_leds, 0-31
     bool triggers_enabled = true;         // [triggers] enabled

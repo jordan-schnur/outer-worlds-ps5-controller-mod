@@ -16,3 +16,28 @@ fi
 cmake -S . -B build/win -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64-x86_64.cmake
 cmake --build build/win
+
+# The game finds our functions by name or by the system DLL's ordinals, and
+# the DLL must run on a machine with no compiler runtime installed.
+dll=build/win/xinput1_4.dll
+dump=$(x86_64-w64-mingw32-objdump -p "$dll")
+for pair in XInputGetState:2 XInputSetState:3 XInputGetCapabilities:4 XInputEnable:5 \
+            XInputGetBatteryInformation:7 XInputGetKeystroke:8 XInputGetAudioDeviceIds:10; do
+  name=${pair%%:*}
+  ord=${pair##*:}
+  if ! printf '%s\n' "$dump" | grep -Eq "\+base\[ *$ord\] +[0-9a-f]+ +$name\$"; then
+    echo "gate: $dll does not export $name at ordinal $ord" >&2
+    exit 1
+  fi
+done
+for ord in 100 101 102 103 104 108; do
+  if ! printf '%s\n' "$dump" | grep -Eq "\+base\[ *$ord\] +[0-9a-f]+ +Export RVA"; then
+    echo "gate: $dll does not export ordinal $ord" >&2
+    exit 1
+  fi
+done
+if printf '%s\n' "$dump" | grep -Ei 'DLL Name: .*(libstdc|libgcc|libwinpthread)'; then
+  echo "gate: $dll depends on a compiler runtime DLL" >&2
+  exit 1
+fi
+echo "gate: green"

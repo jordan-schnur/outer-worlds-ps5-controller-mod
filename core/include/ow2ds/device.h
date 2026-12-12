@@ -1,0 +1,99 @@
+#pragma once
+
+#include "ow2ds/command.h"
+#include "ow2ds/config.h"
+#include "ow2ds/controller_state.h"
+#include "ow2ds/lightbar.h"
+#include "ow2ds/output_state.h"
+#include "ow2ds/transport.h"
+#include "ow2ds/xinput_map.h"
+
+#include <cstdint>
+#include <vector>
+
+namespace ow2ds {
+
+// One controller's session. It outlives any single connection: commands,
+// rumble and the light bar keep their state while the pad is away, and are
+// replayed in full when attach() hands it a new transport.
+//
+// Single-threaded: the owner calls everything from one thread. Time is passed
+// in as seconds on any monotonic clock, so tests control it.
+class Device {
+public:
+    // About 60 Hz: fast enough for a smooth light bar animation, slow enough
+    // that Bluetooth never queues output reports behind each other.
+    static constexpr double kWriteInterval = 1.0 / 60.0;
+
+    explicit Device(const Config& config);
+
+    // Starts a connection. The next update() sends the light bar setup
+    // report, and the one after that the full current state. The transport
+    // must stay alive until detach(), shutdown() or a failure detaches it.
+    void attach(IHidTransport& transport, double now);
+    void detach() noexcept;
+    bool connected() const noexcept { return transport_ != nullptr; }
+    // The last attached connection kind; meaningful while connected().
+    Connection connection() const noexcept { return connection_; }
+
+    // Reads at most one input report. True when the state changed. A read
+    // failure detaches.
+    bool poll(int timeout_ms);
+    const ControllerState& state() const noexcept { return state_; }
+    // Increments only when state() changes, as XInput's dwPacketNumber must.
+    std::uint32_t packet() const noexcept { return packet_; }
+
+    void apply(const Command& command, double now);
+    // request_time is when the game asked, so a queued request ages correctly
+    // against Config::rumble_timeout_seconds (0: the rumble holds until
+    // changed, as XInput's does).
+    void set_rumble(Rumble rumble, double request_time);
+    // Treated as `reset`: the client that set the triggers is gone.
+    void client_disconnected(double now);
+
+    // What the pad should be showing at `now`.
+    OutputState output_at(double now) const;
+
+    // Writes at most one output report, when it is due: never more often than
+    // kWriteInterval, and only when the output differs from the last one
+    // written. A write failure detaches.
+    void update(double now);
+
+    // Writes a final report (triggers released, rumble zero, default light
+    // bar) regardless of the write interval, then detaches.
+    void shutdown();
+
+    // The bytes shutdown() would write, for a caller that must send them
+    // without running this object (a DLL being unloaded). Empty when not
+    // connected.
+    std::vector<std::uint8_t> final_report() const;
+
+private:
+    OutputState final_state() const;
+    bool write(const std::vector<std::uint8_t>& report, double now);
+    std::uint8_t next_sequence();
+
+    Config config_;
+    IHidTransport* transport_ = nullptr;
+    Connection connection_ = Connection::Usb;
+
+    ControllerState state_;
+    std::uint32_t packet_ = 0;
+
+    LightbarAnimator lightbar_;
+    TriggerEffect left_trigger_;
+    TriggerEffect right_trigger_;
+    std::uint8_t player_leds_;
+    MicLed mic_led_ = MicLed::Off;
+    Rumble rumble_{0, 0};
+    double rumble_time_ = 0.0;
+
+    bool needs_setup_ = false;
+    bool has_written_state_ = false;
+    OutputState last_written_;
+    bool has_written_ = false;
+    double last_write_time_ = 0.0;
+    std::uint8_t sequence_ = 0;
+};
+
+}  // namespace ow2ds

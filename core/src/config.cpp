@@ -106,6 +106,8 @@ void apply(Config& c, std::string_view section, std::string_view key, std::strin
         if (key == "enabled") set_bool(c.rumble_enabled);
         else if (key == "scale") {
             if (auto f = parse_float(value, 2.0f)) c.rumble_scale = *f;
+        } else if (key == "timeout_seconds") {
+            if (auto f = parse_float(value, 60.0f)) c.rumble_timeout_seconds = *f;
         }
     } else if (section == "lightbar") {
         if (key == "color") {
@@ -171,6 +173,10 @@ std::string default_config_text() {
         "enabled = yes\n"
         "; Multiplier on vibration strength, 0.0 to 2.0.\n"
         "scale = 1.0\n"
+        "; Stop the motors when the game has sent no rumble request for this many\n"
+        "; seconds, in case it never stops them itself. 0 keeps the rumble until the\n"
+        "; game changes it, as XInput does. Up to 60.\n"
+        "timeout_seconds = 0\n"
         "\n"
         "[lightbar]\n"
         "; Lightbar colour as red,green,blue, each 0 to 255.\n"

@@ -1,0 +1,18 @@
+; Exports of the system xinput1_4.dll, by name and by its ordinals, so a game
+; that imports either way finds the same function here. 100-104 and 108 are
+; unnamed in the system DLL and stay unnamed here.
+LIBRARY xinput1_4
+EXPORTS
+    XInputGetState                   @2
+    XInputSetState                   @3
+    XInputGetCapabilities            @4
+    XInputEnable                     @5
+    XInputGetBatteryInformation      @7
+    XInputGetKeystroke               @8
+    XInputGetAudioDeviceIds          @10
+    ow2ds_XInputGetStateEx           @100 NONAME
+    ow2ds_XInputWaitForGuideButton   @101 NONAME
+    ow2ds_XInputCancelGuideButtonWait @102 NONAME
+    ow2ds_XInputPowerOffController   @103 NONAME
+    ow2ds_XInputGetBaseBusInformation @104 NONAME
+    ow2ds_XInputGetCapabilitiesEx    @108 NONAME

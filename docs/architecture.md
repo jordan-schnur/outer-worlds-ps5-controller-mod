@@ -62,7 +62,7 @@ The trigger effects are the six Sony effects (Feedback, Weapon, Vibration, Slope
 ## Rules for the DLL
 
 - It runs inside the game process. No exported function may throw, crash or wait on the device.
-- `DllMain` does nothing but record the module handle. Start-up happens on the first XInput call.
+- `DllMain` records the module handle on load and starts nothing; start-up happens on the first XInput call. The one exception is process exit, where it makes a single bounded write on the already-open handle to release the triggers and stop rumble, so the pad is not left stiff.
 - All device I/O happens on the mod's own thread. XInput calls only read the latest state and record requests.
 - With no DualSense connected, the DLL is a transparent pass-through to the system XInput.
 - On unload or controller disconnect, triggers are released and rumble stopped.

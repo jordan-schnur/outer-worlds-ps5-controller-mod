@@ -100,3 +100,15 @@ TEST_CASE("config survives binary garbage") {
     CHECK(parse_config(std::string(1000, '[')) == Config{});
     CHECK(parse_config(std::string(1000, '=')) == Config{});
 }
+
+TEST_CASE("config: rumble timeout_seconds") {
+    CHECK(Config{}.rumble_timeout_seconds == 0.0f);
+    CHECK(parse_config("[rumble]\ntimeout_seconds = 2.5\n").rumble_timeout_seconds ==
+          doctest::Approx(2.5f));
+    CHECK(parse_config("[rumble]\ntimeout_seconds = 60\n").rumble_timeout_seconds == 60.0f);
+    CHECK(parse_config("[rumble]\ntimeout_seconds = 0\n").rumble_timeout_seconds == 0.0f);
+    CHECK(parse_config("[rumble]\ntimeout_seconds = 60.5\n").rumble_timeout_seconds == 0.0f);
+    CHECK(parse_config("[rumble]\ntimeout_seconds = -1\n").rumble_timeout_seconds == 0.0f);
+    CHECK(parse_config("[triggers]\ntimeout_seconds = 5\n").rumble_timeout_seconds == 0.0f);
+    CHECK(default_config_text().find("timeout_seconds = 0") != std::string::npos);
+}

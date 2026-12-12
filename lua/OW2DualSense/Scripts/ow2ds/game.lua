@@ -482,8 +482,13 @@ function M.new(env)
   -- and conversations"). Every object is reached from the pawn within this poll; each read has its own
   -- step so a crash disables only itself. A value that cannot be read is left out, so the last one stands.
   -- opts.cinematic: also read the third-person instance's cinematic flag.
+  -- The third field says whether the flag may hold the pause. bIsInConversation is set through ordinary
+  -- play on PC about a second after each spawn (ow2ds.log and UE4SS.log, 2026-12-12, T37), which held
+  -- both triggers off and the haptics paused for whole sessions. It is still read and logged by name,
+  -- so a later session can tell whether it ever follows a real conversation.
   local CONVERSATION_FLAGS = {
-    { "pause.conv", "bIsInConversation" }, { "pause.pconv", "bIsInPlayerConversation" }, { "pause.tconv", "bIsInTerminalConversation" },
+    { "pause.conv", "bIsInConversation", false }, { "pause.pconv", "bIsInPlayerConversation", true },
+    { "pause.tconv", "bIsInTerminalConversation", true },
   }
   -- A pause that cannot be read for UNKNOWN_LIMIT polls in a row while the player is there is let go,
   -- so a cutscene that ends while its flag is unreadable cannot hold the triggers off for good.
@@ -495,16 +500,18 @@ function M.new(env)
     if not pc then return snap end
     local _, pawn = player(pc)
     if not pawn then snap.paused = false; return snap end
-    local any, known, why = false, false, {}
-    local function take(v, name)
+    local any, known, why, unused = false, false, {}, {}
+    local function take(v, name, holds)
       if type(v) ~= "boolean" then return end
       known = true
-      if v then any = true; why[#why + 1] = name end
+      if not v then return end
+      if holds == false then unused[#unused + 1] = name; return end
+      any = true; why[#why + 1] = name
     end
     local fpv = self.read("pause.fpvmesh", pawn, "FPVMesh")
     local anim = fpv and self.read("pause.fpvanim", fpv, "AnimScriptInstance")
     if anim then
-      for _, f in ipairs(CONVERSATION_FLAGS) do take((self.read(f[1], anim, f[2])), f[2]) end
+      for _, f in ipairs(CONVERSATION_FLAGS) do take((self.read(f[1], anim, f[2])), f[2], f[3]) end
     end
     if opts and opts.cinematic then
       local mesh = self.read("pause.mesh", pawn, "Mesh")
@@ -517,9 +524,10 @@ function M.new(env)
       -- Which flag holds the pause is the only way to tell a real conversation from a flag that is
       -- always set on PC, so every change is logged by name.
       local reason = table.concat(why, "+")
-      if reason ~= pause_reason then
-        pause_reason = reason
-        log.info(reason == "" and "pause: none of the flags is set" or ("pause: held by " .. reason))
+      local aside = #unused > 0 and (" (" .. table.concat(unused, "+") .. " is set, not used)") or ""
+      if reason .. aside ~= pause_reason then
+        pause_reason = reason .. aside
+        log.info((reason == "" and "pause: none of the flags is set" or ("pause: held by " .. reason)) .. aside)
       end
     else
       pause_unknown = pause_unknown + 1

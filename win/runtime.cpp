@@ -629,15 +629,22 @@ bool Runtime::drain(Device& device, double now) {
     for (const auto& e : events) {
         if (e) {
             device.apply(*e, now);
-            if (const auto* f = std::get_if<TriggerFeelCommand>(&*e)) {
-                const char* side = f->side == TriggerSide::Left    ? "left"
-                                   : f->side == TriggerSide::Right ? "right"
-                                                                   : "both";
-                log().write("%s trigger feel: %s", side,
-                            f->spec ? describe_feel(*f->spec).c_str() : "off");
+            if (const auto text = trigger_lines_.note(*e)) {
+                std::uint64_t unlogged = 0;
+                // A line that is not logged is forgotten, so that state is logged when
+                // it next arrives instead of being taken as already known.
+                if (!trigger_line_limit_.allow(now, unlogged)) trigger_lines_.forget();
+                else {
+                    if (unlogged > 0)
+                        log().write("%s (%llu trigger lines before it not logged)", text->c_str(),
+                                    static_cast<unsigned long long>(unlogged));
+                    else
+                        log().write("%s", text->c_str());
+                }
             }
         } else {
             device.client_disconnected(now);
+            trigger_lines_.forget();
             log().write("pipe client disconnected; triggers and light bar reset");
         }
     }

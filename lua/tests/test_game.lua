@@ -177,8 +177,12 @@ do
   local g = make(w)
   local s = g.group_pause((g.controller()), { cinematic = true })
   H.eq(s.paused, false, "no conversation, no cutscene: not paused")
-  w.conv = true; H.eq(g.group_pause((g.controller()), { cinematic = true }).paused, true, "UFPVAnimInstance.bIsInConversation")
-  H.truthy(logged("pause: held by bIsInConversation"), "logs which flag holds the pause")
+  -- bIsInConversation is set through ordinary play on PC (ow2ds.log, 2026-12-12, T37), so it is read and
+  -- logged but holds nothing.
+  w.conv = true; H.eq(g.group_pause((g.controller()), { cinematic = true }).paused, false, "UFPVAnimInstance.bIsInConversation alone does not pause")
+  H.truthy(logged("pause: none of the flags is set (bIsInConversation is set, not used)"), "logs the ignored flag by name")
+  w.pconv = true; H.eq(g.group_pause((g.controller()), { cinematic = true }).paused, true, "bIsInPlayerConversation with it")
+  H.truthy(logged("pause: held by bIsInPlayerConversation (bIsInConversation is set, not used)"), "logs which flag holds the pause")
   w.conv, w.pconv = false, true; H.eq(g.group_pause((g.controller()), { cinematic = true }).paused, true, "bIsInPlayerConversation")
   w.pconv, w.tconv = false, true; H.eq(g.group_pause((g.controller()), { cinematic = true }).paused, true, "bIsInTerminalConversation")
   w.tconv, w.cine = false, true; H.eq(g.group_pause((g.controller()), { cinematic = true }).paused, true, "UPlayerTPVAnimInstance.bIsInCinematicMode")

@@ -22,6 +22,7 @@ core/   portable, unit-tested
   actuation        raw trigger + current effect -> the trigger value the game sees (fire at the break)
   trigger_program  base effect + how the weapon fires + press edges + clock -> the effect on the trigger now
                    (per-round kicks, charge ramps; docs/trigger-feel.md); trigger_feel_tuning holds its numbers
+  trigger_line_log which pipe lines changed a trigger or the haptics pause, for the log
   xinput_map       ControllerState -> XInput gamepad; XInput vibration -> rumble bytes
   config           the Config struct; parse_config and default_config_text come from settings
   settings         the one table of user settings: ini parsing, defaults text, validation,

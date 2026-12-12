@@ -43,6 +43,7 @@ Runtime::Runtime(const Config& config) noexcept : config_(config) { InitializeSR
 Runtime* Runtime::start(const Config& config) noexcept {
     auto* rt = new (std::nothrow) Runtime(config);
     if (rt == nullptr) return nullptr;
+    rt->exit_event_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     HANDLE worker = CreateThread(nullptr, 0, &Runtime::worker_main, rt, 0, nullptr);
     if (worker == nullptr) {
         delete rt;
@@ -73,7 +74,7 @@ void Runtime::set_rumble(const XInputVibration& vibration) noexcept {
     const double now = now_seconds();
     AcquireSRWLockExclusive(&lock_);
     // XInputEnable(FALSE) silences rumble until the game enables it again.
-    if (xinput_enabled_) {
+    if (pad_.xinput_enabled) {
         rumble_ = r;
         rumble_time_ = now;
         rumble_fresh_ = true;
@@ -84,20 +85,13 @@ void Runtime::set_rumble(const XInputVibration& vibration) noexcept {
 void Runtime::set_xinput_enabled(bool enabled) noexcept {
     const double now = now_seconds();
     AcquireSRWLockExclusive(&lock_);
-    xinput_enabled_ = enabled;
+    pad_.xinput_enabled = enabled;
     if (!enabled) {
         rumble_ = Rumble{0, 0};
         rumble_time_ = now;
         rumble_fresh_ = true;
     }
     ReleaseSRWLockExclusive(&lock_);
-}
-
-bool Runtime::xinput_enabled() const noexcept {
-    AcquireSRWLockShared(&lock_);
-    const bool e = xinput_enabled_;
-    ReleaseSRWLockShared(&lock_);
-    return e;
 }
 
 void Runtime::post_command(const Command& command) noexcept {
@@ -128,7 +122,6 @@ DWORD WINAPI Runtime::worker_main(void* self) {
         log().write("worker stopped after an unexpected error; pass-through from now on");
     }
     // The slot falls back to the system DLL once nothing claims it.
-    rt->clear_exit_report();
     AcquireSRWLockExclusive(&rt->lock_);
     rt->pad_.connected = false;
     ReleaseSRWLockExclusive(&rt->lock_);
@@ -143,6 +136,12 @@ DWORD WINAPI Runtime::pipe_main(void* self) {
 void Runtime::worker_loop() {
     Device device(config_);
     std::unique_ptr<HidTransport> transport;
+    // Declared after transport so it runs first on any exit, including an
+    // exception: the exit report must never name a handle already closed.
+    struct ClearExitReport {
+        Runtime* rt;
+        ~ClearExitReport() { rt->clear_exit_report(); }
+    } clear_on_exit{this};
     double next_discovery = 0.0;
 
     for (;;) {
@@ -248,8 +247,9 @@ void Runtime::clear_exit_report() noexcept {
 // Runs inside DllMain on DLL_PROCESS_DETACH while the process terminates: the
 // loader lock is held and every other thread is already gone, possibly in the
 // middle of holding a heap or CRT lock. So this allocates nothing, takes no
-// lock, logs nothing and joins nothing. It issues one overlapped write of
-// bytes prepared earlier on the handle the worker left open, and waits a
+// lock, logs nothing, creates nothing and joins nothing. It issues one
+// overlapped write of bytes prepared earlier, on the handle the worker left
+// open, signalling an event made at start-up, and waits a
 // bounded time for the HID driver, which needs neither the loader lock nor
 // any of our threads to complete it. The OVERLAPPED and buffer are members of
 // a never-freed object, so a write still pending when the process is torn
@@ -261,22 +261,18 @@ void Runtime::write_exit_report() noexcept {
     const ExitReport& report = exit_reports_[active];
     if (report.length == 0) return;
 
-    const HANDLE done = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    const HANDLE done = exit_event_;
     if (done == nullptr) return;
+    ResetEvent(done);
     std::memset(&exit_ov_, 0, sizeof(exit_ov_));
     exit_ov_.hEvent = done;
     if (!WriteFile(handle, report.bytes, report.length, nullptr, &exit_ov_) &&
         GetLastError() != ERROR_IO_PENDING) {
-        CloseHandle(done);
         return;
     }
-    if (WaitForSingleObject(done, kExitWriteTimeoutMs) == WAIT_OBJECT_0) {
-        CloseHandle(done);
-        return;
-    }
+    if (WaitForSingleObject(done, kExitWriteTimeoutMs) == WAIT_OBJECT_0) return;
     CancelIoEx(handle, &exit_ov_);
     WaitForSingleObject(done, kExitWriteTimeoutMs);
-    // The event is left open: the write may still complete and signal it.
 }
 
 }  // namespace ow2ds::win

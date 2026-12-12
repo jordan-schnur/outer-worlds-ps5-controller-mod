@@ -29,26 +29,32 @@ std::string printable(const std::string& line) {
     return out;
 }
 
-class Reporter {
+class RejectLog {
 public:
     void rejected(const std::string& line) {
-        std::uint64_t suppressed = 0;
-        if (!limit_.allow(now_seconds(), suppressed)) return;
-        if (suppressed != 0) log().write("%llu more rejected pipe lines not shown",
-                                         static_cast<unsigned long long>(suppressed));
-        log().write("rejected pipe line: \"%s\"", printable(line).c_str());
+        if (allow()) log().write("rejected pipe line: \"%s\"", printable(line).c_str());
     }
     void overlong(std::size_t count) {
-        std::uint64_t suppressed = 0;
-        if (!limit_.allow(now_seconds(), suppressed)) return;
-        log().write("dropped %llu overlong pipe line(s)", static_cast<unsigned long long>(count));
+        if (allow()) {
+            log().write("dropped %llu overlong pipe line(s)", static_cast<unsigned long long>(count));
+        }
     }
 
 private:
+    bool allow() {
+        std::uint64_t suppressed = 0;
+        if (!limit_.allow(now_seconds(), suppressed)) return false;
+        if (suppressed != 0) {
+            log().write("%llu rejected pipe lines not shown",
+                        static_cast<unsigned long long>(suppressed));
+        }
+        return true;
+    }
+
     RateLimit limit_{10, 60.0};
 };
 
-void serve_client(HANDLE pipe, Runtime& runtime, Reporter& reporter) {
+void serve_client(HANDLE pipe, Runtime& runtime, RejectLog& reporter) {
     LineBuffer lines;
     char chunk[kReadChunk];
     for (;;) {
@@ -66,7 +72,7 @@ void serve_client(HANDLE pipe, Runtime& runtime, Reporter& reporter) {
 }
 
 void serve(Runtime& runtime) {
-    Reporter reporter;
+    RejectLog reporter;
     bool reported_failure = false;
     for (;;) {
         // Inbound only and local only: the pipe accepts commands from this

@@ -243,7 +243,7 @@ void fill_state(const Route& r, XState* out, bool with_guide) {
     std::memset(out, 0, sizeof(*out));
     out->dwPacketNumber = r.pad.packet;
     // XInputEnable(FALSE) means a neutral pad until the game enables input.
-    if (!r.rt->xinput_enabled()) return;
+    if (!r.pad.xinput_enabled) return;
     out->Gamepad = to_xinput(r.pad.state, r.rt->config());
     if (with_guide && (r.pad.state.buttons & kPs)) out->Gamepad.wButtons |= kXInputGuide;
 }

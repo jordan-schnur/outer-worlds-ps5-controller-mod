@@ -31,6 +31,8 @@ struct PadSnapshot {
     Connection connection = Connection::Usb;
     ControllerState state;
     std::uint32_t packet = 0;
+    // False after XInputEnable(FALSE): the slot then reads as a neutral pad.
+    bool xinput_enabled = true;
 };
 
 // The mod's state inside the game process. XInput calls, the pipe thread and
@@ -50,7 +52,6 @@ public:
     PadSnapshot snapshot() const noexcept;
     void set_rumble(const XInputVibration& vibration) noexcept;
     void set_xinput_enabled(bool enabled) noexcept;
-    bool xinput_enabled() const noexcept;
 
     // Called from the pipe thread.
     void post_command(const Command& command) noexcept;
@@ -80,7 +81,6 @@ private:
     Rumble rumble_{0, 0};
     double rumble_time_ = 0.0;
     bool rumble_fresh_ = false;
-    bool xinput_enabled_ = true;
     // nullopt marks a client disconnect, kept in order with the commands.
     std::vector<std::optional<Command>> pipe_events_;
 
@@ -94,6 +94,8 @@ private:
     std::atomic<int> exit_active_{-1};
     std::atomic<HANDLE> exit_handle_{nullptr};
     OVERLAPPED exit_ov_{};
+    // Created up front so the exit path makes no new kernel objects.
+    HANDLE exit_event_ = nullptr;
 };
 
 }  // namespace ow2ds::win

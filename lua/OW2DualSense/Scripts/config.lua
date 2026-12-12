@@ -6,6 +6,7 @@ return {
   data = true,        -- (a) read the trigger and light bar data from ow2ds_data.lua (beside this file) and write ow2ds_data_<n>.txt
   triggers = true,    -- (b) adaptive triggers: follow the equipped weapon
   release = true,     -- (c) release the triggers when paused, reloading, holstered or dead
+  trigger_feel = false, -- (b) also: weapons feel different by how they fire (a kick per round on automatics, a ramp on charge weapons); needs triggers
   lightbar = true,    -- (d) light bar default colour and states
   glyphs = true,      -- (e) PlayStation button prompts: swaps the game's Xbox icon data for its Sony data, F7 restores
   probe = false,      -- write numbered reports of what the game exposes: F8, or 20 s after the player appears

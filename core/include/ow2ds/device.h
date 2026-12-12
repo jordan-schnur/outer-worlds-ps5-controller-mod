@@ -7,6 +7,7 @@
 #include "ow2ds/lightbar.h"
 #include "ow2ds/output_state.h"
 #include "ow2ds/transport.h"
+#include "ow2ds/trigger_program.h"
 #include "ow2ds/xinput_map.h"
 
 #include <cstddef>
@@ -64,8 +65,13 @@ public:
     Connection connection() const noexcept { return connection_; }
 
     // Reads at most one input report. True when the state changed. A read
-    // failure detaches.
-    bool poll(int timeout_ms);
+    // failure detaches. `now` times the trigger program's press; without it
+    // the last time given to any call is used.
+    bool poll(int timeout_ms, double now);
+    bool poll(int timeout_ms) { return poll(timeout_ms, now_); }
+    // As above, timed by `clock` once the read returns, so a press is not
+    // dated before a read that blocked for up to `timeout_ms`.
+    bool poll(int timeout_ms, double (*clock)());
     // What the game is shown: the pad as read, except that the triggers go
     // through the actuation rules (actuation.h). The raw values stay in
     // raw_state() for diagnostics.
@@ -84,6 +90,12 @@ public:
     const TravelSummary& travel(bool left) const noexcept {
         return (left ? left_actuation_ : right_actuation_).travel();
     }
+    // The trigger program of each side, and the effect it puts on the
+    // trigger at `now` (the game's effect when no triggerfeel line is set).
+    const TriggerProgram& program(bool left) const noexcept {
+        return left ? left_program_ : right_program_;
+    }
+    TriggerArgs trigger_output(bool left, double now) const;
     // Increments only when state() changes, as XInput's dwPacketNumber must.
     std::uint32_t packet() const noexcept { return packet_; }
 
@@ -143,6 +155,8 @@ private:
     // Rebuilds state_ from raw_ through the actuation rules; true on change.
     bool refresh_state();
     void set_trigger_args(bool left, bool right, const TriggerArgs& args);
+    // After a change to a program: the actuation judges presses by its armed effect.
+    void rearm(bool left, bool right);
 
     ControllerState raw_;
     ControllerState state_;
@@ -151,6 +165,12 @@ private:
     TriggerArgs right_args_ = TriggerOff{};
     Actuation left_actuation_;
     Actuation right_actuation_;
+    // Per-weapon feel on top of the game's effect (docs/trigger-feel.md).
+    // Idle, and invisible, until a triggerfeel line arrives.
+    TriggerProgram left_program_;
+    TriggerProgram right_program_;
+    double now_ = 0.0;
+    bool read_report(int timeout_ms, double now, double (*clock)());
     std::uint32_t packet_ = 0;
     DeviceStats stats_;
     std::optional<ReportInfo> last_report_;

@@ -3,14 +3,15 @@
 -- Holster, Reload, Death) and restored after. Pure.
 local profile = require("ow2ds.profile")
 local lightbar = require("ow2ds.lightbar")
+local feel = require("ow2ds.feel")
 
 local M = {}
 local State = {}
 State.__index = State
 
 -- What the DLL holds after connect or `reset`, so these are never worth sending.
-local BASELINE = { left = "trigger left off", right = "trigger right off", lightbar = "lightbar reset" }
-local TARGETS = { "left", "right", "lightbar" }
+local BASELINE = { left = "trigger left off", right = "trigger right off", lightbar = "lightbar reset", feel = "triggerfeel right off" }
+local TARGETS = { "left", "right", "lightbar", "feel" }
 
 local HOLD_EVENTS = {
   pause = { "paused", true }, unpause = { "paused", false },
@@ -52,6 +53,14 @@ function State:_trigger_line(side)
   return profile.to_line(side, side == "right" and w.fire or w.aim)
 end
 
+-- How the weapon fires, for the DLL's trigger program. Not held back by reload, pause and the rest:
+-- the right trigger's own Off already makes the DLL yield, so the line only changes with the weapon.
+function State:_feel_line()
+  local w = self.weapon
+  if not w or w.disabled or not w.feel then return BASELINE.feel end
+  return feel.line("right", w.feel)
+end
+
 function State:_lightbar_line()
   local best, best_p = nil, -1
   for name, data in pairs(self.bars) do
@@ -65,7 +74,7 @@ function State:_lightbar_line()
 end
 
 function State:_diff()
-  local want = { left = self:_trigger_line("left"), right = self:_trigger_line("right"), lightbar = self:_lightbar_line() }
+  local want = { left = self:_trigger_line("left"), right = self:_trigger_line("right"), lightbar = self:_lightbar_line(), feel = self:_feel_line() }
   local out = {}
   for _, t in ipairs(TARGETS) do
     if want[t] ~= self.sent[t] then
@@ -83,7 +92,7 @@ function State:handle(ev)
   if hold then
     self.holds[hold[1]] = hold[2]
   elseif t == "equip" then
-    self.weapon = { fire = ev.fire, aim = ev.aim, disabled = ev.disabled }
+    self.weapon = { fire = ev.fire, aim = ev.aim, disabled = ev.disabled, feel = ev.feel }
   elseif t == "unequip" then
     self.weapon = nil
   elseif t == "lightbar_enter" then

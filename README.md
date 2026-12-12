@@ -12,7 +12,7 @@ Early. The core logic is unit-tested and the DLL builds with mingw-w64 and MSVC,
 
 ## Install
 
-Unzip `OW2DualSense-<version>.zip` over the game's root folder, turn off Steam Input for the game (Properties, Controller, "Disable Steam Input"), and close DSX. Full steps, UE4SS setup, the `ow2ds.ini` settings, troubleshooting and uninstall are in [docs/install.md](docs/install.md).
+Unzip `OW2DualSense-<version>.zip` anywhere, close the game and double-click `install.cmd`; it finds the game, copies the mod in and sets up UE4SS. Then turn off Steam Input for the game (Properties, Controller, "Disable Steam Input"), and close DSX. Full steps, UE4SS setup, the `ow2ds.ini` settings, troubleshooting and uninstall are in [docs/install.md](docs/install.md).
 
 ## More
 

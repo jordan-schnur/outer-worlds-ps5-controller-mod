@@ -103,6 +103,9 @@ build_zip() {
     mkdir -p "$stage/$GAME_BIN_DIR" "$stage/$UE4SS_MODS_DIR"
     cp "$build/xinput1_4.dll" "$build/ow2ds_tool.exe" "$stage/$GAME_BIN_DIR/"
     cp -R "$lua_mod" "$stage/$UE4SS_MODS_DIR/$MOD_NAME"
+    # The installer sits at the zip's root so a player can unzip anywhere and
+    # double-click it.
+    cp "$ROOT/scripts/install.ps1" "$ROOT/scripts/install.cmd" "$ROOT/scripts/uninstall.cmd" "$stage/"
     # Editor droppings from a developer's machine must not ship.
     find "$stage" \( -name .DS_Store -o -name '*.swp' \) -exec rm -f {} +
 
@@ -111,15 +114,19 @@ OW2 DualSense $version
 
 Native PS5 DualSense support for The Outer Worlds 2 (PC, Steam).
 
-This archive was unzipped over the game's root folder, the one that holds
-the "Arkansas" folder. Full instructions, the config keys and
+To install: unzip this archive anywhere, close the game, and double-click
+install.cmd. It finds the game through Steam, copies the mod in, and sets
+up UE4SS if it is missing. uninstall.cmd removes the mod again.
+
+To install by hand instead, unzip over the game's root folder, the one
+that holds the "Arkansas" folder. Full instructions, the config keys and
 troubleshooting are in docs/install.md of the project:
 https://github.com/jordan-schnur/outer-worlds-ps5-controller-mod
 
 Before you start the game: turn off Steam Input for it (game Properties,
 Controller, "Disable Steam Input") and close DSX.
 
-To uninstall, delete these (all under Arkansas/Binaries/Win64):
+To uninstall by hand, delete these (all under Arkansas/Binaries/Win64):
   xinput1_4.dll
   ow2ds_tool.exe
   ow2ds.ini
@@ -173,6 +180,9 @@ self_test() {
         echo "$mods/Scripts/ow2ds/util.lua"
         echo "$mods/enabled.txt"
         echo "$MOD_NAME-README.txt"
+        echo "install.cmd"
+        echo "install.ps1"
+        echo "uninstall.cmd"
     } | LC_ALL=C sort >"$expected"
     list_zip "$zip_path" >"$tmp/actual.txt"
     if ! diff "$expected" "$tmp/actual.txt" >"$tmp/diff.txt"; then

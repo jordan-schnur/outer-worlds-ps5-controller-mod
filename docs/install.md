@@ -28,6 +28,30 @@ Expect rough edges, and please report what you see (include `ow2ds.log`).
 
 ## Install
 
+Unzip `OW2DualSense-<version>.zip` anywhere, close the game, and double-click `install.cmd`. It:
+
+- finds the game through Steam (all library folders);
+- copies in `xinput1_4.dll` and `ow2ds_tool.exe`, keeping any `xinput1_4.dll` another mod put there as `xinput1_4.dll.ow2ds-backup`;
+- downloads UE4SS from the RE-UE4SS releases and applies that project's settings for this game, unless UE4SS is already installed, in which case it is left as it is;
+- copies in the Lua mod, keeping a `config.lua` you edited;
+- runs `ow2ds_tool list` to look for a controller.
+
+It refuses to run while the game is open. It cannot turn off Steam Input for you; do that in Steam (game Properties, Controller, "Disable Steam Input").
+
+Options, from a terminal in the unzipped folder (`powershell -ExecutionPolicy Bypass -File install.ps1 <options>`):
+
+| Option | Effect |
+|---|---|
+| `-DryRun` | Show what would happen and change nothing. |
+| `-GameDir <path>` | Use this game folder instead of looking in Steam. |
+| `-NoUE4SS` | Install only the DLL: input and rumble, no triggers, light bar states or prompts. |
+| `-UE4SSTag <tag>` | Which RE-UE4SS release to download. The default is `experimental-latest`, the rolling build, because its settings for this game are newer than the last stable release (`v4.0.0`) carries. |
+| `-Probe` | Turn on the Lua mod's probe. |
+| `-SkipCheck` | Do not run `ow2ds_tool` at the end. |
+| `-Uninstall` | Remove the mod (`uninstall.cmd` does this). Add `-RemoveUE4SS` to also remove UE4SS if the installer put it there. |
+
+### By hand
+
 1. Download `OW2DualSense-<version>.zip`.
 2. Unzip it over the game's root folder, the one that contains `Arkansas`:
 
@@ -94,6 +118,8 @@ The game has its own settings for adaptive triggers, light bar and rumble (`bCon
 
 ## Uninstall
 
+Double-click `uninstall.cmd` from the unzipped release, or do it by hand:
+
 Delete these from `Arkansas/Binaries/Win64/`:
 
 - `xinput1_4.dll`
@@ -123,6 +149,8 @@ The log is `ow2ds.log`, next to `xinput1_4.dll` in `Arkansas/Binaries/Win64/`. L
 **The game crashes at launch after installing UE4SS.** Remove UE4SS (keep the DLL); see the note in Install.
 
 ## Build from source
+
+Use the zip from the GitHub Actions build for playing. It is compiled with MSVC. The mingw-w64 cross build that `scripts/gate.sh` makes is for checking that the code compiles: Windows Defender's heuristics flagged its `ow2ds_tool.exe` as `Trojan:Win32/Bearfoos.A!ml` on the one PC it was tried on, and passed the MSVC build of the same source.
 
 You need `cmake`, `ninja`, `lua` (5.4) and `x86_64-w64-mingw32-g++` (mingw-w64). Then:
 

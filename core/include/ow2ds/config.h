@@ -1,8 +1,11 @@
 #pragma once
 
 #include "ow2ds/actuation.h"
+#include "ow2ds/bus_drive.h"
 #include "ow2ds/haptics_tuning.h"
 #include "ow2ds/output_state.h"
+#include "ow2ds/shot_kick.h"
+#include "ow2ds/ui_ticks.h"
 #include "ow2ds/wwise_probe.h"
 
 #include <cstdint>
@@ -14,6 +17,9 @@ namespace ow2ds {
 
 enum class HapticsMode : std::uint8_t { Audio, Classic, Off };
 enum class HapticsSource : std::uint8_t { Process, Endpoint, None };
+// mix: the gated capture alone. buses: the same, opened and closed by the
+// share of chosen Wwise buses in the game's mix (ow2ds/bus_drive.h).
+enum class HapticsDrive : std::uint8_t { Mix, Buses };
 
 struct Config {
     bool enabled = true;                  // [general] enabled
@@ -62,6 +68,14 @@ struct Config {
     // On while we find out which of the game's buses exist; it only logs.
     bool haptics_wwise_probe = true;                      // [haptics] wwise_probe
     std::vector<std::string> haptics_wwise_probe_buses = default_probe_buses();  // [haptics] wwise_probe_buses
+    // Mix until the IC has compared the two in play.
+    HapticsDrive haptics_drive = HapticsDrive::Mix;       // [haptics] drive
+    // Ours, from the probe on 2026-12-12: gunfire is on SFX, Impacts is its
+    // own bus, and no music bus was found, so music stays out by construction.
+    std::vector<std::string> haptics_drive_buses = {"SFX", "Impacts"};  // [haptics] drive_buses
+    BusDriveTuning haptics_bus_drive;                     // [haptics] drive_share_floor and the rest
+    UiTickTuning haptics_ui_ticks;                        // [haptics] ui_ticks and the rest
+    ShotKickTuning haptics_shot_kick;                     // [haptics] shot_kick and the rest
 
     // The game's own toggles as the Lua mod last mirrored them (design guide
     // O6: either one off means off). Runtime only: never read from or saved

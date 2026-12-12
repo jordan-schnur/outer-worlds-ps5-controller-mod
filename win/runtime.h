@@ -14,7 +14,9 @@
 #include "ow2ds/controller_state.h"
 #include "ow2ds/pipe_events.h"
 #include "ow2ds/presence_notifier.h"
+#include "ow2ds/rate_limit.h"
 #include "ow2ds/settings_protocol.h"
+#include "ow2ds/trigger_line_log.h"
 #include "ow2ds/rumble_requests.h"
 #include "ow2ds/xinput_map.h"
 
@@ -110,6 +112,8 @@ private:
     // for it; on success the state report stops asserting emulated rumble.
     std::unique_ptr<HapticsSender> start_haptics(Device& device, HidTransport& transport);
     std::string haptics_status();
+    void publish_shot(const Device& device, ShotTracker& tracker);
+    void log_latency();
     // Re-reads ow2ds.ini into the settings; the replies for the pipe.
     std::vector<std::string> reload_settings(const char* why);
     // Worker: about once a second, reloads ow2ds.ini if it changed on disk.
@@ -177,8 +181,13 @@ private:
     // Audio haptics; null unless [haptics] mode = audio. Created before the
     // threads start and never freed.
     HapticsShared* haptics_ = nullptr;
+    Rumble last_requested_{0, 0};  // under lock_
     // Worker only: the actuation method last written to the log, [left, right].
     ActuationMethod logged_method_[2]{};
+    // Pipe lines that change a trigger or pause the haptics, each logged once
+    // per change; a client that sends them in a loop is counted, not listed.
+    TriggerLineLog trigger_lines_;
+    RateLimit trigger_line_limit_{20, 10.0};
     // Worker only: bases for the status line's differences.
     std::uint64_t haptics_sent_base_ = 0;
     std::uint64_t haptics_failures_base_ = 0;

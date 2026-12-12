@@ -3,6 +3,7 @@
 #include "log.h"
 #include "wwise_api.h"
 
+#include "ow2ds/bus_drive.h"
 #include "ow2ds/wwise_probe.h"
 
 #include <atomic>
@@ -34,6 +35,17 @@ BusMeter g_meters[kMaxProbeBuses];
 std::atomic<std::uint32_t> g_faults{0};
 std::atomic<std::uint32_t> g_layout_mismatches{0};
 std::atomic<std::uint32_t> g_bad_pointers{0};
+// [haptics] drive = buses: which meters are the master and the selected
+// buses. Written once before g_drive_ready is set, read-only after.
+std::size_t g_master_slot = 0;
+std::size_t g_selected_slots[kMaxDriveBuses] = {};
+std::size_t g_selected_count = 0;
+std::atomic<bool> g_drive_ready{false};
+std::size_t g_ui_slot = 0;
+// QPC ticks of the master bus's latest callback, for the latency line.
+std::atomic<std::int64_t> g_master_qpc{0};
+std::atomic<bool> g_ui_ready{false};
+bool g_log_levels = true;
 
 // Audio thread. Copies the engine's vectors into locals first, so a bad
 // pointer faults here, inside the guard, rather than in noexcept code.
@@ -50,6 +62,11 @@ void meter(AkBusMeteringCallbackInfo* info) {
         return;
     }
     BusMeter& m = g_meters[slot - 1];
+    if (g_drive_ready.load(std::memory_order_acquire) && slot - 1 == g_master_slot) {
+        LARGE_INTEGER c{};
+        QueryPerformanceCounter(&c);
+        g_master_qpc.store(c.QuadPart, std::memory_order_relaxed);
+    }
     unsigned channels = info->channelConfig & 0xFFu;
     void* metering = info->pMetering;
     if (metering == nullptr || channels == 0 || channels > kMaxMeterChannels) {
@@ -239,7 +256,7 @@ bool watch(std::vector<Bus>& buses) {
                 log().write("wwise: %d of %u buses accepted; no more retries", count_registered(buses),
                             static_cast<unsigned>(buses.size()));
         }
-        if (s <= kDenseLogForS || s % kSparseLogEveryS == 0) log_levels(buses);
+        if (g_log_levels && (s <= kDenseLogForS || s % kSparseLogEveryS == 0)) log_levels(buses);
     }
 }
 
@@ -293,20 +310,32 @@ DWORD WINAPI probe_main(void* param) {
 }  // namespace
 
 void start_bus_probe(const Config& config) noexcept {
-    if (!config.haptics_wwise_probe) return;
-    // g_api is plain data the callback reads; a second start would rewrite it
-    // under live callbacks.
+    // g_api and the slot tables are plain data the callback and the capture
+    // thread read; a second start would rewrite them under live readers.
     static std::atomic<bool> started{false};
-    if (started.exchange(true)) return;
     try {
+        const BusPlan plan = plan_buses(config);
+        if (plan.names.empty() || started.exchange(true)) return;
         auto* buses = new std::vector<Bus>();
-        for (const std::string& name : config.haptics_wwise_probe_buses) {
-            if (buses->size() == kMaxProbeBuses) break;  // one meter each
-            buses->push_back({name, 0, false});
-        }
+        for (const std::string& name : plan.names) buses->push_back({name, 0, false});
+        g_log_levels = config.haptics_wwise_probe;
         g_api = resolve_wwise_api();
+        if (plan.master < plan.names.size() && !plan.selected.empty()) {
+            g_master_slot = plan.master;
+            for (std::size_t at : plan.selected) {
+                if (g_selected_count == kMaxDriveBuses) break;
+                g_selected_slots[g_selected_count++] = at;
+            }
+            g_drive_ready.store(true, std::memory_order_release);
+            if (plan.ui < plan.names.size()) {
+                g_ui_slot = plan.ui;
+                g_ui_ready.store(true, std::memory_order_release);
+            }
+        }
         HANDLE thread = CreateThread(nullptr, 0, &probe_main, buses, 0, nullptr);
         if (thread == nullptr) {
+            g_drive_ready.store(false, std::memory_order_release);
+            g_ui_ready.store(false, std::memory_order_release);
             log().write("wwise probe thread did not start (error %lu)", GetLastError());
             delete buses;
             return;
@@ -315,6 +344,42 @@ void start_bus_probe(const Config& config) noexcept {
     } catch (...) {
         log().write("wwise probe did not start");
     }
+}
+
+bool read_bus_drive(BusShareReading& out) noexcept {
+    if (!g_drive_ready.load(std::memory_order_acquire)) return false;
+    // Frame counts first: each meter stores its level before its count, so
+    // a count read here is never newer than the level read after it.
+    out.master_frames = g_meters[g_master_slot].frames();
+    out.master = g_meters[g_master_slot].latest_rms();
+    out.count = g_selected_count;
+    for (std::size_t i = 0; i < g_selected_count; ++i) {
+        const BusMeter& m = g_meters[g_selected_slots[i]];
+        out.selected_frames[i] = m.frames();
+        out.selected[i] = m.latest_rms();
+    }
+    return true;
+}
+
+double bus_level_age() noexcept {
+    const std::int64_t at = g_master_qpc.load(std::memory_order_relaxed);
+    if (at == 0) return -1.0;
+    static const double frequency = [] {
+        LARGE_INTEGER f{};
+        QueryPerformanceFrequency(&f);
+        return static_cast<double>(f.QuadPart);
+    }();
+    LARGE_INTEGER c{};
+    QueryPerformanceCounter(&c);
+    return static_cast<double>(c.QuadPart - at) / frequency;
+}
+
+bool read_ui_bus(float& peak, std::uint32_t& ui_frames, std::uint32_t& master_frames) noexcept {
+    if (!g_ui_ready.load(std::memory_order_acquire)) return false;
+    master_frames = g_meters[g_master_slot].frames();
+    ui_frames = g_meters[g_ui_slot].frames();
+    peak = g_meters[g_ui_slot].latest_peak();
+    return true;
 }
 
 }  // namespace ow2ds::win

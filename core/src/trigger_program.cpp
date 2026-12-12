@@ -140,10 +140,14 @@ void TriggerProgram::on_report(bool down, double now) {
         if (down) {
             phase_ = Phase::Firing;
             since_ = now;
+            ++presses_;
+            pressed_at_ = now;
         }
         break;
     case Phase::Firing:
         if (down) break;
+        ++releases_;
+        released_at_ = now;
         if (spec_.mode == FeelMode::Charge || spec_.mode == FeelMode::BurstCharge) {
             phase_ = Phase::Released;
             since_ = now;

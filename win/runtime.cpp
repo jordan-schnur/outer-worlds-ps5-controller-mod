@@ -1,5 +1,8 @@
 #include "runtime.h"
 
+#include <cmath>
+#include <cstring>
+
 #include "audio_capture.h"
 #include "bus_probe.h"
 #include "haptics.h"
@@ -237,9 +240,17 @@ PadSnapshot Runtime::snapshot() const noexcept {
 void Runtime::set_rumble(const XInputVibration& vibration) noexcept {
     const double now = now_seconds();
     AcquireSRWLockExclusive(&lock_);
+    const Rumble before = last_requested_;
     last_vibration_ = vibration;
-    rumble_.request(game_rumble(vibration), now);
+    last_requested_ = game_rumble(vibration);
+    rumble_.request(last_requested_, now);
+    const Rumble requested = last_requested_;
     ReleaseSRWLockExclusive(&lock_);
+    // For the latency line: when the game asked for a new level, so the
+    // sender can time the report that first carries it. Games repeat the
+    // same request every frame; only a change counts.
+    if (haptics_ != nullptr && (requested.low != before.low || requested.high != before.high))
+        haptics_->note_rumble_request(requested, now);
 }
 
 Rumble Runtime::game_rumble(const XInputVibration& vibration) const noexcept {
@@ -423,6 +434,7 @@ void Runtime::worker_loop() {
     // After transport, so it is destroyed (and its thread stopped) before the
     // transport it writes through.
     std::unique_ptr<HapticsSender> haptics;
+    ShotTracker shot(start_config_.haptics_shot_kick);
     std::unique_ptr<AudioCapture> capture;
     if (haptics_ != nullptr) {
         capture = AudioCapture::start(*haptics_, start_config_.haptics_source,
@@ -544,9 +556,11 @@ void Runtime::worker_loop() {
 
         now = now_seconds();
         if (drain(device, now)) prepare_exit_report(device, *transport);
+        if (haptics_ != nullptr && haptics) publish_shot(device, shot);
         if (haptics_ != nullptr) {
             haptics_->set_rumble(device.effective_rumble(now));
             haptics_->paused.store(device.haptics_silenced(), std::memory_order_relaxed);
+            haptics_->ui_ticks_allowed.store(device.ui_ticks_allowed(), std::memory_order_relaxed);
             haptics_->set_gain(device.haptics_gain_override().value_or(device.config().haptics_gain));
         }
         if (haptics && haptics->failed()) {
@@ -562,6 +576,7 @@ void Runtime::worker_loop() {
         if (now >= next_status) {
             const std::uint64_t calls = answers_for(true);
             log_status(device.stats(), status_base, calls - status_calls_base, haptics_status());
+            log_latency();
             status_base = device.stats();
             status_calls_base = calls;
             next_status = now + kStatusInterval;
@@ -572,10 +587,19 @@ void Runtime::worker_loop() {
 std::unique_ptr<HapticsSender> Runtime::start_haptics(Device& device, HidTransport& transport) {
     if (haptics_ == nullptr) return nullptr;
     std::string why;
+    // The source allocates; without memory for it this connection keeps
+    // classic rumble rather than ending the worker.
+    std::unique_ptr<FrameSource> source;
+    try {
+        source = make_game_source(*haptics_);
+    } catch (...) {
+        log().write("audio haptics unavailable (out of memory); classic rumble for this connection");
+        return nullptr;
+    }
     std::unique_ptr<HapticsSender> sender =
         transport.connection() == Connection::Bluetooth
-            ? start_bluetooth_sender(transport, make_game_source(*haptics_), *haptics_, why)
-            : start_usb_sender(transport.info(), make_game_source(*haptics_), *haptics_, why);
+            ? start_bluetooth_sender(transport, std::move(source), *haptics_, why)
+            : start_usb_sender(transport.info(), std::move(source), *haptics_, why);
     if (!sender) {
         log().write("audio haptics unavailable (%s); classic rumble for this connection",
                     why.c_str());
@@ -590,23 +614,67 @@ std::unique_ptr<HapticsSender> Runtime::start_haptics(Device& device, HidTranspo
     return sender;
 }
 
+void Runtime::publish_shot(const Device& device, ShotTracker& tracker) {
+    // The fire trigger is R2.
+    const TriggerProgram& p = device.program(false);
+    ShotInputs in;
+    in.presses = p.presses();
+    in.releases = p.releases();
+    in.pressed_at = p.pressed_at();
+    in.released_at = p.released_at();
+    in.firing = p.phase() == TriggerProgram::Phase::Firing;
+    in.feel = p.feel();
+    in.has_feel = p.has_feel();
+    // Empty, reloading, rechambering and holstered arrive as an Off base,
+    // under which the program never fires; these cover the rest.
+    in.allowed = !device.haptics_paused() && device.ui_ticks_allowed();
+    in.now = now_seconds();
+    if (const auto train = tracker.update(in)) haptics_->shot.store(*train);
+}
+
+void Runtime::log_latency() {
+    if (haptics_ == nullptr) return;
+    const LatencyStat::Summary c = haptics_->capture_age.take();
+    const LatencyStat::Summary r = haptics_->ring_wait.take();
+    const LatencyStat::Summary b = haptics_->bus_age.take();
+    const LatencyStat::Summary g = haptics_->rumble_delay.take();
+    const LatencyStat::Summary k = haptics_->kick_delay.take();
+    if (c.count + r.count + b.count + g.count + k.count == 0) return;
+    log().write("latency ms (mean/max, count): capture %.1f/%.1f %llu, ring %.1f/%.1f %llu, "
+                "bus levels %.1f/%.1f %llu, rumble request to report %.1f/%.1f %llu, "
+                "fire press to report %.1f/%.1f %llu",
+                c.mean_ms, c.max_ms, static_cast<unsigned long long>(c.count), r.mean_ms, r.max_ms,
+                static_cast<unsigned long long>(r.count), b.mean_ms, b.max_ms,
+                static_cast<unsigned long long>(b.count), g.mean_ms, g.max_ms,
+                static_cast<unsigned long long>(g.count), k.mean_ms, k.max_ms,
+                static_cast<unsigned long long>(k.count));
+}
+
 std::string Runtime::haptics_status() {
     if (haptics_ == nullptr) return {};
     const std::uint64_t sent = haptics_->sent.load();
     const std::uint64_t failures = haptics_->write_failures.load();
     const std::uint64_t open = haptics_->gate_open_frames.exchange(0);
     const std::uint64_t frames = haptics_->gate_frames.exchange(0);
-    char text[320];
+    const std::uint64_t drive_open = haptics_->drive_open_frames.exchange(0);
+    const std::uint64_t drive_frames = haptics_->drive_frames.exchange(0);
+    const std::uint64_t ui_ticks = haptics_->ui_ticks.exchange(0);
+    char drive[64] = "";
+    if (drive_frames != 0)
+        std::snprintf(drive, sizeof(drive), ", buses open %.0f%%, %llu ui ticks",
+                      100.0 * static_cast<double>(drive_open) / static_cast<double>(drive_frames),
+                      static_cast<unsigned long long>(ui_ticks));
+    char text[360];
     std::snprintf(
         text, sizeof(text),
         "; haptics: %llu sent, underruns %llu with signal and %llu in silence, %llu write "
-        "failures, peak %.3f, gate open %.0f%%, fatigue gain %.2f%s",
+        "failures, peak %.3f, gate open %.0f%%%s, fatigue gain %.2f%s",
         static_cast<unsigned long long>(sent - haptics_sent_base_),
         static_cast<unsigned long long>(haptics_->underruns_signal.exchange(0)),
         static_cast<unsigned long long>(haptics_->underruns_silent.exchange(0)),
         static_cast<unsigned long long>(failures - haptics_failures_base_),
         static_cast<double>(haptics_->take_peak()),
-        frames == 0 ? 0.0 : 100.0 * static_cast<double>(open) / static_cast<double>(frames),
+        frames == 0 ? 0.0 : 100.0 * static_cast<double>(open) / static_cast<double>(frames), drive,
         static_cast<double>(HapticsShared::load_float(haptics_->fatigue_bits)),
         haptics_->paused.load() ? ", paused" : "");
     haptics_sent_base_ = sent;
@@ -629,15 +697,22 @@ bool Runtime::drain(Device& device, double now) {
     for (const auto& e : events) {
         if (e) {
             device.apply(*e, now);
-            if (const auto* f = std::get_if<TriggerFeelCommand>(&*e)) {
-                const char* side = f->side == TriggerSide::Left    ? "left"
-                                   : f->side == TriggerSide::Right ? "right"
-                                                                   : "both";
-                log().write("%s trigger feel: %s", side,
-                            f->spec ? describe_feel(*f->spec).c_str() : "off");
+            if (const auto text = trigger_lines_.note(*e)) {
+                std::uint64_t unlogged = 0;
+                // A line that is not logged is forgotten, so that state is logged when
+                // it next arrives instead of being taken as already known.
+                if (!trigger_line_limit_.allow(now, unlogged)) trigger_lines_.forget();
+                else {
+                    if (unlogged > 0)
+                        log().write("%s (%llu trigger lines before it not logged)", text->c_str(),
+                                    static_cast<unsigned long long>(unlogged));
+                    else
+                        log().write("%s", text->c_str());
+                }
             }
         } else {
             device.client_disconnected(now);
+            trigger_lines_.forget();
             log().write("pipe client disconnected; triggers and light bar reset");
         }
     }

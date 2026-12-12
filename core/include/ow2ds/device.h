@@ -132,6 +132,9 @@ public:
     bool haptics_silenced() const noexcept {
         return haptics_paused_ || !config_.effects || !config_.game_rumble;
     }
+    // The UI ticks ignore the pause (they are wanted in menus) but not the
+    // switches that turn haptics off.
+    bool ui_ticks_allowed() const noexcept { return config_.effects && config_.game_rumble; }
     std::optional<float> haptics_gain_override() const noexcept { return haptics_gain_; }
 
     // The game's rumble after the timeout, whichever way it is delivered.

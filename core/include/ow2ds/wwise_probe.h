@@ -58,12 +58,22 @@ public:
     // kMaxMeterChannels. Every call counts as a callback.
     void record(const float* peak, const float* rms, unsigned channels) noexcept;
     Reading take() noexcept;
+    // For [haptics] drive = buses, independent of take(): the loudest
+    // channel's RMS in the last callback (0 when it gave none) and the
+    // number of callbacks since start, which only grows. latest_peak() likewise,
+    // for the UI ticks.
+    float latest_rms() const noexcept { return latest_rms_.load(std::memory_order_relaxed); }
+    float latest_peak() const noexcept { return latest_peak_.load(std::memory_order_relaxed); }
+    std::uint32_t frames() const noexcept { return frames_.load(std::memory_order_acquire); }
 
 private:
     std::atomic<float> peak_{0.0f};
     std::atomic<float> rms_{0.0f};
     std::atomic<std::uint32_t> callbacks_{0};
     std::atomic<unsigned> channels_{0};
+    std::atomic<float> latest_rms_{0.0f};
+    std::atomic<float> latest_peak_{0.0f};
+    std::atomic<std::uint32_t> frames_{0};
 };
 
 struct BusLevelReport {

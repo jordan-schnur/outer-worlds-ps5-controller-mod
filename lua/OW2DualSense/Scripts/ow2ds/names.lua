@@ -24,6 +24,8 @@ M.paths = {
   trigger_asset = "/Game/Blueprints/Player/ForceFeedback/AdaptiveTriggers/AdaptiveTriggerProfiles.AdaptiveTriggerProfiles",
   -- Content of the ArkansasDualSenseFeatures plugin; the plugin's mount point is assumed to be its name.
   lightbar_asset = "/ArkansasDualSenseFeatures/ArkansasLightBar_DA.ArkansasLightBar_DA",
+  -- Only with dev_give on (docs/lua-mod.md, "Giving items"). Arkansas.hpp:35461 UScripts; dump 160310 (the default object).
+  scripts_library = "/Script/Arkansas.Default__Scripts",
   global_ui_data = "/Game/UI/GlobalUIData.GlobalUIData",                                   -- dump: class /Script/Arkansas.GlobalUIData
 }
 
@@ -116,6 +118,11 @@ M.callable = {
   GetCurrentToxicity = { "MedKitComponent", "float" },
   IsRechambering = { "Weapon", "bool" },  -- Arkansas.hpp:39748; dump 74683, 74684: ReturnValue (bool) is its only parameter
 }
+
+-- The only UFunction ever called with arguments, and only with dev_give on. UScripts is a UScriptLibrary,
+-- so it is called on its default object. Arkansas.hpp:35568 GiveItemToPlayer(TSubclassOf<UItem> Item, int32 Count);
+-- dump 71203-71205: a Function with a ClassProperty "Item" and an IntProperty "Count", no other parameter.
+M.give = { library = "Scripts", fn = "GiveItemToPlayer" }
 
 -- Class-name fragments looked for in a class chain read from the game.
 M.chain = {

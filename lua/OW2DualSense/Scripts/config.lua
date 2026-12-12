@@ -20,6 +20,8 @@ return {
   probe = false,      -- write numbered reports of what the game exposes: F8, or 20 s after the player appears
   -- probe_path = "C:\\Users\\you\\Desktop\\ow2ds_probe.txt",  -- first report; later ones get _2, _3 ...; default: next to the mod
 
+  dev_give = false,   -- developer console command ow2ds_give <name> [count]: adds a test item to your inventory. CHANGES THE SAVE: use a separate save (docs/lua-mod.md, "Giving items")
+
   log_level = "info", -- debug | info | warn | error | off
   poll_ms = 250,      -- how often the game is read, 50-5000
 

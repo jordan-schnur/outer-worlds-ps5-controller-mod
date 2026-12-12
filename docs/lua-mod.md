@@ -33,7 +33,8 @@ Run 4 crashed the game about a second after the player loaded in: an access viol
 | `Scripts/ow2ds/game_settings.lua` | Which of the game's own controller toggles to follow, and the `set game.*` lines for them. Pure. |
 | `Scripts/ow2ds/glyph_swap.lua`, `glyph_auto.lua` | Preconditions, already-swapped detection and restore plan for the icon swap; the retry schedule, the re-apply decision and the manual-restore suppression. Pure. |
 | `Scripts/ow2ds/tabledump.lua`, `probe_logic.lua`, `settings.lua`, `log.lua`, `pipe.lua` | Report text, report paths and caps, config, logging, the pipe client. Pure. |
-| `Scripts/ow2ds/game.lua` | The only reader of game objects, and the only writer (`game.set`). |
+| `Scripts/ow2ds/game.lua` | The only reader of game objects, and the only writer: `game.set` (the icon swap) and `game.give` (the `dev_give` command). |
+| `Scripts/ow2ds/give.lua` | The `ow2ds_give` console command: item short names, argument checks, and the decision to try. Built only with `dev_give` on. |
 | `Scripts/ow2ds/glyphs.lua`, `probe.lua` | The icon swap; the read-only probe. |
 
 ## Access paths, with evidence
@@ -136,7 +137,7 @@ return {
 
 ## Staging and flags
 
-`config.lua` has `data`, `triggers`, `trigger_feel` (default false; part of stage b) and `beam_continuous` (default true; inside `trigger_feel`), `release`, `lightbar`, `pause`, `pause_cinematic`, `rechamber`, `lightbar_poison` and `lightbar_medkit` (default true), `block_feel` (default false), `glyphs`, `game_settings` (default false), `probe`, `load_assets_in_game` (default false) and `settle_seconds` (default 5). At 5, 10, 15, 20 and 25 seconds after start the stages activate: (a) read the data file and write `ow2ds_data_<n>.txt` (and, if `load_assets_in_game`, load the assets); (b) read the weapon and send trigger lines; (c) release both triggers when reloading, holstered, dead, or with no settled player, and the fire trigger when the magazine is empty; (d) light bar; (e) the icon swap, which has no delay and no wait for the probe: it runs from the first poll (see The icon swap); (f) at 25 seconds, the game's own toggles, read every 2 seconds. The controller is watched from 5 seconds, so the world has settled by the time stage (b) starts. The triggers are scaled and capped by the DLL.
+`config.lua` has `data`, `triggers`, `trigger_feel` (default false; part of stage b) and `beam_continuous` (default true; inside `trigger_feel`), `release`, `lightbar`, `pause`, `pause_cinematic`, `rechamber`, `lightbar_poison` and `lightbar_medkit` (default true), `block_feel` (default false), `glyphs`, `game_settings` (default false), `probe`, `dev_give` (default false; the console command `ow2ds_give`, see "Giving items"), `load_assets_in_game` (default false) and `settle_seconds` (default 5). At 5, 10, 15, 20 and 25 seconds after start the stages activate: (a) read the data file and write `ow2ds_data_<n>.txt` (and, if `load_assets_in_game`, load the assets); (b) read the weapon and send trigger lines; (c) release both triggers when reloading, holstered, dead, or with no settled player, and the fire trigger when the magazine is empty; (d) light bar; (e) the icon swap, which has no delay and no wait for the probe: it runs from the first poll (see The icon swap); (f) at 25 seconds, the game's own toggles, read every 2 seconds. The controller is watched from 5 seconds, so the world has settled by the time stage (b) starts. The triggers are scaled and capped by the DLL.
 
 ## The icon swap
 
@@ -155,6 +156,54 @@ The small report `ow2ds_glyphs_<n>.txt` is written only when a swap or restore i
 **Possible second icon source (found by reading, not acted on).** In `Arkansas.hpp`, `UKeyBindsMenuWidget` (line 27671) shows a controller layout picture chosen on its own: soft textures `XBGamepadTexture`, `PSGamepadTexture`, `GPGamepadTexture` (27673-27675), `CurrentGamepadTexture` and `CurrentGamepadImage` (27833-27834), `SelectedLayout` (27829), `GamePadLayoutOptions` (27720), `ToggleGamepadBindingDisplay`. The assets `T_UI_Settings_ControllerMappings_PS5` and `_Xbox` exist in the dump. `UKeybindDialogBoxWidget` (27849) has `XboxButtonReplacement` and `Ps5ButtonReplacement` text (27859-27860). The enum `EGamepadIconType { XBOX, PS5 }` (`Arkansas_enums.hpp:2697`) and the integer setting `/Game/UI/Menus/SettingsMenu/Subsystem/UISettings/GamepadGlyphSet` (the `HotkeyIcons` user setting) probably choose among these; nothing in the headers ties them to `GlobalUIData`, so the swap will not change them. `UIndianaGlobals` (25610) holds the same `GlobalUIData` object, not another icon source. Unverified which of these the menus read.
 
 **The mod's only game writes** are the swap and its restore, both `game.set` on the property `XboxControllerData`. `game.set` refuses any other property name, an invalid object, a default object, a class that cannot be reflected, a property that is not a reflected `ObjectProperty`, and a value that is not a valid object. A test checks the source for exactly one assignment to a game object.
+
+## Giving items (`dev_give`)
+
+A developer command for putting test items (a tactical rifle, a med kit) into the inventory of a save that does not have them, to try the trigger and light bar features. **Off by default** (`dev_give = false` in `config.lua`). With it off nothing is registered, `give.lua` is not loaded and the item library is never looked up.
+
+**This changes the save.** The item stays in the inventory when the game saves. Use a separate save (copy the save slot, or start a throwaway character) and do not carry it into a real playthrough. There is no un-give command; to undo it, drop or sell the item in the inventory, or load a save from before. Turning `dev_give` off removes the command but does not remove items already given.
+
+### Use
+
+Set `dev_give = true`, start the game, wait until you are in the world (the log shows `stage active` lines and the settle period of 5 s has passed). Open the UE4SS console (ConsoleEnabler and ConsoleCommands are already enabled on the IC's install) and type:
+
+```text
+ow2ds_give tactical_rifle
+ow2ds_give inhaler 5
+ow2ds_give list
+```
+
+| Name | Item |
+|---|---|
+| `tactical_rifle` | `Weapon_MR_Tactical_BASE_C`, the tactical marksman rifle |
+| `sniper` | `Weapon_SR_Accurate_BASE_C`, semi-automatic sniper |
+| `shotgun` | `Weapon_SG_Pump_BASE_C`, pump shotgun |
+| `smg` | `Weapon_SMG_WildSpray_BASE_C` |
+| `charge` | `Weapon_PI_Goo_BASE_C`, goo pistol (fire mode `Charge`) |
+| `charge_rifle` | `Weapon_MR_Standard_BASE_C`, standard marksman rifle (fire mode `Charge`) |
+| `inhaler` | `InhalerCharge_Crafting_C`, an inhaler charge (a `UInhalerChargeItem`, the player's med kit resource) |
+
+The count is a whole number from 1 to 99 (default 1). Unknown names and bad counts are refused with a message on the console. The result of each give (one line each, `give: <name> x<count>: ok` or `failed (<reason>)` or `refused (<reason>)`) is in the mod log, not on the console, because the work runs later on the game thread.
+
+### How it works
+
+`UScripts::GiveItemToPlayer(TSubclassOf<UItem> Item, int32 Count)` (`Arkansas.hpp` 35568; dump line 71203, a reflected `Function` with a `ClassProperty Item` and an `IntProperty Count`), called on the library's default object `/Script/Arkansas.Default__Scripts` (dump 160310). Chosen over the two inventory-component candidates because it needs no inventory component: `UInventoryComponent::GiveItemToPlayer` is a member of whichever component it is called on (the player's, a corpse's, a container's), so using it would first need a read to find the player's component, which is one more guarded access that can go wrong. `AddItemDebug(FName, uint32)` was rejected because what the `FName` names (an asset name, a class name, a row key) is not in the headers or the dump. The script-library function takes the class itself, so nothing is guessed about names.
+
+The path, in order: the console handler returns at once and posts the work to the game thread (`ExecuteInGameThread`; if that is missing the command is not registered). On the game thread `give.lua` checks the settle guard (`world_ready`) again, finds the player controller and reads `Pawn` through `game.read` (breadcrumb `give.pawn`), then calls `game.give`, which has its own steps: `give.cdo` (the library object), `give.class` (the item class), `give.load` (only if the class is not yet loaded), and `give.call` (the one call). Every object is checked with `is_real` and `IsValid`; the library's reflected function list must contain `GiveItemToPlayer`; the item path must come from the allowlist in `give.lua` and look like a blueprint class path; the library object must be a `Default__Scripts` object. A step that killed a previous run is on the denylist and is skipped, like every other step. Nothing calls it automatically.
+
+### Which "med kit" the light bar's `MedKit` state means
+
+Evidence points at the player's own inhaler, not Inez's thrown med kit; moderate confidence (about 75%), no direct proof, because no header or asset links the light bar state to a trigger. For the player: `AIndianaPlayerCharacter::MedKitComponent` (`UMedKitComponent`, `Arkansas.hpp` 9994, 28870) holds the dose animations (`SingleDoseMontage`, `DoubleDoseMontage`), the toxicity meter and `PercentToHealCompanions`; `UEquipmentComponent` has `OnMedKitUsedDelegate` and `MedKitConsumableSlots`; the stats `MedKitHealAmount_Stat` and `MedKitDrugDuration_Stat` and the UI `MedInhaler` assets all say "med kit" for the inhaler. For Inez: the throwable is `Projectile_Medkit_Inez`, `Medkit_Inez_Throwable` and `BP_Inez_MedKit`, with its own stat `MedKitCompanionHealAmount_Stat`; it is a companion ability, and the light bar belongs to the player's controller. The `MedKit` state is a fast rainbow (`ColorCycleDuration` 0.2 s), which fits a short "dose taken" cue. The mod already shows it from a rise in `GetCurrentToxicity` (T33), which is the player's inhaler. To test it, `ow2ds_give inhaler 5` and use the inhaler.
+
+### Risks and what is not verified
+
+- **Not run in the game.** The tests use fakes. Whether `GiveItemToPlayer` on `Default__Scripts` behaves when called from Lua is unverified: the dump shows the function is reflected, not what it does with no world-context parameter (it presumably finds the player's inventory itself, as quest scripts call it with only an item and a count).
+- **Passing a class from Lua.** The class object is passed as the `TSubclassOf` argument. This is how UE4SS passes class parameters, but it has not been tried with this game.
+- **Loading.** A class is looked up with `StaticFindObject`. The tactical rifle was loaded in the run 5 dump; the sniper, shotgun, SMG and the goo pistol were not (they appear in the pak index only). If a class is not loaded the mod tries `LoadAsset(path)` once, then looks again. `LoadAsset` did not work for the two data assets (run 7), so this may refuse with `class not loaded`; the fix is to equip or find one such weapon first (loading its class), or to add a different load path in a later task.
+- **Console arguments.** The handler expects `Parameters` to hold the arguments after the command word, and also accepts the command word itself as the first entry. Unverified against this UE4SS build.
+- **The `inhaler` item.** `InhalerCharge_Crafting` is the only non-test inhaler charge class in the dump that is not Inez's experimental one; that it is the charge the game's inhaler consumes is a guess from the header (`UInhalerChargeItem`, `ChargeAmount`) and the path.
+- **Weight, slots and quest flags.** The item arrives through the same function quest scripts use, so it should behave like a normal pickup; whether the notification and pickup sound play is unknown.
+- **If the game dies in a step**, the next start names the step in the log (`give.cdo`, `give.class`, `give.load`, `give.call`) and denies it. Delete `ow2ds_denylist.txt` to re-enable it. Do not use the command on a save you care about until it has run once on a separate save.
 
 ## Run the tests
 

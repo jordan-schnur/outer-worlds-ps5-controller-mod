@@ -25,7 +25,7 @@ local function start()
   if not chunk then L.warn("config.lua not found next to main.lua; using defaults") end
 
   local ue = {}
-  for _, n in ipairs{ "FindFirstOf", "FindAllOf", "StaticFindObject", "LoadAsset", "LoopAsync", "ExecuteInGameThread", "RegisterKeyBind" } do
+  for _, n in ipairs{ "FindFirstOf", "FindAllOf", "StaticFindObject", "LoadAsset", "LoopAsync", "ExecuteInGameThread", "RegisterKeyBind", "RegisterConsoleCommandHandler" } do
     ue[n] = _G[n]
   end
   ue.Key = _G.Key
@@ -212,7 +212,7 @@ local function start()
       -- world has settled. While it has not, the triggers are held released (the game's level-transition reason).
       -- The controller is watched from the time the data stage would start (5 s), so that the world has
       -- settled by the time the first stage that reads below it activates.
-      local needs_world = now - start_time >= 5 and (cfg.release or cfg.triggers or cfg.lightbar or cfg.game_settings or cfg.pause or cfg.block_feel or (watch and not watch.fired))
+      local needs_world = now - start_time >= 5 and (cfg.release or cfg.triggers or cfg.lightbar or cfg.game_settings or cfg.pause or cfg.block_feel or cfg.dev_give or (watch and not watch.fired))
       local pc, pc_id
       if needs_world then pc, pc_id = game.controller() end
       world_ready = needs_world and settle:observe(now, pc_id) or false
@@ -307,6 +307,29 @@ local function start()
     end)
   end
   if cfg.glyphs and glyphs then bind_key("F7", "glyphs: press F7 to restore the Xbox icons (again to swap)", function() glyphs.toggle(report_dir) end) end
+
+  -- Developer command. Not built at all unless dev_give is on. It runs only when the player types it, hops to the
+  -- game thread, and re-checks the settle guard there (docs/lua-mod.md, "Giving items").
+  if cfg.dev_give then
+    if type(ue.RegisterConsoleCommandHandler) == "function" and type(ue.ExecuteInGameThread) == "function" then
+      local give = require("ow2ds.give").new{
+        game = game, log = L,
+        ready = function() return world_ready end,
+        on_game_thread = function(fn)
+          return pcall(ue.ExecuteInGameThread, function() local ok, err = pcall(fn); bc:idle(); if not ok then L.once("error", "give: " .. tostring(err)) end end)
+        end,
+      }
+      local ok, err = pcall(ue.RegisterConsoleCommandHandler, "ow2ds_give", function(_, params, out)
+        local hok, reply = pcall(function() return give:handle(params) end)
+        if not hok then L.once("error", "give: " .. tostring(reply)); reply = "error; see the mod log" end
+        if out ~= nil then pcall(function() out:Log(reply) end) end
+        return true
+      end)
+      if ok then L.warn("dev_give is ON: the console command ow2ds_give adds items to your inventory and changes your save. Use a separate save.") else L.warn("RegisterConsoleCommandHandler ow2ds_give failed: " .. tostring(err)) end
+    else
+      L.warn("dev_give is on but RegisterConsoleCommandHandler or ExecuteInGameThread is not available; the command is not registered")
+    end
+  end
 
   L.info(("started (data=%s triggers=%s trigger_feel=%s release=%s lightbar=%s pause=%s rechamber=%s block_feel=%s glyphs=%s game_settings=%s probe=%s); stages activate 5 s apart; the glyph swap starts at once"):format(
     tostring(cfg.data), tostring(cfg.triggers), tostring(cfg.trigger_feel), tostring(cfg.release), tostring(cfg.lightbar), tostring(cfg.pause), tostring(cfg.rechamber), tostring(cfg.block_feel), tostring(cfg.glyphs), tostring(cfg.game_settings), tostring(cfg.probe)))

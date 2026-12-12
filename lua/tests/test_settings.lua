@@ -37,4 +37,5 @@ H.eq(settings.resolve{}.rechamber, true, "rechamber on by default"); H.eq(settin
 H.eq(settings.resolve{}.lightbar_poison, true, "poison on"); H.eq(settings.resolve{}.lightbar_medkit, true, "med kit on"); H.eq(settings.resolve{ lightbar_medkit = false }.lightbar_medkit, false, "med kit off")
 H.eq(settings.resolve{}.block_feel, false, "block feel off by default"); H.eq(settings.resolve{ block_feel = true }.block_feel, true, "block feel can be turned on")
 H.eq(settings.resolve{}.beam_continuous, true, "beam continuous on"); H.eq(settings.resolve{ beam_continuous = false }.beam_continuous, false, "and off")
+H.eq(settings.resolve{}.dev_give, false, "dev_give off by default"); H.eq(settings.resolve{ dev_give = true }.dev_give, true, "dev_give can be turned on"); H.eq(settings.resolve{ dev_give = "yes" }.dev_give, false, "non-boolean dev_give ignored")
 H.done("settings")

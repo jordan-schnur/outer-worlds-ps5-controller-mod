@@ -32,6 +32,9 @@ M.DEFAULTS = {
   -- tested it: a new read of a game object (docs/settings-integration.md).
   game_settings = false,
   probe = false,
+  -- Developer command ow2ds_give (docs/lua-mod.md, "Giving items"): adds an item to the player's inventory, which
+  -- changes the save. Off: nothing is registered and nothing is looked up.
+  dev_give = false,
   probe_path = nil,
   log_level = "info",
   poll_ms = 250,
@@ -52,7 +55,7 @@ function M.resolve(user)
   for k, v in pairs(M.DEFAULTS) do s[k] = v end
   if type(user) ~= "table" then return s end
 
-  for _, k in ipairs{ "data", "triggers", "release", "trigger_feel", "beam_continuous", "lightbar", "pause", "pause_cinematic", "rechamber", "lightbar_poison", "lightbar_medkit", "block_feel", "glyphs", "game_settings", "probe", "load_assets_in_game" } do
+  for _, k in ipairs{ "data", "triggers", "release", "trigger_feel", "beam_continuous", "lightbar", "pause", "pause_cinematic", "rechamber", "lightbar_poison", "lightbar_medkit", "block_feel", "glyphs", "game_settings", "probe", "dev_give", "load_assets_in_game" } do
     if type(user[k]) == "boolean" then s[k] = user[k] end
   end
   if type(user.probe_path) == "string" and user.probe_path ~= "" then s.probe_path = user.probe_path end

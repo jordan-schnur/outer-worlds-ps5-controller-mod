@@ -38,6 +38,7 @@ local function start()
   bc:start()
 
   local state = require("ow2ds.state").new{ default_lightbar = cfg.default_lightbar }
+  local mirror = require("ow2ds.game_settings").new()
   local poller = require("ow2ds.poller").new()
   local game = require("ow2ds.game").new{ ue = ue, log = L, bc = bc, clock = os.clock, trigger_feel = cfg.trigger_feel }
   local tabledump = require("ow2ds.tabledump")
@@ -51,6 +52,7 @@ local function start()
     on_connect = function(p)
       p:send("hello 1")
       for _, line in ipairs(state:replay()) do p:send(line) end
+      for _, line in ipairs(mirror:replay()) do p:send(line) end
     end,
   }
 
@@ -61,6 +63,7 @@ local function start()
     { id = "triggers", enabled = cfg.triggers, after = 10 },
     { id = "release", enabled = cfg.release, after = 15 },
     { id = "lightbar", enabled = cfg.lightbar, after = 20 },
+    { id = "game_settings", enabled = cfg.game_settings, after = 25 },
     -- No delay: the swap must beat the menus (see glyph_auto.lua).
     { id = "glyphs", enabled = cfg.glyphs, after = 0 },
   }, start_time)
@@ -162,6 +165,22 @@ local function start()
     end
   end
 
+  -- The game's toggles change only in its menu, so a slow read is enough.
+  local GAME_SETTINGS_SECONDS = 2
+  local last_game_settings = nil
+  local function stage_game_settings()
+    local r = game.group_game_settings()
+    if not r then L.once("info", "game settings: the game's settings object is not there yet"); return end
+    local out = mirror:observe(r)
+    if #out.baseline > 0 then
+      local parts = {}
+      for _, f in ipairs(out.baseline) do parts[#parts + 1] = f .. "=" .. tostring(r[f]) end
+      L.info("game settings: first reading " .. table.concat(parts, " ") .. "; each row is followed once you change it in the game's menu")
+    end
+    for _, f in ipairs(out.started) do L.info("game settings: you changed " .. f .. " in the game's menu; following it from now on") end
+    for _, line in ipairs(out.lines) do L.info("game settings: " .. line); pipe:send(line) end
+  end
+
   local ROTATION = { "release", "weapon", "release", "lightbar" }
   local tick_n = 0
   local last_keepalive = os.clock()
@@ -187,7 +206,7 @@ local function start()
       -- world has settled. While it has not, the triggers are held released (the game's level-transition reason).
       -- The controller is watched from the time the data stage would start (5 s), so that the world has
       -- settled by the time the first stage that reads below it activates.
-      local needs_world = now - start_time >= 5 and (cfg.release or cfg.triggers or cfg.lightbar or (watch and not watch.fired))
+      local needs_world = now - start_time >= 5 and (cfg.release or cfg.triggers or cfg.lightbar or cfg.game_settings or (watch and not watch.fired))
       local pc, pc_id
       if needs_world then pc, pc_id = game.controller() end
       world_ready = needs_world and settle:observe(now, pc_id) or false
@@ -205,6 +224,11 @@ local function start()
         if group == "release" and stager:active("release", now) then run_stage("release", function() merge(snap, game.group_release(pc)) end)
         elseif group == "weapon" and stager:active("triggers", now) then run_stage("triggers", function() merge(snap, game.group_weapon(pc)) end)
         elseif group == "lightbar" and stager:active("lightbar", now) then run_stage("lightbar", function() merge(snap, game.group_lightbar(pc)) end) end
+      end
+      if world_ready and stager:active("game_settings", now)
+          and (last_game_settings == nil or now - last_game_settings >= GAME_SETTINGS_SECONDS) then
+        last_game_settings = now
+        run_stage("game_settings", stage_game_settings)
       end
       if stager:active("lightbar", now) then
         local lb = game.data().lightbar
@@ -269,8 +293,8 @@ local function start()
   end
   if cfg.glyphs and glyphs then bind_key("F7", "glyphs: press F7 to restore the Xbox icons (again to swap)", function() glyphs.toggle(report_dir) end) end
 
-  L.info(("started (data=%s triggers=%s trigger_feel=%s release=%s lightbar=%s glyphs=%s probe=%s); stages activate 5 s apart; the glyph swap starts at once"):format(
-    tostring(cfg.data), tostring(cfg.triggers), tostring(cfg.trigger_feel), tostring(cfg.release), tostring(cfg.lightbar), tostring(cfg.glyphs), tostring(cfg.probe)))
+  L.info(("started (data=%s triggers=%s trigger_feel=%s release=%s lightbar=%s glyphs=%s game_settings=%s probe=%s); stages activate 5 s apart; the glyph swap starts at once"):format(
+    tostring(cfg.data), tostring(cfg.triggers), tostring(cfg.trigger_feel), tostring(cfg.release), tostring(cfg.lightbar), tostring(cfg.glyphs), tostring(cfg.game_settings), tostring(cfg.probe)))
 end
 
 local ok, err = pcall(start)

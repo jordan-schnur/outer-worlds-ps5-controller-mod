@@ -32,5 +32,11 @@ if(NOT CMAKE_CROSSCOMPILING)
   add_executable(ow2ds_tests ${OW2DS_TEST_SOURCES})
   target_include_directories(ow2ds_tests PRIVATE third_party/doctest)
   target_link_libraries(ow2ds_tests PRIVATE ow2ds_core)
+  if(MSVC)
+    # Tests read a temp directory from the environment; MSVC flags plain getenv as deprecated.
+    target_compile_definitions(ow2ds_tests PRIVATE _CRT_SECURE_NO_WARNINGS)
+  endif()
+  # test_settings checks docs/install.md against the settings table.
+  target_compile_definitions(ow2ds_tests PRIVATE OW2DS_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   add_test(NAME ow2ds_tests COMMAND ow2ds_tests)
 endif()

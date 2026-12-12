@@ -84,6 +84,47 @@ Config load_config(const std::wstring& dir, bool* created) noexcept {
     }
 }
 
+std::optional<std::string> read_text_file(const std::wstring& path) noexcept {
+    try {
+        return read_small_file(path);
+    } catch (...) {
+        return std::nullopt;
+    }
+}
+
+bool replace_text_file(const std::wstring& path, const std::string& text) noexcept {
+    try {
+        const std::wstring tmp = path + L".tmp";
+        HANDLE f = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                               FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (f == INVALID_HANDLE_VALUE) return false;
+        DWORD written = 0;
+        const BOOL ok = WriteFile(f, text.data(), static_cast<DWORD>(text.size()), &written, nullptr);
+        const BOOL flushed = ok && FlushFileBuffers(f);
+        CloseHandle(f);
+        if (!flushed || written != text.size()) {
+            DeleteFileW(tmp.c_str());
+            return false;
+        }
+        if (!MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+            const DWORD error = GetLastError();
+            DeleteFileW(tmp.c_str());
+            SetLastError(error);
+            return false;
+        }
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+std::uint64_t file_write_time(const std::wstring& path) noexcept {
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data)) return 0;
+    return (static_cast<std::uint64_t>(data.ftLastWriteTime.dwHighDateTime) << 32) |
+           data.ftLastWriteTime.dwLowDateTime;
+}
+
 std::string narrow(const std::wstring& s) {
     if (s.empty()) return {};
     const int n = WideCharToMultiByte(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0,

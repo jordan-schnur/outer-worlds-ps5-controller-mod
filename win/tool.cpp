@@ -5,6 +5,7 @@
 #include "haptics.h"
 #include "hid_transport.h"
 #include "pipe_server.h"
+#include "tool_config.h"
 #include "win_util.h"
 
 #include "ow2ds/command.h"
@@ -48,6 +49,8 @@ int usage() {
                  "ow2ds_tool %s\n"
                  "usage:\n"
                  "  ow2ds_tool list             DualSense devices found\n"
+                 "  ow2ds_tool config menu      change the settings in a full-screen menu (live\n"
+                 "                              while the game runs); also config list, get, set\n"
                  "  ow2ds_tool monitor          print input changes and battery (Ctrl+C stops)\n"
                  "  ow2ds_tool send [--hold]    apply protocol lines from stdin to the pad\n"
                  "  ow2ds_tool pipe             send protocol lines from stdin to a running game\n"
@@ -343,9 +346,11 @@ int trigger_feel(int argc, char** argv) {
     device.apply(*base, now_seconds());
     device.apply(*feel, now_seconds());
     pump(device, 0.05);
-    std::printf("%s + %s (strength scale %.2f). Pull the right trigger; each change of the\n"
-                "effect on it is printed with the time since the press.\n",
-                base_line.c_str(), feel_line.c_str(), static_cast<double>(config.trigger_strength_scale));
+    std::printf("%s + %s (strength scale %.2f, feel scale %.2f%s). Pull the right trigger; each\n"
+                "change of the effect on it is printed with the time since the press.\n",
+                base_line.c_str(), feel_line.c_str(), static_cast<double>(config.trigger_strength_scale),
+                static_cast<double>(config.trigger_feel_scale),
+                config.trigger_feel ? "" : "; [triggers] feel = no in ow2ds.ini: the base only");
     std::fflush(stdout);
 
     std::string shown;
@@ -606,6 +611,7 @@ int main(int argc, char** argv) {
         if (argc < 2) return usage();
         const std::string cmd = argv[1];
         if (cmd == "list" && argc == 2) return list();
+        if (cmd == "config") return config_main(argc, argv);
         if (cmd == "monitor" && argc == 2) return monitor();
         if (cmd == "send" && argc == 2) return send(false);
         if (cmd == "send" && argc == 3 && std::strcmp(argv[2], "--hold") == 0) return send(true);

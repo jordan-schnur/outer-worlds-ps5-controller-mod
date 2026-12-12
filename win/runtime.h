@@ -14,6 +14,7 @@
 #include "ow2ds/controller_state.h"
 #include "ow2ds/pipe_events.h"
 #include "ow2ds/presence_notifier.h"
+#include "ow2ds/settings_protocol.h"
 #include "ow2ds/rumble_requests.h"
 #include "ow2ds/xinput_map.h"
 
@@ -41,6 +42,9 @@ struct PadSnapshot {
     std::uint32_t packet = 0;
     // False after XInputEnable(FALSE): the slot then reads as a neutral pad.
     bool xinput_enabled = true;
+    // [input] touchpad_as_back, live: copied here so game threads read it
+    // under the same lock as the pad.
+    bool touchpad_as_back = true;
 };
 
 // The mod's state inside the game process. XInput calls, the pipe thread and
@@ -52,9 +56,17 @@ struct PadSnapshot {
 class Runtime {
 public:
     // Starts the worker and pipe threads. nullptr if either cannot start.
-    static Runtime* start(const Config& config) noexcept;
+    // `ini_path` is ow2ds.ini: watched for changes, written by `save`.
+    static Runtime* start(const Config& config, std::wstring ini_path) noexcept;
 
-    const Config& config() const noexcept { return config_; }
+    // The settings as read at start-up. Only the ones that need a restart
+    // (slot, haptics mode and the rest) may be read from here; live ones go
+    // through the worker's Device and the snapshot.
+    const Config& config() const noexcept { return start_config_; }
+
+    // Called from the pipe thread: answers a settings line (set, get, list,
+    // save, reload) and hands any change to the worker. Never throws.
+    std::vector<std::string> settings_request(const SettingsRequest& request) noexcept;
 
     // Called from game threads. Never block on the device.
     PadSnapshot snapshot() const noexcept;
@@ -80,10 +92,11 @@ public:
     void write_exit_report() noexcept;
 
 private:
-    explicit Runtime(const Config& config);
+    Runtime(const Config& config, std::wstring ini_path);
 
     static DWORD WINAPI worker_main(void* self);
     static DWORD WINAPI pipe_main(void* self);
+    static DWORD WINAPI settings_pipe_main(void* self);
     void worker_loop();
     // Applies what game threads and the pipe left. True when any command ran.
     bool drain(Device& device, double now);
@@ -97,12 +110,42 @@ private:
     // for it; on success the state report stops asserting emulated rumble.
     std::unique_ptr<HapticsSender> start_haptics(Device& device, HidTransport& transport);
     std::string haptics_status();
+    // Re-reads ow2ds.ini into the settings; the replies for the pipe.
+    std::vector<std::string> reload_settings(const char* why);
+    // Worker: about once a second, reloads ow2ds.ini if it changed on disk.
+    void watch_ini(double now);
+    // Worker: hands new settings to the device and the game-thread fields.
+    // True when there were any.
+    bool pick_up_settings(Device& device, double now);
+    // The game's request as the motors should run it; caller holds lock_.
+    Rumble game_rumble(const XInputVibration& vibration) const noexcept;
 
-    Config config_;
+    const Config start_config_;
+    const std::wstring ini_path_;
+
+    // The current settings, written by the pipe thread (set, reload) and the
+    // worker (a changed file), read by the worker when the generation moves.
+    // Game threads never take this lock.
+    mutable SRWLOCK settings_lock_;
+    Config settings_;
+    // Settings a game pack defined over a pipe (setting_rows.h). The DLL
+    // only holds, checks and saves them; handing a changed value back to the
+    // pack is designed but not built (docs/architecture.md).
+    PackSettings pack_;
+    std::atomic<std::uint64_t> settings_gen_{0};
+    // Worker only.
+    std::uint64_t settings_seen_ = 0;
+    double next_ini_check_ = 0.0;
+    // The ini's write time as last read or written by us, so our own save is
+    // not taken for an outside edit.
+    std::atomic<std::uint64_t> ini_time_{0};
 
     mutable SRWLOCK lock_;
     // Guarded by lock_.
     PadSnapshot pad_;
+    bool rumble_enabled_ = true;  // [rumble] enabled and scale, live
+    float rumble_scale_ = 1.0f;
+    XInputVibration last_vibration_{};  // the game's latest request, unscaled
     RumbleRequests rumble_;
     PipeEventQueue pipe_events_;
 

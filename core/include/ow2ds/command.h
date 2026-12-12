@@ -54,6 +54,13 @@ struct LightbarReset {
     bool operator==(const LightbarReset&) const = default;
 };
 
+// `lightbar resting <r> <g> <b>`: the game's own resting colour, shown on
+// `lightbar reset` unless [lightbar] resting = custom.
+struct LightbarResting {
+    Rgb color;
+    bool operator==(const LightbarResting&) const = default;
+};
+
 using LightbarMode = std::variant<LightbarSolid, LightbarCycle, LightbarRainbow>;
 
 struct PlayerLedsCommand {
@@ -84,8 +91,9 @@ struct ResetCommand {
     bool operator==(const ResetCommand&) const = default;
 };
 
-using Command = std::variant<HelloCommand, TriggerCommand, TriggerFeelCommand, LightbarSolid, LightbarCycle,
-                             LightbarRainbow, LightbarReset, PlayerLedsCommand, MicLedCommand,
+using Command = std::variant<HelloCommand, TriggerCommand, TriggerFeelCommand, LightbarSolid,
+                             LightbarCycle, LightbarRainbow, LightbarReset, LightbarResting,
+                             PlayerLedsCommand, MicLedCommand,
                              HapticsPauseCommand, HapticsGainCommand, ResetCommand>;
 
 // Parses one pipe line without its '\n'; a single trailing '\r' is tolerated.

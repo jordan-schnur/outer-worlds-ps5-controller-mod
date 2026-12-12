@@ -7,6 +7,11 @@ void RumbleRequests::request(Rumble rumble, double now) {
     if (enabled_) pending_ = requested_;
 }
 
+void RumbleRequests::rescale(Rumble rumble) {
+    requested_.rumble = rumble;
+    if (enabled_) pending_ = requested_;
+}
+
 void RumbleRequests::set_enabled(bool enabled, double now) {
     if (enabled == enabled_) return;
     enabled_ = enabled;

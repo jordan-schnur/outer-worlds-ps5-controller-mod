@@ -19,6 +19,9 @@ class RumbleRequests {
 public:
     void request(Rumble rumble, double now);
     void set_enabled(bool enabled, double now);
+    // Replaces the latest request's motor values but keeps its time: for a
+    // settings change that re-maps what the game already asked for.
+    void rescale(Rumble rumble);
     bool enabled() const { return enabled_; }
 
     // What the motors should run now, once per change.

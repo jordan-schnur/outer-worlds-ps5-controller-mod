@@ -10,6 +10,7 @@
 
 #include "ow2ds/device.h"
 #include "ow2ds/rate_limit.h"
+#include "ow2ds/settings.h"
 #include "ow2ds/slot.h"
 
 #include <cstdio>
@@ -83,18 +84,68 @@ const char* pad_name(USHORT product_id) {
     return product_id == kDualSenseEdgeProductId ? "DualSense Edge" : "DualSense";
 }
 
+// Names of the settings in `changed`, comma-separated, with "(after a
+// restart)" on those that are not live.
+std::string describe_changes(const std::vector<const SettingDef*>& changed, const Config& now) {
+    std::string out;
+    for (const SettingDef* d : changed) {
+        if (!out.empty()) out += ", ";
+        out += setting_id(*d) + " = " + setting_text(*d, now);
+        if (d->apply != SettingApply::Live) out += " (after a restart)";
+    }
+    return out;
+}
+
+constexpr double kIniCheckInterval = 1.0;
+constexpr std::size_t kMaxLoggedProblems = 20;
+
+// settings_lock_ is held around code that allocates; if that throws, the
+// lock must still be released or every later settings line would block.
+class SettingsLock {
+public:
+    SettingsLock(SRWLOCK& lock, bool exclusive) : lock_(lock), exclusive_(exclusive) {
+        if (exclusive_) AcquireSRWLockExclusive(&lock_);
+        else AcquireSRWLockShared(&lock_);
+    }
+    ~SettingsLock() {
+        if (exclusive_) ReleaseSRWLockExclusive(&lock_);
+        else ReleaseSRWLockShared(&lock_);
+    }
+    SettingsLock(const SettingsLock&) = delete;
+    SettingsLock& operator=(const SettingsLock&) = delete;
+
+private:
+    SRWLOCK& lock_;
+    bool exclusive_;
+};
+
 }  // namespace
 
-Runtime::Runtime(const Config& config) : config_(config) { InitializeSRWLock(&lock_); }
+Runtime::Runtime(const Config& config, std::wstring ini_path)
+    : start_config_(config), ini_path_(std::move(ini_path)), settings_(config) {
+    InitializeSRWLock(&lock_);
+    InitializeSRWLock(&settings_lock_);
+    pad_.touchpad_as_back = config.touchpad_as_back;
+    rumble_enabled_ = config.rumble_enabled;
+    rumble_scale_ = config.rumble_scale;
+}
 
-Runtime* Runtime::start(const Config& config) noexcept {
+Runtime* Runtime::start(const Config& config, std::wstring ini_path) noexcept {
     // The copies below allocate (the probe's bus list), so a failure must
     // not escape this noexcept function.
     Runtime* rt = nullptr;
     try {
-        rt = new Runtime(config);
+        rt = new Runtime(config, std::move(ini_path));
     } catch (...) {
         return nullptr;
+    }
+    if (!rt->ini_path_.empty()) {
+        rt->ini_time_.store(file_write_time(rt->ini_path_));
+        try {
+            rt->pack_.set_ini_text(read_text_file(rt->ini_path_).value_or(std::string{}));
+        } catch (...) {
+            // A pack's saved values are lost for this session, nothing more.
+        }
     }
     rt->exit_event_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     rt->first_discovery_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -121,6 +172,14 @@ Runtime* Runtime::start(const Config& config) noexcept {
     } else {
         CloseHandle(pipe);
     }
+    // Optional too: without it, settings change only through ow2ds.ini.
+    HANDLE settings = CreateThread(nullptr, 0, &Runtime::settings_pipe_main, rt, 0, nullptr);
+    if (settings == nullptr) {
+        log().write("settings pipe thread did not start (error %lu); live settings only via ow2ds.ini",
+                    GetLastError());
+    } else {
+        CloseHandle(settings);
+    }
     return rt;
 }
 
@@ -132,7 +191,7 @@ bool Runtime::wait_first_discovery(DWORD timeout_ms) noexcept {
 void Runtime::note_get_state(DWORD user_index, bool ex, bool dualsense, DWORD result) noexcept {
     if (dualsense && result == ERROR_SUCCESS) {
         answered_present_.fetch_add(1, std::memory_order_relaxed);
-    } else if (!dualsense && user_index == dualsense_slot(config_.slot)) {
+    } else if (!dualsense && user_index == dualsense_slot(start_config_.slot)) {
         answered_absent_.fetch_add(1, std::memory_order_relaxed);
     }
     if (user_index >= kXInputUserCount) return;
@@ -176,13 +235,17 @@ PadSnapshot Runtime::snapshot() const noexcept {
 }
 
 void Runtime::set_rumble(const XInputVibration& vibration) noexcept {
-    // mode = off: the game's rumble goes nowhere.
-    const Rumble r = config_.haptics_mode == HapticsMode::Off ? Rumble{0, 0}
-                                                              : to_rumble(vibration, config_);
     const double now = now_seconds();
     AcquireSRWLockExclusive(&lock_);
-    rumble_.request(r, now);
+    last_vibration_ = vibration;
+    rumble_.request(game_rumble(vibration), now);
     ReleaseSRWLockExclusive(&lock_);
+}
+
+Rumble Runtime::game_rumble(const XInputVibration& vibration) const noexcept {
+    // mode = off: the game's rumble goes nowhere.
+    if (start_config_.haptics_mode == HapticsMode::Off) return Rumble{0, 0};
+    return to_rumble(vibration, rumble_enabled_, rumble_scale_);
 }
 
 void Runtime::set_xinput_enabled(bool enabled) noexcept {
@@ -232,8 +295,124 @@ DWORD WINAPI Runtime::pipe_main(void* self) {
     return 0;
 }
 
+DWORD WINAPI Runtime::settings_pipe_main(void* self) {
+    serve_settings_pipe(*static_cast<Runtime*>(self));
+    return 0;
+}
+
+std::vector<std::string> Runtime::settings_request(const SettingsRequest& request) noexcept {
+    try {
+        if (request.error.empty() && request.verb == SettingsVerb::Reload)
+            return reload_settings("reload over the pipe");
+        if (request.error.empty() && request.verb == SettingsVerb::Save) {
+            if (ini_path_.empty()) return {"error save the DLL's folder is unknown"};
+            Config current;
+            std::vector<IniValue> pack_values;
+            {
+                const SettingsLock held(settings_lock_, false);
+                current = settings_;
+                pack_values = pack_.ini_values();
+            }
+            const std::string before = read_text_file(ini_path_).value_or(std::string{});
+            const std::string after = update_ini_text(before, current, pack_values);
+            if (after != before && !replace_text_file(ini_path_, after)) {
+                const DWORD error = GetLastError();
+                log().write("save: cannot write ow2ds.ini (error %lu)", error);
+                return {"error save cannot write ow2ds.ini (error " + std::to_string(error) + ")"};
+            }
+            ini_time_.store(file_write_time(ini_path_));
+            {
+                const SettingsLock held(settings_lock_, true);
+                pack_.set_ini_text(after);
+            }
+            log().write("save: ow2ds.ini %s", after != before ? "written" : "already up to date");
+            return {"ok save"};
+        }
+        Config before;
+        Config after;
+        SettingsOutcome out;
+        {
+            const SettingsLock held(settings_lock_, true);
+            before = settings_;
+            out = handle_settings_request(settings_, pack_, request);
+            after = settings_;
+        }
+        if (out.changed) {
+            settings_gen_.fetch_add(1, std::memory_order_release);
+            log().write("setting changed over the pipe: %s",
+                        describe_changes(changed_settings(before, after), after).c_str());
+        }
+        if (out.pack_changed && !out.replies.empty())
+            log().write("game pack setting changed over the pipe: %s", out.replies.front().c_str());
+        for (const std::string& line : out.replies)
+            if (line.rfind("error ", 0) == 0 || line.rfind("ok define ", 0) == 0)
+                log().write("pipe: %s", line.c_str());
+        return std::move(out.replies);
+    } catch (...) {
+        return {"error internal"};
+    }
+}
+
+std::vector<std::string> Runtime::reload_settings(const char* why) {
+    const auto text = ini_path_.empty() ? std::nullopt : read_text_file(ini_path_);
+    if (!text) {
+        log().write("reload (%s): cannot read ow2ds.ini; settings unchanged", why);
+        return {"error reload cannot read ow2ds.ini"};
+    }
+    ini_time_.store(file_write_time(ini_path_));
+    const auto problems = validate_config_text(*text);
+    for (std::size_t i = 0; i < problems.size() && i < kMaxLoggedProblems; ++i)
+        log().write("ow2ds.ini line %d: %s", problems[i].line, problems[i].message.c_str());
+    Config before;
+    Config after;
+    {
+        const SettingsLock held(settings_lock_, true);
+        before = settings_;
+        settings_ = reloaded_config(settings_, *text);
+        pack_.reload(*text);
+        after = settings_;
+    }
+    const auto changed = changed_settings(before, after);
+    if (!changed.empty()) settings_gen_.fetch_add(1, std::memory_order_release);
+    log().write("ow2ds.ini reloaded (%s): %s", why,
+                changed.empty() ? "nothing changed" : describe_changes(changed, after).c_str());
+    return {"ok reload " + std::to_string(changed.size())};
+}
+
+void Runtime::watch_ini(double now) {
+    if (ini_path_.empty() || now < next_ini_check_) return;
+    next_ini_check_ = now + kIniCheckInterval;
+    const std::uint64_t t = file_write_time(ini_path_);
+    // A missing file (0) is not a change: the settings stay as they are.
+    if (t == 0 || t == ini_time_.load()) return;
+    reload_settings("the file changed");
+}
+
+bool Runtime::pick_up_settings(Device& device, double now) {
+    const std::uint64_t gen = settings_gen_.load(std::memory_order_acquire);
+    if (gen == settings_seen_) return false;
+    settings_seen_ = gen;
+    Config next;
+    {
+        const SettingsLock held(settings_lock_, false);
+        next = settings_;
+    }
+    device.set_config(next, now);
+    AcquireSRWLockExclusive(&lock_);
+    pad_.touchpad_as_back = next.touchpad_as_back;
+    const bool rumble_changed =
+        rumble_enabled_ != next.rumble_enabled || rumble_scale_ != next.rumble_scale;
+    rumble_enabled_ = next.rumble_enabled;
+    rumble_scale_ = next.rumble_scale;
+    // A rumble the game holds without calling again must follow the new
+    // setting now, not at the game's next XInputSetState.
+    if (rumble_changed) rumble_.rescale(game_rumble(last_vibration_));
+    ReleaseSRWLockExclusive(&lock_);
+    return true;
+}
+
 void Runtime::worker_loop() {
-    Device device(config_);
+    Device device(start_config_);
     std::unique_ptr<HidTransport> transport;
     // Declared after transport so it runs first on any exit, including an
     // exception: the exit report must never name a handle already closed.
@@ -246,7 +425,7 @@ void Runtime::worker_loop() {
     std::unique_ptr<HapticsSender> haptics;
     std::unique_ptr<AudioCapture> capture;
     if (haptics_ != nullptr) {
-        capture = AudioCapture::start(*haptics_, config_.haptics_source,
+        capture = AudioCapture::start(*haptics_, start_config_.haptics_source,
                                       [](const std::string& text) { log().write("%s", text.c_str()); });
         if (!capture) log().write("audio capture thread did not start; haptics carry rumble only");
     }
@@ -294,7 +473,7 @@ void Runtime::worker_loop() {
                     // Only once a pad is here: with none, the DLL must stay a
                     // pass-through and not touch the game's sound engine.
                     // Starts once; later attaches do nothing.
-                    start_bus_probe(config_);
+                    start_bus_probe(start_config_);
                     prepare_exit_report(device, *transport);
                     publish(device);
                     first_report_logged = false;
@@ -367,8 +546,8 @@ void Runtime::worker_loop() {
         if (drain(device, now)) prepare_exit_report(device, *transport);
         if (haptics_ != nullptr) {
             haptics_->set_rumble(device.effective_rumble(now));
-            haptics_->paused.store(device.haptics_paused(), std::memory_order_relaxed);
-            haptics_->set_gain(device.haptics_gain_override().value_or(config_.haptics_gain));
+            haptics_->paused.store(device.haptics_silenced(), std::memory_order_relaxed);
+            haptics_->set_gain(device.haptics_gain_override().value_or(device.config().haptics_gain));
         }
         if (haptics && haptics->failed()) {
             log().write("haptics stream (%s) failed; classic rumble for this connection",
@@ -436,6 +615,8 @@ std::string Runtime::haptics_status() {
 }
 
 bool Runtime::drain(Device& device, double now) {
+    watch_ini(now);
+    const bool new_settings = pick_up_settings(device, now);
     AcquireSRWLockExclusive(&lock_);
     const std::vector<PipeEvent> events = pipe_events_.take();
     const std::optional<RumbleRequest> rumble = rumble_.take();
@@ -481,7 +662,7 @@ bool Runtime::drain(Device& device, double now) {
                device.right_method());
     logged_method_[0] = device.left_method();
     logged_method_[1] = device.right_method();
-    return !events.empty();
+    return new_settings || !events.empty();
 }
 
 void Runtime::publish(const Device& device) noexcept {

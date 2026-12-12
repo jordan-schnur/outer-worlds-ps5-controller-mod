@@ -56,3 +56,19 @@ TEST_CASE("rumble requests: enabling when already enabled changes nothing") {
     r.set_enabled(true, 2.0);
     CHECK_FALSE(r.take());
 }
+
+TEST_CASE("rumble requests: rescaling keeps the request's time") {
+    RumbleRequests r;
+    r.request(Rumble{100, 200}, 1.0);
+    r.take();
+    // A live settings change re-maps the motors the game already asked for;
+    // the time stays, so a rumble timeout still counts from the game's call.
+    r.rescale(Rumble{50, 100});
+    CHECK(same(r.take(), 50, 100, 1.0));
+    r.set_enabled(false, 2.0);
+    r.take();
+    r.rescale(Rumble{10, 10});
+    CHECK_FALSE(r.take());  // disabled: nothing reaches the motors
+    r.set_enabled(true, 3.0);
+    CHECK(same(r.take(), 10, 10, 3.0));
+}

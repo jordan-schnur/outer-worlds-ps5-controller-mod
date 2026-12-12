@@ -96,72 +96,104 @@ echo trigger right weapon 2 5 8 | ow2ds_tool send
 - `haptics-test` plays a 5-second pattern on the actuators (60 Hz left, right, both, then a sweep) through the same path the game uses, and reports what it sent.
 - `haptics-capture [seconds]` captures the default output device (60 seconds by default) and prints, every second, the level before the gate, the level after it and how long the gate was open. Play a video or the game while it runs to tune the `[haptics]` keys.
 - `haptics-file <file.wav>` runs a recording (16-bit or float, 48 kHz or another multiple of 3 kHz) through the whole chain to the controller, printing the gate per second first.
-- While the game runs, `echo haptics gain 80 | ow2ds_tool pipe` changes the strength live; `haptics pause` and `haptics resume` silence and restore the sound-derived part.
-- `pipe` is another subcommand; run `ow2ds_tool` with no arguments for its usage.
+- `config menu`, `config list`, `config get` and `config set` show and change the settings, live while the game runs (see [Settings](#settings)).
+- `pipe` sends protocol lines to a running game, but only while the Lua mod is not connected (the command pipe takes one client); run `ow2ds_tool` with no arguments for its usage.
 
 If `list` shows nothing, fix that before starting the game (see Troubleshooting).
 
 ## Settings
 
-`ow2ds.ini` is created next to `xinput1_4.dll` the first time the DLL runs. Edit it with a text editor while the game is closed. A value that is missing, misspelled or out of range is ignored and the default is used. Yes/no values accept `yes`, `no`, `true`, `false`, `on`, `off`, `1` and `0`. Lines starting with `;` are comments.
+`ow2ds.ini` is created next to `xinput1_4.dll` the first time the DLL runs. There are three ways to change it:
 
-| Section | Key | Default | Meaning |
-|---|---|---|---|
-| `[general]` | `enabled` | `yes` | Set to `no` to make the DLL pass everything through to the real XInput. |
-| `[general]` | `log` | `yes` | Write `ow2ds.log` next to the DLL. |
-| `[input]` | `slot` | `auto` | XInput slot to present the DualSense in: `auto`, or `0` to `3`. |
-| `[input]` | `touchpad_as_back` | `yes` | Treat the touchpad click as the Back/View button. |
-| `[rumble]` | `enabled` | `yes` | Forward game vibration to the controller. |
-| `[rumble]` | `scale` | `1.0` | Multiplier on vibration strength, `0.0` to `2.0`. |
-| `[rumble]` | `timeout_seconds` | `0` | Stops vibration the game has not refreshed for this many seconds, `0` to `60`. `0` never times out. |
-| `[lightbar]` | `color` | `0,0,255` | Default light bar colour as `red,green,blue`, each `0` to `255`. |
-| `[lightbar]` | `player_leds` | `0` | Player indicator LEDs as a bit mask, `0` to `31`. |
-| `[triggers]` | `enabled` | `yes` | Enable adaptive trigger effects. |
-| `[triggers]` | `strength_scale` | `1.0` | Multiplier on trigger effect strength, `0.0` to `1.0`. |
-| `[triggers]` | `fire_at_break` | `yes` | Tell the game the trigger is pressed only where the adaptive trigger's click lets go, so the shot lines up with the click. `no`: the game sees the raw trigger and fires well before the click. |
-| `[triggers]` | `actuation` | `status` | How the break is found. `status`: from the controller's own report of the trigger zone and effect status, with the raw mapping below as the fallback. `raw`: the raw mapping only. `off`: no actuation. `fire_at_break = no` turns all of it off. |
-| `[triggers]` | `status_zones` | `1` | Status method, effects without a click (melee): press this many zones past the first resisting zone, `0` to `3`. |
-| `[triggers]` | `zone_width` | `36` | The raw mapping: raw trigger units (0-255) per adaptive trigger zone, `1` to `128`. The default is a fit measured on one DualSense, not a spec. |
-| `[triggers]` | `zone_offset` | `-25` | Raw value of the start of zone 0, `-128` to `128`. A zone starts at `zone_offset + zone * zone_width`. |
-| `[triggers]` | `feedback_offset` | `18` | Raw mapping: steady-resistance effects (melee) report pressed this many raw units past their zone, `0` to `100`. |
-| `[triggers]` | `pressed_value` | `scaled` | `scaled`: once pressed, the game sees `min_pressed` rising to 255 over the rest of the pull. `full`: always 255. |
-| `[triggers]` | `min_pressed` | `64` | The smallest value the game sees while pressed, `1` to `255`. Keep it above the game's own threshold (XInput's conventional one is 30). |
-| `[triggers]` | `max_press_point` | `235` | No press point is set above this raw value, so a full pull always fires. |
-| `[haptics]` | `mode` | `audio` | `audio`: the controller's actuators play the game's low-frequency sound plus its rumble, as DSX's audio-to-haptics does. `classic`: emulated rumble motors only. `off`: no rumble at all. |
-| `[haptics]` | `source` | `process` | Where the sound comes from in audio mode: `process` (this game only; needs Windows 10 build 20348 or later, and falls back to `endpoint` by itself), `endpoint` (everything playing on the default output device), or `none` (rumble only). |
-| `[haptics]` | `gain` | `0.5` | Strength of the sound in the actuators, `0.0` to `4.0`. |
-| `[haptics]` | `lowpass_hz` | `150` | Sound above this frequency is not felt, `40` to `1000`. |
-| `[haptics]` | `rumble_mix` | `1.0` | Strength of the game's own rumble in the actuators in audio mode, `0.0` to `2.0`. |
-| `[haptics]` | `rumble_low_hz` | `70` | Frequency standing in for the heavy rumble motor in audio mode, `20` to `500`. |
-| `[haptics]` | `rumble_high_hz` | `180` | Frequency standing in for the light rumble motor in audio mode, `20` to `500`. |
+- **The menu**: `ow2ds_tool config menu`, in a terminal in `Arkansas/Binaries/Win64/`. It lists every setting by section with its value and a line of help. Up and Down choose a setting, Left and Right change it, Enter lets you type a value, D puts the default back, S saves to `ow2ds.ini`, Q quits (asking about unsaved changes). With the game running, every change applies at once; settings marked "restart" below are stored and apply the next time the game starts. With the game closed, T tests the selected setting on the controller: a trigger setting puts a weapon click on R2 and resistance on L2 for six seconds, a light bar setting shows the light bar, a rumble setting rumbles, a haptics setting plays the haptics test. While the game runs, the menu also shows any settings the game's own pack added, under their own section, marked "from the game pack".
+- **The command line**: `ow2ds_tool config list` (`-v` adds the help), `ow2ds_tool config get rumble.scale`, `ow2ds_tool config set rumble.scale 0.8`. `set` changes and saves; with the game running it also applies at once.
+- **A text editor**. The DLL notices within a second when `ow2ds.ini` changes while the game runs, and applies the live settings. Saving from the tool keeps your comments and any lines it does not know.
 
-The keys below decide which sounds reach the actuators. The defaults let through sudden hits and hold down steady sound (music, ambience, speech) and steady beats; raise `sustain` to feel steady sound such as engines, or set `gate = off` to feel everything as before.
+A value that is missing, misspelled or out of range is ignored and the default is used; `ow2ds.log` names the line and what was expected. Yes/no values accept `yes`, `no`, `true`, `false`, `on`, `off`, `1` and `0`. Lines starting with `;` are comments.
 
-| Section | Key | Default | Meaning |
-|---|---|---|---|
-| `[haptics]` | `gate` | `on` | `off` sends a filtered copy of all sound, without the onset gate, beat lock, fatigue limit or ducking. |
-| `[haptics]` | `highpass_hz` | `25` | Removes sub-audible thump below this, `0` to `200` (`0`: off). |
-| `[haptics]` | `lowpass_order` | `4` | Steepness of the low-pass: `2` or `4`. |
-| `[haptics]` | `ceiling` | `0.5` | Largest share of full strength the sound may use, `0.05` to `1`; the rest is kept for the game's rumble. Not applied with `gate = off`. |
-| `[haptics]` | `sustain` | `0` | How much steady sound passes, `0` to `1`. |
-| `[haptics]` | `onset_range` | `1` | How sharp a jump must be to pass in full, `0.1` to `10`: larger needs a bigger jump. |
-| `[haptics]` | `fast_attack_ms`, `fast_release_ms` | `1`, `80` | The fast level follower. |
-| `[haptics]` | `slow_attack_ms`, `slow_release_ms` | `150`, `1200` | The slow level follower that steady sound is measured against. |
-| `[haptics]` | `gate_open_dbfs` | `-34` | Quieter sound never passes, `-80` to `0`. |
-| `[haptics]` | `gate_relative_db` | `-20` | Sound this far under the recent peak never passes, `-60` to `0`. |
-| `[haptics]` | `gate_hysteresis_db`, `gate_hold_ms` | `6`, `50` | How far under the threshold the gate shuts, and how long it holds first. |
-| `[haptics]` | `peak_window_s` | `10` | How slowly the recent peak used by `gate_relative_db` falls (a time constant in seconds), `0.5` to `60`. |
-| `[haptics]` | `gate_attack_ms`, `gate_release_ms` | `1`, `80` | Smoothing of the gate's gain, so it never clicks. |
-| `[haptics]` | `beat_lock` | `on` | Holds down hits that repeat at a steady musical tempo, such as a kick drum. |
-| `[haptics]` | `beat_min_interval_s`, `beat_max_interval_s` | `0.25`, `1.5` | The tempo range treated as music (240 to 40 beats a minute). Faster repeats, such as automatic fire, pass. |
-| `[haptics]` | `beat_tolerance`, `beat_count` | `0.15`, `3` | How regular, and for how many intervals, before a beat is locked. |
-| `[haptics]` | `beat_suppression` | `1` | How much of a locked beat is removed, `0` to `1`. |
-| `[haptics]` | `fatigue_threshold`, `fatigue_db` | `0.35`, `4` | After a long strong stretch (10 s average above this share of `ceiling`) the sound drops by this many dB. |
-| `[haptics]` | `fatigue_window_s`, `fatigue_attack_s`, `fatigue_release_s` | `10`, `1`, `5` | The fatigue limiter's timing. |
-| `[haptics]` | `duck_db`, `duck_attack_ms`, `duck_release_ms` | `9`, `5`, `150` | While the game's own rumble plays, the sound drops by this much. |
-| `[haptics]` | `pause_fade_ms` | `50` | Fade for the pipe's `haptics pause` and `haptics resume`. |
-| `[haptics]` | `wwise_probe` | `on` | Logs which of the game's Wwise mixer buses exist and how loud each is, once a second for five minutes, then every 30 seconds. It starts once a DualSense is connected, and only in the MSVC build. It changes nothing you feel or hear (it only measures). Diagnostic, for choosing which sounds will drive the haptics. |
-| `[haptics]` | `wwise_probe_buses` | the game's mixer folder names, then common bus names | Comma-separated bus names to try, at most 48. |
+The `[game]` settings are the game's own controller toggles as the Lua mod reads them; they are never saved, and either one off turns the feature off (the design guide's rule O6). The Lua mod sends them only with `game_settings = true` in its `config.lua`, which is off until it has been tested in play, so for now they stay `yes`. See "The game's own settings" below.
+
+The table is generated from the settings table in `core/src/settings.cpp`; a unit test fails when they differ.
+
+<!-- settings table: generated from core/src/settings.cpp -->
+| Section | Key | Default | Applies | Meaning |
+|---|---|---|---|---|
+| `[general]` | `enabled` | `yes` | restart | Set to no to make the DLL pass everything through to the real XInput. Range: yes or no. |
+| `[general]` | `log` | `yes` | restart | Write ow2ds.log next to the DLL. Range: yes or no. |
+| `[general]` | `effects` | `yes` | live | Master switch for adaptive trigger effects, rumble and audio haptics: no turns all three off at once, whatever their own settings say. Range: yes or no. |
+| `[input]` | `slot` | `auto` | restart | XInput slot to present the DualSense in. Range: auto, 0, 1, 2 or 3. |
+| `[input]` | `touchpad_as_back` | `yes` | live | Treat the touchpad click as the Back/View button. Range: yes or no. |
+| `[rumble]` | `enabled` | `yes` | live | Forward the game's vibration to the controller. Range: yes or no. |
+| `[rumble]` | `scale` | `1.0` | live | Multiplier on vibration strength. Range: 0 to 2. |
+| `[rumble]` | `timeout_seconds` | `0` | live | Stop vibration the game has not refreshed for this many seconds, in case it never stops it itself; 0 never times out, as XInput does. Range: 0 to 60. |
+| `[lightbar]` | `enabled` | `yes` | live | Light the light bar; no keeps it dark (the player LEDs are separate). Range: yes or no. |
+| `[lightbar]` | `brightness` | `1.0` | live | Brightness of every light bar colour, 0 is off and 1 full. Range: 0 to 1. |
+| `[lightbar]` | `flashing` | `yes` | live | Allow cycling and rainbow light bar states; no shows a cycle's first colour steadily and a rainbow as the resting colour. Range: yes or no. |
+| `[lightbar]` | `color` | `0,0,255` | live | Light bar colour when nothing else is showing (the resting colour), as red,green,blue. Range: red,green,blue, each 0 to 255. |
+| `[lightbar]` | `resting` | `game` | live | Which colour rests on the light bar when no state shows: game uses the game's own default colour once the game pack has sent it (else color), custom always uses color. Range: game or custom. |
+| `[lightbar]` | `player_leds` | `0` | live | Player indicator LEDs as a bit mask. Range: 0 to 31. |
+| `[triggers]` | `enabled` | `yes` | live | Enable adaptive trigger effects. Range: yes or no. |
+| `[triggers]` | `strength_scale` | `1.0` | live | Multiplier on every trigger effect's strength. Range: 0 to 1. |
+| `[triggers]` | `resistance_scale` | `1.0` | live | Multiplier on resistance effects (weapon clicks, feedback, slopes), on top of strength_scale. Range: 0 to 1. |
+| `[triggers]` | `vibration_scale` | `1.0` | live | Multiplier on trigger vibration effects (automatic fire), on top of strength_scale. Range: 0 to 1. |
+| `[triggers]` | `feel` | `yes` | live | Play per-weapon trigger feel (kicks per round, charge ramps) when the game pack sends it; no: the game's own trigger effects only. The game pack has its own switch, and either one off turns it off. Range: yes or no. |
+| `[triggers]` | `feel_scale` | `1.0` | live | Multiplier on what per-weapon trigger feel plays (kicks, cues, charge resistance, and a weapon's own click where the feel table gives one), on top of strength_scale. Not resistance_scale or vibration_scale. For the game's own effects only, use feel = no. Range: 0.1 to 1. |
+| `[triggers]` | `fire_at_break` | `yes` | live | Tell the game the trigger is pressed only where the adaptive trigger's click lets go, so the shot lines up with the click; no: the game sees the raw trigger and fires well before the click. Range: yes or no. |
+| `[triggers]` | `actuation` | `status` | live | How the break is found. status: from the controller's own report of the trigger zone and effect status, with the raw mapping as the fallback. raw: the raw mapping only. off: no actuation. Range: status, raw or off. |
+| `[triggers]` | `status_zones` | `1` | live | Status method, effects without a click (melee): press this many zones past the first resisting zone. Range: 0 to 3. |
+| `[triggers]` | `zone_width` | `36` | live | Raw mapping: raw trigger units (0-255) per adaptive trigger zone. The default is a fit measured on one DualSense; ow2ds_tool trigger-cal measures yours. Range: 1 to 128. |
+| `[triggers]` | `zone_offset` | `-25` | live | Raw mapping: raw value of the start of zone 0; a zone starts at zone_offset + zone * zone_width. Range: -128 to 128. |
+| `[triggers]` | `feedback_offset` | `18` | live | Raw mapping: steady-resistance effects (melee) report pressed this many raw units past their zone. Range: 0 to 100. |
+| `[triggers]` | `pressed_value` | `scaled` | live | scaled: once pressed, the game sees min_pressed rising to 255 over the rest of the pull. full: always 255. Range: scaled or full. |
+| `[triggers]` | `min_pressed` | `64` | live | The smallest value the game sees while pressed (0 is read as 1); keep it above the game's own threshold (XInput's conventional one is 30). Range: 0 to 255. |
+| `[triggers]` | `max_press_point` | `235` | live | No press point is set above this raw value, so a full pull always fires. Range: 0 to 255. |
+| `[haptics]` | `mode` | `audio` | restart | audio: the actuators play the game's low-frequency sound plus its rumble. classic: emulated rumble motors only. off: no rumble at all. Range: audio, classic or off. |
+| `[haptics]` | `source` | `process` | restart | Where the sound comes from in audio mode: process (this game only; falls back to endpoint by itself), endpoint (everything on the default output device), or none (rumble only). Range: process, endpoint or none. |
+| `[haptics]` | `gain` | `0.5` | live | Strength of the sound in the actuators. Range: 0 to 4. |
+| `[haptics]` | `lowpass_hz` | `150` | restart | Sound above this frequency is not felt. Range: 40 to 1000. |
+| `[haptics]` | `rumble_mix` | `1.0` | restart | Strength of the game's own rumble in the actuators in audio mode. Range: 0 to 2. |
+| `[haptics]` | `rumble_low_hz` | `70` | restart | Frequency standing in for the heavy rumble motor in audio mode. Range: 20 to 500. |
+| `[haptics]` | `rumble_high_hz` | `180` | restart | Frequency standing in for the light rumble motor in audio mode. Range: 20 to 500. |
+| `[haptics]` | `gate` | `on` | restart | off sends a filtered copy of all sound (mostly music), without the onset gate, beat lock, fatigue limit or ducking. Range: yes or no. |
+| `[haptics]` | `highpass_hz` | `25` | restart | Removes sub-audible thump below this; 0 is off. Range: 0 to 200. |
+| `[haptics]` | `lowpass_order` | `4` | restart | Steepness of the low-pass filter. Range: 2 or 4. |
+| `[haptics]` | `ceiling` | `0.5` | restart | Largest share of full strength the sound may use; the rest is kept for the game's rumble. Not applied with gate = off. Range: 0.05 to 1. |
+| `[haptics]` | `fast_attack_ms` | `1` | restart | Attack of the fast level follower that spots onsets. Range: 0 to 100. |
+| `[haptics]` | `fast_release_ms` | `80` | restart | Release of the fast level follower. Range: 1 to 2000. |
+| `[haptics]` | `slow_attack_ms` | `150` | restart | Attack of the slow level follower that steady sound is measured against. Range: 1 to 5000. |
+| `[haptics]` | `slow_release_ms` | `1200` | restart | Release of the slow level follower. Range: 1 to 20000. |
+| `[haptics]` | `onset_range` | `1` | restart | How sharp a jump must be to pass in full: larger needs a bigger jump. Range: 0.1 to 10. |
+| `[haptics]` | `sustain` | `0` | restart | How much steady sound passes; raise it to feel engines and rain. Range: 0 to 1. |
+| `[haptics]` | `gate_open_dbfs` | `-34` | restart | Quieter sound (dBFS) never passes. Range: -80 to 0. |
+| `[haptics]` | `gate_relative_db` | `-20` | restart | Sound this many dB under the recent peak never passes. Range: -60 to 0. |
+| `[haptics]` | `gate_hysteresis_db` | `6` | restart | How far under the threshold the gate shuts, in dB. Range: 0 to 24. |
+| `[haptics]` | `gate_hold_ms` | `50` | restart | How long the gate holds open before it shuts. Range: 0 to 1000. |
+| `[haptics]` | `peak_window_s` | `10` | restart | How slowly the recent peak used by gate_relative_db falls (a time constant in seconds). Range: 0.5 to 60. |
+| `[haptics]` | `gate_attack_ms` | `1` | restart | Smoothing of the gate opening, so it never clicks. Range: 0.1 to 100. |
+| `[haptics]` | `gate_release_ms` | `80` | restart | Smoothing of the gate closing. Range: 1 to 2000. |
+| `[haptics]` | `beat_lock` | `on` | restart | Hold down hits that repeat at a steady musical tempo, such as a kick drum. Range: yes or no. |
+| `[haptics]` | `beat_min_interval_s` | `0.25` | restart | Shortest beat treated as music (0.25 s is 240 a minute); faster repeats, such as automatic fire, pass. Range: 0.05 to 5. |
+| `[haptics]` | `beat_max_interval_s` | `1.5` | restart | Longest beat treated as music (1.5 s is 40 a minute). Range: 0.05 to 5. |
+| `[haptics]` | `beat_tolerance` | `0.15` | restart | How regular the intervals must be to lock a beat. Range: 0.01 to 0.5. |
+| `[haptics]` | `beat_count` | `3` | restart | How many regular intervals lock a beat. Range: 2 to 8. |
+| `[haptics]` | `beat_suppression` | `1` | restart | How much of a locked beat is removed. Range: 0 to 1. |
+| `[haptics]` | `fatigue_threshold` | `0.35` | restart | After a long strong stretch (the average over fatigue_window_s above this share of ceiling) the sound drops by fatigue_db. Range: 0 to 1. |
+| `[haptics]` | `fatigue_db` | `4` | restart | How far the fatigue limiter lowers the sound, in dB. Range: 0 to 24. |
+| `[haptics]` | `fatigue_window_s` | `10` | restart | The fatigue limiter's averaging window. Range: 0.5 to 60. |
+| `[haptics]` | `fatigue_attack_s` | `1` | restart | How fast the fatigue limiter lowers the sound. Range: 0.05 to 30. |
+| `[haptics]` | `fatigue_release_s` | `5` | restart | How fast the fatigue limiter recovers. Range: 0.05 to 60. |
+| `[haptics]` | `duck_db` | `9` | restart | While the game's own rumble plays, the sound drops by this many dB. Range: 0 to 40. |
+| `[haptics]` | `duck_attack_ms` | `5` | restart | How fast the ducking starts. Range: 0 to 1000. |
+| `[haptics]` | `duck_release_ms` | `150` | restart | How fast the ducking ends. Range: 1 to 5000. |
+| `[haptics]` | `pause_fade_ms` | `50` | restart | Fade for the pipe's haptics pause and resume, and for the effects switch. Range: 0 to 1000. |
+| `[haptics]` | `wwise_probe` | `on` | restart | Log which of the game's Wwise mixer buses exist and how loud each is (MSVC build only, once a DualSense is connected). It only measures. Range: yes or no. |
+| `[haptics]` | `wwise_probe_buses` | `MasterAudioBus, New, SFX, BR, BroadcastRouter, VO, Vox, 2DVOX, 3DVOX, 2DV, PlayerHeadset, 3DV, Barks, Chatter, Conversation, LoudSpeaker, RDO, WorldRadio, Multibands, MusicMB, Verb_wu, Verb, Master Audio Bus, Music, MUS, Weapons, Weapon, Impacts, Foley, Ambience, AMB, UI` | restart | Comma-separated bus names for the Wwise probe to try, at most 48. Range: comma-separated names. |
+| `[game]` | `rumble` | `yes` | live, not saved | The game's own vibration setting, as mirrored by the game pack; no silences rumble and audio haptics. Not saved. Range: yes or no. |
+| `[game]` | `adaptive_triggers` | `yes` | live, not saved | The game's own adaptive trigger setting, as mirrored by the game pack; no releases the triggers. Not saved. Range: yes or no. |
+| `[game]` | `lightbar` | `yes` | live, not saved | The game's own light bar setting, as mirrored by the game pack; no keeps the light bar dark. Not saved. Range: yes or no. |
+<!-- end of settings table -->
+
+The `[haptics]` keys from `gate` on decide which sounds reach the actuators. The defaults let through sudden hits and hold down steady sound (music, ambience, speech) and steady beats; raise `sustain` to feel steady sound such as engines, or set `gate = off` to feel everything as before.
 
 To get the T14 behaviour back: `gate = off`, `highpass_hz = 0`, `lowpass_order = 2`, `lowpass_hz = 200`, `gain = 1.0`.
 
@@ -191,9 +223,13 @@ Each gun can also get its own kick and break, computed from its stats. On the PC
 2. `python3 tools/trigger-feel.py build --stats weapon_stats.json -o ow2ds_feel.lua`, then copy `ow2ds_feel.lua` beside `config.lua` (next to `ow2ds_data.lua`). It prints a table of what each weapon family got.
 3. Rerun both after a game patch. To try a made-up gun: `python3 tools/trigger-feel.py line --stats weapon_stats.json --fire-mode Automatic --shot-interval 0.1 --damage 40 --recoil 1.2 --weight 4` prints the `ow2ds_tool trigger-feel` command for it.
 
-The file comes from your own copy of the game: keep it local, do not share or commit it. Without it the trigger feel still works from each weapon's fire rate alone. The formula's constants are in `tools/trigger-feel-params.json`; a weapon can be given its own numbers there under `overrides`. `[triggers] strength_scale` scales it too; `[triggers] enabled = no` turns it off with the rest.
+The file comes from your own copy of the game: keep it local, do not share or commit it. Without it the trigger feel still works from each weapon's fire rate alone. The formula's constants are in `tools/trigger-feel-params.json`; a weapon can be given its own numbers there under `overrides`. `[triggers] strength_scale` scales it too, and `[triggers] feel_scale` scales only what it adds (kicks, cues, per-weapon breaks); `[triggers] feel = no` turns it off from the DLL's side, live, and `[triggers] enabled = no` turns it off with the rest. Either switch off wins: `trigger_feel` in `config.lua` decides whether the Lua mod sends it at all, `[triggers] feel` whether the DLL plays it.
 
-The game has its own settings for adaptive triggers, light bar and rumble (`bControllerAdaptiveTriggersEnabled`, `bControllerLightBarEnabled`, `bControllerRumbleEnabled` in its `GameUserSettings.ini`). If a feature does nothing, check those too.
+### The game's own settings
+
+The game has its own Rumble, Adaptive Triggers and Light Bar settings (`bControllerRumbleEnabled`, `bControllerAdaptiveTriggersEnabled`, `bControllerLightBarEnabled` in its `GameUserSettings.ini`). On PC the last two are stored as `False` whether or not you ever changed them, and their rows may not show in the game's menu at all, so by default the mod ignores all three and `ow2ds.ini` decides.
+
+With `game_settings = true` in the Lua mod's `config.lua` (untested; off by default), the mod reads the three settings every two seconds and follows a row once you change it in the game's menu, both ways, until you quit. A row you never touch leaves `ow2ds.ini` in charge. To turn a feature off from the game's menu, turn the row on and then off. The UE4SS log says when a row is being followed. [settings-integration.md](settings-integration.md) has the evidence, the rule's alternatives, and a probe report to send back that shows why the rows are missing.
 
 ## Uninstall
 

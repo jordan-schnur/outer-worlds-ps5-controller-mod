@@ -9,9 +9,12 @@ local M = {}
 local State = {}
 State.__index = State
 
--- What the DLL holds after connect or `reset`, so these are never worth sending.
-local BASELINE = { left = "trigger left off", right = "trigger right off", lightbar = "lightbar reset", feel = "triggerfeel right off" }
-local TARGETS = { "left", "right", "lightbar", "feel" }
+-- What the DLL holds after connect or `reset`, so these are never worth sending. The resting
+-- colour has no baseline: a restarted DLL has forgotten it.
+local BASELINE = { left = "trigger left off", right = "trigger right off", lightbar = "lightbar reset", resting = "",
+  feel = "triggerfeel right off" }
+-- Resting before the light bar, so a reset that follows already shows the new colour.
+local TARGETS = { "left", "right", "resting", "lightbar", "feel" }
 
 local HOLD_EVENTS = {
   pause = { "paused", true }, unpause = { "paused", false },
@@ -68,13 +71,20 @@ function State:_lightbar_line()
     if p > best_p then best, best_p = data, p end
   end
   if best then return lightbar.to_line(best) end
-  local d = self.opts.default_lightbar or self.game_default
-  if d then return lightbar.solid(d) end
   return BASELINE.lightbar
 end
 
+-- The DLL shows the resting colour on `lightbar reset`, unless the player chose their own there
+-- ([lightbar] resting = custom). config.lua's default_lightbar wins over the game's.
+function State:_resting_line()
+  local d = self.opts.default_lightbar or self.game_default
+  if d then return ("lightbar resting %d %d %d"):format(d[1], d[2], d[3]) end
+  return BASELINE.resting
+end
+
 function State:_diff()
-  local want = { left = self:_trigger_line("left"), right = self:_trigger_line("right"), lightbar = self:_lightbar_line(), feel = self:_feel_line() }
+  local want = { left = self:_trigger_line("left"), right = self:_trigger_line("right"), resting = self:_resting_line(),
+    lightbar = self:_lightbar_line(), feel = self:_feel_line() }
   local out = {}
   for _, t in ipairs(TARGETS) do
     if want[t] ~= self.sent[t] then

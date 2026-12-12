@@ -42,6 +42,9 @@ inline constexpr std::uint16_t kXInputX = 0x4000;
 inline constexpr std::uint16_t kXInputY = 0x8000;
 
 XInputGamepad to_xinput(const ControllerState& state, const Config& config);
+// The same from the one setting it reads, for game threads that must not
+// copy a whole Config while settings change live.
+XInputGamepad to_xinput(const ControllerState& state, bool touchpad_as_back);
 
 struct Rumble {
     std::uint8_t low;   // left, heavy motor
@@ -49,6 +52,7 @@ struct Rumble {
 };
 
 Rumble to_rumble(const XInputVibration& vibration, const Config& config);
+Rumble to_rumble(const XInputVibration& vibration, bool enabled, float scale);
 
 // XINPUT_BATTERY_INFORMATION's two fields, with the Windows values.
 inline constexpr std::uint8_t kXInputBatteryTypeWired = 0x01;

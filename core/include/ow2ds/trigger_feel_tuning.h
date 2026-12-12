@@ -7,7 +7,9 @@
 // are the rules in docs/research/triggers.md section 5 and
 // docs/dualsense-design-guide.md section 3. OURS: no source gives the value;
 // set it by feel and record what was learned in docs/trigger-feel.md.
-// Wiring these into ow2ds.ini is a follow-up.
+// Only the switch and one scale are in ow2ds.ini ([triggers] feel and
+// feel_scale, applied in Device::refresh_feel); wiring more of these is a
+// follow-up.
 namespace ow2ds::feel {
 
 // The device writes at most one output report this often (Device::kWriteInterval).

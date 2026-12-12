@@ -553,6 +553,30 @@ function M.new(env)
     return snap
   end
 
+  -- The game's own controller toggles (game_settings.lua decides what to send). The settings object
+  -- belongs to the engine, not a level, but it is still read only once the world has settled. Its
+  -- class default object is skipped: it holds the defaults, not the player's values. Plain bool
+  -- properties are read; the getters are not called.
+  local GAME_TOGGLES = {
+    { field = "rumble", prop = "bControllerRumbleEnabled" },
+    { field = "triggers", prop = "bControllerAdaptiveTriggersEnabled" },
+    { field = "lightbar", prop = "bControllerLightBarEnabled" },
+  }
+  function self.group_game_settings()
+    local o
+    for _, c in ipairs(self.find_all("gamesettings.find", names.classes.game_user_settings)) do
+      local fn = self.full_name("gamesettings.name", c)
+      if fn and not fn:find("Default__", 1, true) then o = c; break end
+    end
+    if not o then return nil end
+    local out = {}
+    for _, t in ipairs(GAME_TOGGLES) do
+      local v = self.read("gamesettings." .. t.field, o, t.prop)
+      if type(v) == "boolean" then out[t.field] = v end
+    end
+    return out
+  end
+
   -- The one write ----------------------------------------------------------------------------
 
   -- The only write path in the mod. It is narrow on purpose: one property name, only on a valid,

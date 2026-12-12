@@ -48,13 +48,21 @@ LightbarAnimator::LightbarAnimator(Rgb default_color)
 void LightbarAnimator::set(const LightbarMode& mode, double now_seconds) {
     mode_ = mode;
     start_ = now_seconds;
+    resting_ = false;
 }
 
 void LightbarAnimator::reset(double now_seconds) {
     set(LightbarSolid{default_}, now_seconds);
+    resting_ = true;
+}
+
+void LightbarAnimator::set_default(Rgb color) {
+    default_ = color;
+    if (resting_) mode_ = LightbarSolid{color};
 }
 
 Rgb LightbarAnimator::color_at(double now_seconds) const {
+    if (resting_) return default_;
     const double elapsed = now_seconds - start_;
     return std::visit(
         [&](const auto& m) -> Rgb {
@@ -62,12 +70,14 @@ Rgb LightbarAnimator::color_at(double now_seconds) const {
             if constexpr (std::is_same_v<T, LightbarSolid>) {
                 return m.color;
             } else if constexpr (std::is_same_v<T, LightbarCycle>) {
+                if (!flashing_) return m.first;
                 // Cosine ease so the fade is smooth at both turnarounds: exactly
                 // first at phase 0 and exactly second at phase 0.5.
                 const double w = 0.5 - 0.5 * std::cos(2.0 * kPi * phase(elapsed, m.seconds));
                 return Rgb{lerp(m.first.r, m.second.r, w), lerp(m.first.g, m.second.g, w),
                            lerp(m.first.b, m.second.b, w)};
             } else {
+                if (!flashing_) return default_;
                 return hue_to_rgb(360.0 * phase(elapsed, m.seconds));
             }
         },

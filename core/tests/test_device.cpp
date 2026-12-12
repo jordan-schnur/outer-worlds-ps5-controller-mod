@@ -406,3 +406,77 @@ TEST_CASE("device: an expired rumble is written as zero") {
     REQUIRE(t.writes.size() == before + 1);
     CHECK(t.writes.back() == build_output_report(Connection::Usb, default_output(c), 0));
 }
+
+TEST_CASE("device: counts reports read, parse failures and writes") {
+    Device d(test_config());
+    FakeTransport t(Connection::Bluetooth);
+    d.attach(t, 0.0);
+    CHECK(d.stats() == DeviceStats{});
+    CHECK_FALSE(d.last_report());
+
+    Bytes simple(78, 0);  // a short-mode 0x01 report padded to the Bluetooth length
+    simple[0] = 0x01;
+    t.queue(simple);
+    d.poll(5);
+    CHECK(d.stats().reports_read == 1);
+    CHECK(d.stats().parse_failures == 1);
+    REQUIRE(d.last_report());
+    CHECK(*d.last_report() == ReportInfo{0x01, 78, false});
+    REQUIRE(d.last_failure());
+    CHECK(*d.last_failure() == ReportInfo{0x01, 78, false});
+
+    d.poll(5);  // timeout: nothing counted
+    CHECK(d.stats().reports_read == 1);
+
+    d.update(0.0);
+    d.update(1.0);
+    CHECK(d.stats().writes == 2);
+    CHECK(d.stats().write_failures == 0);
+    t.fail_writes = true;
+    d.apply(PlayerLedsCommand{1}, 2.0);
+    d.update(2.0);
+    CHECK(d.stats().write_failures == 1);
+    CHECK_FALSE(d.connected());
+}
+
+TEST_CASE("device: a parsed report is recorded as the last report") {
+    Device d(test_config());
+    FakeTransport t(Connection::Usb);
+    d.attach(t, 0.0);
+    t.queue(usb_input(0x10));
+    d.poll(5);
+    CHECK(d.stats().reports_read == 1);
+    CHECK(d.stats().parse_failures == 0);
+    CHECK(*d.last_report() == ReportInfo{0x01, 64, true});
+    CHECK_FALSE(d.last_failure());
+}
+
+TEST_CASE("device: an empty read is recorded with id 0") {
+    Device d(test_config());
+    FakeTransport t(Connection::Usb);
+    d.attach(t, 0.0);
+    t.queue(Bytes{});
+    d.poll(5);
+    CHECK(*d.last_report() == ReportInfo{0x00, 0, false});
+}
+
+TEST_CASE("device: report description") {
+    CHECK(describe(ReportInfo{0x31, 78, true}) == "id 0x31, 78 bytes, parsed");
+    CHECK(describe(ReportInfo{0x01, 10, false}) == "id 0x01, 10 bytes, not parsed");
+}
+
+TEST_CASE("device: report diagnostics restart with each connection") {
+    Device d(test_config());
+    FakeTransport first(Connection::Usb);
+    d.attach(first, 0.0);
+    first.queue(Bytes{0x05});
+    d.poll(5);
+    REQUIRE(d.last_report());
+    REQUIRE(d.last_failure());
+
+    FakeTransport second(Connection::Usb);
+    d.attach(second, 1.0);
+    CHECK_FALSE(d.last_report());
+    CHECK_FALSE(d.last_failure());
+    CHECK(d.stats().reports_read == 1);  // totals keep running
+}

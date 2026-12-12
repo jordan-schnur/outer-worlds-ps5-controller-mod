@@ -8,10 +8,36 @@
 #include "ow2ds/transport.h"
 #include "ow2ds/xinput_map.h"
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <string>
 #include <vector>
 
 namespace ow2ds {
+
+// One input report as read, for diagnostics: whether the pad is sending the
+// reports we expect (a Bluetooth pad stuck in short mode sends id 0x01).
+struct ReportInfo {
+    std::uint8_t id = 0;  // 0 for an empty read
+    std::size_t length = 0;
+    bool parsed = false;
+
+    bool operator==(const ReportInfo&) const = default;
+};
+
+// "id 0x31, 78 bytes, parsed"
+std::string describe(const ReportInfo& report);
+
+// Running totals since construction; the caller takes differences.
+struct DeviceStats {
+    std::uint64_t reports_read = 0;
+    std::uint64_t parse_failures = 0;
+    std::uint64_t writes = 0;
+    std::uint64_t write_failures = 0;
+
+    bool operator==(const DeviceStats&) const = default;
+};
 
 // One controller's session. It outlives any single connection: commands,
 // rumble and the light bar keep their state while the pad is away, and are
@@ -42,6 +68,12 @@ public:
     const ControllerState& state() const noexcept { return state_; }
     // Increments only when state() changes, as XInput's dwPacketNumber must.
     std::uint32_t packet() const noexcept { return packet_; }
+
+    const DeviceStats& stats() const noexcept { return stats_; }
+    // The most recent report read on this connection, and the most recent one
+    // that did not parse.
+    const std::optional<ReportInfo>& last_report() const noexcept { return last_report_; }
+    const std::optional<ReportInfo>& last_failure() const noexcept { return last_failure_; }
 
     void apply(const Command& command, double now);
     // request_time is when the game asked, so a queued request ages correctly
@@ -79,6 +111,9 @@ private:
 
     ControllerState state_;
     std::uint32_t packet_ = 0;
+    DeviceStats stats_;
+    std::optional<ReportInfo> last_report_;
+    std::optional<ReportInfo> last_failure_;
 
     LightbarAnimator lightbar_;
     TriggerEffect left_trigger_;

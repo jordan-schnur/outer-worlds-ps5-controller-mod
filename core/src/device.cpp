@@ -53,8 +53,8 @@ bool Device::refresh_state() {
     ControllerState next = raw_;
     // While the program has a kick or Off on a trigger, the pad's status
     // byte describes that, not the click the actuation judges by.
-    next.l2 = left_actuation_.report(raw_.l2, raw_.l2_status, left_program_.status_matches(now_));
-    next.r2 = right_actuation_.report(raw_.r2, raw_.r2_status, right_program_.status_matches(now_));
+    next.l2 = left_actuation_.report(raw_.l2, raw_.l2_status, left_program_.trust_status(now_));
+    next.r2 = right_actuation_.report(raw_.r2, raw_.r2_status, right_program_.trust_status(now_));
     left_program_.on_report(left_actuation_.down(), now_);
     right_program_.on_report(right_actuation_.down(), now_);
     // Diagnostics only: a status change the game cannot see must not look
@@ -93,12 +93,17 @@ TriggerArgs Device::trigger_output(bool left, double now) const {
 
 void Device::detach() noexcept { transport_ = nullptr; }
 
-bool Device::poll(int timeout_ms, double now) {
-    now_ = now;
+bool Device::poll(int timeout_ms, double now) { return read_report(timeout_ms, now, nullptr); }
+
+bool Device::poll(int timeout_ms, double (*clock)()) { return read_report(timeout_ms, 0.0, clock); }
+
+bool Device::read_report(int timeout_ms, double now, double (*clock)()) {
+    now_ = clock ? now_ : now;
     if (transport_ == nullptr) return false;
     std::array<std::uint8_t, kMaxInputReport> buffer{};
     std::size_t size = 0;
     const ReadResult result = transport_->read(buffer, size, timeout_ms);
+    if (clock) now_ = clock();
     if (result == ReadResult::Failed) {
         detach();
         return false;

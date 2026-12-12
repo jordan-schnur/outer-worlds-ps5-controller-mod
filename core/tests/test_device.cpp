@@ -884,3 +884,52 @@ TEST_CASE("device feel: reconnect drops the hold") {
     d.attach(t, 1.01);
     CHECK(d.output_at(1.01).right_trigger == enc(kLightGun));
 }
+
+TEST_CASE("device feel: a stale status byte just after the kicks stop does not press") {
+    Device d(test_config());
+    FakeTransport t(Connection::Usb);
+    d.attach(t, 0.0);
+    d.apply(pipe_line("trigger right weapon 4 6 4"), 0.0);
+    d.apply(pipe_line("triggerfeel right automatic 120"), 0.0);
+    t.queue(usb_input_r2s(205, 0x27));
+    d.poll(5, 1.0);
+    t.queue(usb_input_r2s(100, 0x04));
+    d.poll(5, 1.05);
+    REQUIRE(d.state().r2 == 0);
+    // The pad has not caught up with the click going back on: its byte still
+    // says what the vibration left behind.
+    t.queue(usb_input_r2s(101, 0x27));
+    d.poll(5, 1.06);
+    CHECK(d.state().r2 == 0);
+}
+
+TEST_CASE("device feel: per-weapon numbers reach the trigger") {
+    Device d(test_config());
+    FakeTransport t(Connection::Usb);
+    d.attach(t, 0.0);
+    d.apply(pipe_line("trigger right weapon 4 6 4"), 0.0);
+    d.apply(pipe_line("triggerfeel right automatic 150 0 0 3 50 40 2 3 5"), 0.0);
+    CHECK(d.output_at(0.5).right_trigger == enc(TriggerWeapon{3, 5, 2}));
+    t.queue(usb_input_r2s(205, 0x27));
+    d.poll(5, 1.0);
+    CHECK(d.output_at(1.0).right_trigger == enc(TriggerVibration{3, 3, 50}));
+}
+
+namespace {
+double g_clock = 0.0;
+double test_clock() { return g_clock; }
+}  // namespace
+
+TEST_CASE("device feel: a clocked poll dates the press after the read") {
+    Device d(test_config());
+    FakeTransport t(Connection::Usb);
+    d.attach(t, 0.0);
+    d.apply(pipe_line("trigger right weapon 4 6 4"), 0.0);
+    d.apply(pipe_line("triggerfeel right automatic 120"), 0.0);
+    t.queue(usb_input_r2s(205, 0x27));
+    g_clock = 2.0;
+    d.poll(5, &test_clock);
+    CHECK(d.output_at(2.0).right_trigger == enc(kKick));
+    CHECK(d.output_at(2.05).right_trigger == trigger_off());
+    CHECK(d.output_at(2.121).right_trigger == enc(kKick));
+}

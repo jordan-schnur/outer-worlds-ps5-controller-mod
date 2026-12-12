@@ -69,6 +69,9 @@ public:
     // the last time given to any call is used.
     bool poll(int timeout_ms, double now);
     bool poll(int timeout_ms) { return poll(timeout_ms, now_); }
+    // As above, timed by `clock` once the read returns, so a press is not
+    // dated before a read that blocked for up to `timeout_ms`.
+    bool poll(int timeout_ms, double (*clock)());
     // What the game is shown: the pad as read, except that the triggers go
     // through the actuation rules (actuation.h). The raw values stay in
     // raw_state() for diagnostics.
@@ -167,6 +170,7 @@ private:
     TriggerProgram left_program_;
     TriggerProgram right_program_;
     double now_ = 0.0;
+    bool read_report(int timeout_ms, double now, double (*clock)());
     std::uint32_t packet_ = 0;
     DeviceStats stats_;
     std::optional<ReportInfo> last_report_;

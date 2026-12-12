@@ -7,9 +7,10 @@
 
 namespace ow2ds {
 
-// How the equipped weapon fires, as the Lua mod reads it from the game's
-// fire mode (the `triggerfeel` pipe line). 0 for a time or count means not
-// known; the program then uses its per-mode default.
+// How the equipped weapon fires (the `triggerfeel` pipe line): a firing shape
+// and its timing, and optionally the per-weapon numbers a feel table computed
+// from the weapon's stats. Nothing here is specific to one game. 0 for any
+// number means not known or not given; the program then uses its default.
 enum class FeelMode : std::uint8_t { SemiAutomatic, Automatic, Burst, Charge, BurstCharge, Melee };
 
 struct FeelSpec {
@@ -17,6 +18,16 @@ struct FeelSpec {
     std::uint16_t shot_interval_ms = 0;
     std::uint8_t burst_count = 0;
     std::uint16_t charge_ms = 0;
+    // Per-weapon kick: amplitude 1-8 (capped), frequency, length in ms.
+    std::uint8_t kick_amplitude = 0;
+    std::uint8_t kick_frequency = 0;
+    std::uint8_t kick_ms = 0;
+    // Per-weapon click while armed: the strength of a Weapon base's break (or
+    // a Feedback base's held resistance, capped), and the break's zones.
+    // Applied only over a base the game gave; an Off base stays Off.
+    std::uint8_t strength = 0;
+    std::uint8_t break_start = 0;
+    std::uint8_t break_end = 0;
 
     bool operator==(const FeelSpec&) const = default;
 };
@@ -58,6 +69,9 @@ public:
     // so the actuation may trust it; false while a kick, a cue or Off is on
     // the trigger instead.
     bool status_matches(double now) const { return output(now) == armed(); }
+    // status_matches, held false until the armed click has been back on the
+    // trigger for kStatusSettleMs, so a stale byte from a kick is not read.
+    bool trust_status(double now);
 
     bool active() const noexcept { return phase_ != Phase::Idle; }
     Phase phase() const noexcept { return phase_; }
@@ -74,10 +88,15 @@ private:
     int interval_ms() const;
     int burst_count() const;
     int charge_ms() const;
+    std::uint8_t kick_amplitude() const;
+    std::uint8_t kick_frequency() const;
+    int kick_ms(int interval) const;
 
     TriggerArgs base_ = TriggerOff{};
     FeelSpec spec_;
     bool has_feel_ = false;
+    double mismatch_at_ = -1e9;
+    bool mismatched_ = false;
     float scale_ = 1.0f;
     Phase phase_ = Phase::Idle;
     bool down_ = false;

@@ -299,3 +299,96 @@ TEST_CASE("trigger program: descriptions for the log and the tool") {
     CHECK(describe_feel(spec(FeelMode::BurstCharge, 90, 3, 1200)) == "burstcharge 90 3 1200");
     CHECK(describe_feel(spec(FeelMode::Automatic, 100)) == "automatic 100 0 0");
 }
+
+namespace {
+
+// A firing description with the per-weapon numbers a feel table supplies.
+FeelSpec tuned(FeelMode m, int interval, int amp, int freq, int kick_ms, int strength = 0,
+               int start = 0, int end = 0) {
+    FeelSpec s = spec(m, interval);
+    s.kick_amplitude = static_cast<std::uint8_t>(amp);
+    s.kick_frequency = static_cast<std::uint8_t>(freq);
+    s.kick_ms = static_cast<std::uint8_t>(kick_ms);
+    s.strength = static_cast<std::uint8_t>(strength);
+    s.break_start = static_cast<std::uint8_t>(start);
+    s.break_end = static_cast<std::uint8_t>(end);
+    return s;
+}
+
+}  // namespace
+
+TEST_CASE("trigger program: per-weapon kick amplitude, frequency and length") {
+    TriggerProgram p = make(tuned(FeelMode::Automatic, 200, 3, 55, 50));
+    p.on_report(true, kT0);
+    CHECK(p.output(at(1)) == TriggerArgs{TriggerVibration{4, 3, 55}});
+    CHECK(p.output(at(49)) == TriggerArgs{TriggerVibration{4, 3, 55}});
+    CHECK(p.output(at(51)) == kOff);
+    CHECK(p.output(at(201)) == TriggerArgs{TriggerVibration{4, 3, 55}});
+}
+
+TEST_CASE("trigger program: per-weapon numbers are bounded") {
+    // Amplitude past the cap is capped; a kick shorter than two writes is lengthened,
+    // one that would swallow the slack between rounds is shortened.
+    TriggerProgram loud = make(tuned(FeelMode::Automatic, 200, 8, 40, 5));
+    loud.on_report(true, kT0);
+    CHECK(loud.output(at(1)) == TriggerArgs{TriggerVibration{4, feel::kMaxAmplitude, 40}});
+    CHECK(loud.output(at(feel::kMinKickMs - 1)) != kOff);
+    TriggerProgram longk = make(tuned(FeelMode::Burst, 70, 5, 40, 200));
+    longk.on_report(true, kT0);
+    CHECK(longk.output(at(70 - feel::kWriteIntervalMs + 1)) == kOff);
+}
+
+TEST_CASE("trigger program: the buzz follows the weapon's kick amplitude") {
+    TriggerProgram soft = make(tuned(FeelMode::Automatic, 70, 2, 0, 0));
+    soft.on_report(true, kT0);
+    const TriggerArgs out = soft.output(at(1));
+    const auto* v = std::get_if<TriggerVibration>(&out);
+    REQUIRE(v != nullptr);
+    CHECK(v->amplitude < feel::kBuzzAmplitude);
+    CHECK(v->amplitude >= 1);
+}
+
+TEST_CASE("trigger program: a per-weapon break replaces the click's strength and zones") {
+    TriggerProgram p = make(tuned(FeelMode::SemiAutomatic, 300, 0, 0, 0, 7, 5, 7));
+    CHECK(p.armed() == TriggerArgs{TriggerWeapon{5, 7, 7}});
+    CHECK(p.output(kT0) == TriggerArgs{TriggerWeapon{5, 7, 7}});
+    // Automatic uses the given strength as it is: the table already chose it.
+    TriggerProgram a = make(tuned(FeelMode::Automatic, 100, 0, 0, 0, 3));
+    CHECK(a.armed() == TriggerArgs{TriggerWeapon{4, 6, 3}});
+    // Zones are kept valid: start 2-7, end past start.
+    TriggerProgram z = make(tuned(FeelMode::SemiAutomatic, 300, 0, 0, 0, 4, 9, 3));
+    CHECK(z.armed() == TriggerArgs{TriggerWeapon{7, 8, 4}});
+    // The strength scale applies to it.
+    TriggerProgram half = make(tuned(FeelMode::SemiAutomatic, 300, 0, 0, 0, 6), kGun, 0.5f);
+    CHECK(half.armed() == TriggerArgs{TriggerWeapon{4, 6, 3}});
+    // The game's Off is respected: no break is invented.
+    TriggerProgram off = make(tuned(FeelMode::SemiAutomatic, 300, 0, 0, 0, 6), kOff);
+    CHECK(off.output(kT0) == kOff);
+}
+
+TEST_CASE("trigger program: a per-weapon melee strength sets the held resistance, capped") {
+    TriggerProgram p = make(tuned(FeelMode::Melee, 0, 0, 0, 0, 3), kMelee);
+    CHECK(p.armed() == TriggerArgs{TriggerFeedback{4, 3}});
+    p.on_report(true, kT0);
+    CHECK(p.output(at(300)) == TriggerArgs{TriggerFeedback{4, 3}});
+    TriggerProgram heavy = make(tuned(FeelMode::Melee, 0, 0, 0, 0, 8), kMelee);
+    CHECK(heavy.armed() == TriggerArgs{TriggerFeedback{4, feel::kMaxHeldStrength}});
+}
+
+TEST_CASE("trigger program: the status byte is not trusted until it has caught up") {
+    TriggerProgram p = make(spec(FeelMode::Automatic, 200));
+    CHECK(p.trust_status(kT0));
+    p.on_report(true, kT0);
+    CHECK_FALSE(p.trust_status(at(1)));  // kicking
+    CHECK_FALSE(p.trust_status(at(40)));  // Off between rounds
+    p.on_report(false, at(60));
+    // Armed again, but the pad still reports the Off it was given.
+    CHECK_FALSE(p.trust_status(at(61)));
+    CHECK_FALSE(p.trust_status(at(60 + feel::kStatusSettleMs - 1)));
+    CHECK(p.trust_status(at(60 + feel::kStatusSettleMs + 1)));
+}
+
+TEST_CASE("trigger program: per-weapon descriptions") {
+    CHECK(describe_feel(tuned(FeelMode::Automatic, 100, 4, 45, 40, 3, 4, 6)) ==
+          "automatic 100 0 0 4 45 40 3 4 6");
+}

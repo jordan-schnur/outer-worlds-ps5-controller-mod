@@ -256,8 +256,35 @@ TEST_CASE("command: triggerfeel") {
           "triggerfeel right automatic 10001", "triggerfeel right burst 80 21",
           "triggerfeel right charge 0 0 30001", "triggerfeel right automatic -1",
           "triggerfeel right automatic 100 3 1000 7", "triggerfeel right automatic 1.5",
-          "triggerfeel  right automatic 100"}) {
+          "triggerfeel  right automatic 100",
+          "triggerfeel right automatic 100 0 0 9 40 35 4 4 6",
+          "triggerfeel right automatic 100 0 0 5 256 35 4 4 6",
+          "triggerfeel right automatic 100 0 0 5 40 101 4 4 6",
+          "triggerfeel right automatic 100 0 0 5 40 35 9 4 6",
+          "triggerfeel right automatic 100 0 0 5 40 35 4 10 6",
+          "triggerfeel right automatic 100 0 0 5 40 35 4 4 10",
+          "triggerfeel right automatic 100 0 0 5 40 35 4 4"}) {
         CAPTURE(bad);
         CHECK_FALSE(parse_command(bad));
     }
+}
+
+TEST_CASE("command: triggerfeel with per-weapon numbers") {
+    const auto cmd = parse_command("triggerfeel right burst 75 2 0 4 45 40 3 4 6");
+    REQUIRE(cmd);
+    const auto* c = std::get_if<TriggerFeelCommand>(&*cmd);
+    REQUIRE(c);
+    REQUIRE(c->spec);
+    const FeelSpec& s = *c->spec;
+    CHECK(s.mode == FeelMode::Burst);
+    CHECK(s.shot_interval_ms == 75);
+    CHECK(s.burst_count == 2);
+    CHECK(s.kick_amplitude == 4);
+    CHECK(s.kick_frequency == 45);
+    CHECK(s.kick_ms == 40);
+    CHECK(s.strength == 3);
+    CHECK(s.break_start == 4);
+    CHECK(s.break_end == 6);
+    CHECK(parse_command("triggerfeel right automatic 100 0 0 8 255 100 8 9 9"));
+    CHECK(parse_command("triggerfeel right melee 0 0 0 0 0 0 3 0 0"));
 }

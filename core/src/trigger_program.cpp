@@ -83,13 +83,20 @@ std::string describe_trigger(const TriggerArgs& args) {
 std::string describe_feel(const FeelSpec& spec) {
     static constexpr const char* kNames[] = {"semiautomatic", "automatic", "burst",
                                              "charge", "burstcharge", "melee"};
-    return kNames[static_cast<int>(spec.mode)] +
-           join({spec.shot_interval_ms, spec.burst_count, spec.charge_ms});
+    std::string out = kNames[static_cast<int>(spec.mode)] +
+                      join({spec.shot_interval_ms, spec.burst_count, spec.charge_ms});
+    const bool tuned = spec.kick_amplitude || spec.kick_frequency || spec.kick_ms ||
+                       spec.strength || spec.break_start || spec.break_end;
+    if (tuned)
+        out += join({spec.kick_amplitude, spec.kick_frequency, spec.kick_ms, spec.strength,
+                     spec.break_start, spec.break_end});
+    return out;
 }
 
 void TriggerProgram::settle(bool down) {
     down_ = down;
-    if (!has_feel_ || is_off(base_) || spec_.mode == FeelMode::Melee) {
+    const bool plain_melee = spec_.mode == FeelMode::Melee && spec_.strength == 0;
+    if (!has_feel_ || is_off(base_) || plain_melee) {
         phase_ = Phase::Idle;
         return;
     }
@@ -164,6 +171,30 @@ int TriggerProgram::charge_ms() const {
     return spec_.charge_ms > 0 ? spec_.charge_ms : feel::kDefaultChargeMs;
 }
 
+std::uint8_t TriggerProgram::kick_amplitude() const {
+    return spec_.kick_amplitude > 0 ? spec_.kick_amplitude : feel::kKickAmplitude;
+}
+
+std::uint8_t TriggerProgram::kick_frequency() const {
+    return spec_.kick_frequency > 0 ? spec_.kick_frequency : feel::kKickFrequency;
+}
+
+int TriggerProgram::kick_ms(int interval) const {
+    const int wanted = spec_.kick_ms > 0 ? spec_.kick_ms : feel::kKickMs;
+    // Leave at least one write of slack before the next round, but never so
+    // short that no write lands inside the kick.
+    return std::max(feel::kMinKickMs, std::min(wanted, interval - feel::kWriteIntervalMs));
+}
+
+bool TriggerProgram::trust_status(double now) {
+    // The settle time runs from the first report that sees the click back,
+    // which is within a report interval of when it went back on.
+    const bool matches = status_matches(now);
+    if (!matches || mismatched_) mismatch_at_ = now;
+    mismatched_ = !matches;
+    return matches && (now - mismatch_at_) * 1000.0 >= feel::kStatusSettleMs;
+}
+
 TriggerArgs TriggerProgram::vibration(std::uint8_t position, std::uint8_t amplitude,
                                       std::uint8_t frequency) const {
     const TriggerArgs capped =
@@ -177,16 +208,37 @@ TriggerArgs TriggerProgram::kicks(double t_ms, int interval, int count, std::uin
     if (count >= 0 && round >= count) return TriggerOff{};
     // Too close to render as separate pulses through the write rate: one
     // buzz for as long as the rounds last.
-    if (interval < feel::kMinPulseIntervalMs ||
-        (spec_.mode == FeelMode::Automatic && interval < feel::kAutoPulseMinIntervalMs))
-        return vibration(position, feel::kBuzzAmplitude, feel::kBuzzFrequency);
-    if (t_ms - round * interval < feel::kKickMs)
-        return vibration(position, feel::kKickAmplitude, feel::kKickFrequency);
+    const int amp = kick_amplitude();
+    const int kick = kick_ms(interval);
+    if (interval < feel::kMinPulseIntervalMs || interval < kick + feel::kWriteIntervalMs ||
+        (spec_.mode == FeelMode::Automatic && interval < feel::kAutoPulseMinIntervalMs)) {
+        // The buzz keeps the weapon's weight relative to the default kick.
+        const long buzz = std::lround(static_cast<double>(amp) * feel::kBuzzAmplitude / feel::kKickAmplitude);
+        return vibration(position, static_cast<std::uint8_t>(std::clamp<long>(buzz, 1, feel::kMaxAmplitude)),
+                         feel::kBuzzFrequency);
+    }
+    if (t_ms - round * interval < kick)
+        return vibration(position, static_cast<std::uint8_t>(amp), kick_frequency());
     return TriggerOff{};
 }
 
 TriggerArgs TriggerProgram::armed() const {
     if (phase_ == Phase::Idle) return base_;
+    if (spec_.strength > 0) {
+        if (const auto* w = std::get_if<TriggerWeapon>(&base_)) {
+            const int start = std::clamp<int>(spec_.break_start > 0 ? spec_.break_start : w->start, 2, 7);
+            const int end = std::clamp<int>(spec_.break_end > 0 ? spec_.break_end : w->end, start + 1, 8);
+            return scale_trigger(TriggerWeapon{static_cast<std::uint8_t>(start), static_cast<std::uint8_t>(end),
+                                               std::min<std::uint8_t>(spec_.strength, 8)},
+                                 scale_);
+        }
+        if (const auto* f = std::get_if<TriggerFeedback>(&base_)) {
+            // A held resistance tires the finger: the same cap as the charge ramp.
+            return scale_trigger(TriggerFeedback{f->position, std::min(spec_.strength, feel::kMaxHeldStrength)},
+                                 scale_);
+        }
+        return base_;
+    }
     if (spec_.mode == FeelMode::Automatic) {
         if (const auto* w = std::get_if<TriggerWeapon>(&base_)) {
             TriggerWeapon light = *w;

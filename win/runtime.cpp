@@ -322,7 +322,7 @@ void Runtime::worker_loop() {
 
         int timeout = kReadTimeoutMs;
         for (int i = 0; i < kMaxReadsPerTick && device.connected(); ++i) {
-            device.poll(timeout, now_seconds());
+            device.poll(timeout, &now_seconds);
             timeout = 0;
         }
         // The measured zone mapping of this pad, once per effect, so a play

@@ -22,6 +22,15 @@ static_assert(kKickMs >= 2 * kWriteIntervalMs, "a kick shorter than two writes m
 // The profiles' unused vibration values, position 4, amplitude 5, 40 Hz
 // (res. 7.1); the kick starts at the click's start zone, never below 1
 // (a vibration from zone 0 runs at rest, res. 1.5).
+// Bounds on a per-weapon kick length (a feel table's kick_ms): at least two
+// writes so one always lands inside it, never past the slack before the next
+// round, and never longer than the parser accepts.
+inline constexpr int kMinKickMs = 2 * kWriteIntervalMs;
+inline constexpr unsigned kMaxKickMs = 100;
+// After the trigger last carried something other than the armed click, the
+// pad's status byte still describes that for up to a write interval plus the
+// pad's own latency: the actuation judges by the raw rule until then.
+inline constexpr int kStatusSettleMs = 2 * kWriteIntervalMs;
 inline constexpr std::uint8_t kKickAmplitude = 5;
 inline constexpr std::uint8_t kKickFrequency = 40;
 inline constexpr std::uint8_t kMinVibrationZone = 1;

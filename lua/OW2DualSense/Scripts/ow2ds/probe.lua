@@ -8,6 +8,7 @@
 local names = require("ow2ds.names")
 local logic = require("ow2ds.probe_logic")
 local tabledump = require("ow2ds.tabledump")
+local menu_rows = require("ow2ds.menu_rows")
 
 local M = {}
 
@@ -140,6 +141,23 @@ function M.new(env)
         end)
         out(2, ("%d hidden tags"):format(math.min(budget.n, MAX_ITEMS)))
       end
+    end
+    -- Our own rows (menu_rows.lua) live in the subsystem's OEI value maps. Read before any pak
+    -- exists, this shows whether UE4SS can read those maps at all.
+    local values = g.group_menu_rows(true)
+    if values == nil then
+      out(1, "OEI setting values: the settings subsystem was not found")
+    else
+      local tags = {}
+      for t in pairs(values) do tags[#tags + 1] = t end
+      table.sort(tags)
+      out(1, ("OEI setting values: %d readable"):format(#tags))
+      for i = 1, math.min(#tags, 3) do out(2, tags[i] .. " = " .. tostring(values[tags[i]])) end
+      local ours = 0
+      for _, r in ipairs(menu_rows.ROWS) do
+        if values[r.tag] ~= nil then ours = ours + 1; out(2, r.tag .. " = " .. tostring(values[r.tag]) .. " -> " .. tostring(menu_rows.line(r, values[r.tag]))) end
+      end
+      if ours == 0 then out(1, "DualSense menu rows: none (the menu pak is not installed)") end
     end
     -- Only while the settings menu is open: the widget's own list and how many rows it built.
     local widgets = live("probe.settings.widget", { "SettingsMenu_BP_C", "SettingsMenuWidget" })

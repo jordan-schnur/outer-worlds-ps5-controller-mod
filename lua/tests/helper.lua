@@ -60,9 +60,19 @@ function H.valid_line(line)
     return false
   end
   -- The Lua mod sends only the [game] settings, which the DLL does not save.
+  -- With game_menu on it also sends live sets for the rows menu_rows.lua lists, also never saved.
   if c == "set" then
     local game = { ["game.rumble"] = true, ["game.adaptive_triggers"] = true, ["game.lightbar"] = true }
-    return #t == 3 and game[t[2]] == true and (t[3] == "yes" or t[3] == "no")
+    if #t ~= 3 then return false end
+    if game[t[2]] then return t[3] == "yes" or t[3] == "no" end
+    for _, r in ipairs(require("ow2ds.menu_rows").ROWS) do
+      if r.id == t[2] then
+        if r.kind == "bool" then return t[3] == "yes" or t[3] == "no" end
+        local n = t[3]:match("^%d+%.?%d*$") and tonumber(t[3])
+        return n ~= nil and n >= r.min and n <= r.max
+      end
+    end
+    return false
   end
   if c == "triggerfeel" then
     local side, mode = t[2], t[3]

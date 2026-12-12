@@ -13,6 +13,7 @@ local feel = require("ow2ds.feel")
 local rechamber = require("ow2ds.rechamber")
 local lightbar = require("ow2ds.lightbar")
 local signals = require("ow2ds.signals")
+local menu_rows = require("ow2ds.menu_rows")
 
 local M = {}
 
@@ -704,6 +705,45 @@ function M.new(env)
     for _, t in ipairs(GAME_TOGGLES) do
       local v = self.read("gamesettings." .. t.field, o, t.prop)
       if type(v) == "boolean" then out[t.field] = v end
+    end
+    return out
+  end
+
+  -- Our own rows in the game's Options menu (menu_rows.lua): their values as the settings subsystem
+  -- holds them, by tag. Reads the two value maps of the live subsystem (OEISettings.hpp
+  -- UOEISettingsSubsystem: RuntimeBoolSettings, RuntimeFloatSettings), never calls its getters and
+  -- writes nothing. A map's keys are FGameplayTag (TagName) and its values FOEIRuntimeBoolSetting
+  -- (bValue) or FOEIRuntimeFloatSetting (Value), plain structs with header field names only.
+  local MENU_MAPS = {
+    { id = "menurows.bools", prop = "RuntimeBoolSettings", field = "bValue" },
+    { id = "menurows.floats", prop = "RuntimeFloatSettings", field = "Value" },
+  }
+  -- all: also collect the game's own tags (the probe uses this to show the maps can be read at all).
+  function self.group_menu_rows(all)
+    local o
+    for _, cname in ipairs(names.classes.settings_subsystem) do
+      for _, c in ipairs(self.find_all("menurows.find", cname)) do
+        local fn = self.full_name("menurows.name", c)
+        if fn and not fn:find("Default__", 1, true) then o = c; break end
+      end
+      if o then break end
+    end
+    if not o then return nil end
+    local out = {}
+    for _, m in ipairs(MENU_MAPS) do
+      local map = self.read(m.id, o, m.prop)
+      if map ~= nil then
+        -- The walk itself is one breadcrumbed step: a crash inside ForEach denies this map next time.
+        acc(m.id, "walk", function()
+          for _, kv in ipairs(map_pairs(map,
+            function(k) local ok, s = pcall(function() return text(unwrap(k.TagName)) end); return ok and s or nil end,
+            function(v) local ok, x = pcall(function() return unwrap(v[m.field]) end); return ok and x or nil end)) do
+            if kv.key and (all or menu_rows.by_tag[kv.key]) and (type(kv.value) == "boolean" or type(kv.value) == "number") then
+              out[kv.key] = kv.value
+            end
+          end
+        end)
+      end
     end
     return out
   end

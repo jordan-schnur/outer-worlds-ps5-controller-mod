@@ -30,8 +30,19 @@ local full = settings_list("OwSettingsList " .. names.settings_list, { item(186)
 local runtime = settings_list("OwSettingsList /Engine/Transient.Runtime", { item(186), item(110) })
 
 local sub_cls = F.class("BlueprintGeneratedClass /Game/SettingsSubsystem.SettingsSubsystem_C", {},
-  F.class("Class /Script/Arkansas.OwSettingsSubsystem", { { "HiddenTags", "ArrayProperty" }, { "CombinedSettingsList", "ObjectProperty" } }))
-local subsystem = F.object({ HiddenTags = arr{ { TagName = "OEIUserSetting.Gameplay.UseXboxSaves" } }, CombinedSettingsList = full },
+  F.class("Class /Script/Arkansas.OwSettingsSubsystem", { { "HiddenTags", "ArrayProperty" }, { "CombinedSettingsList", "ObjectProperty" },
+    { "RuntimeBoolSettings", "MapProperty" }, { "RuntimeFloatSettings", "MapProperty" } }))
+-- UE4SS maps: ForEach(key, value) with :get() on both.
+local function tmap(entries)
+  return { ForEach = function(_, cb)
+    for _, e in ipairs(entries) do
+      if cb({ get = function() return { TagName = e[1] } end }, { get = function() return e[2] end }) then return end
+    end
+  end }
+end
+local subsystem = F.object({ HiddenTags = arr{ { TagName = "OEIUserSetting.Gameplay.UseXboxSaves" } }, CombinedSettingsList = full,
+    RuntimeBoolSettings = tmap{ { "OEIUserSetting.Controls.MouseSmoothing", { bValue = true } } },
+    RuntimeFloatSettings = tmap{ { "OEIUserSetting.Controls.LookPitchMultiplier", { Value = 0.5625 } } } },
   { path = "SettingsSubsystem_C /Engine/Transient.GameEngine_1:SettingsSubsystem_C_1", cls = sub_cls, on_write = on_write })
 local widget_cls = F.class("WidgetBlueprintGeneratedClass /Game/UI/Menus/SettingsMenu/SettingsMenu_BP.SettingsMenu_BP_C", {},
   F.class("Class /Script/Arkansas.SettingsMenuWidget", { { "UserSettings", "ArrayProperty" }, { "DisplayUserSettings", "ArrayProperty" }, { "RuntimeCombinedSettingsList", "ObjectProperty" } }))
@@ -71,6 +82,9 @@ has("DisplayUserSettings: 2", "the built row count is shown")
 local first = text:find("EnableAdaptiveTriggers (209): listed", 1, true)
 local second = text:find("EnableAdaptiveTriggers (209): NOT listed", 1, true)
 H.truthy(first and second and second > first, "the runtime list's missing rows are called out")
+has("OEI setting values: 2 readable", "the OEI value maps are read, read only")
+has("OEIUserSetting.Controls.LookPitchMultiplier = 0.5625", "a sample value is shown")
+has("DualSense menu rows: none (the menu pak is not installed)", "our rows are reported missing without the pak")
 H.eq(writes, 0, "the probe writes nothing to the game")
 
 menu_open = false

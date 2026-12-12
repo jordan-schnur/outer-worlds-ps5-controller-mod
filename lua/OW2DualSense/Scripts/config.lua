@@ -2,9 +2,9 @@
 return {
   triggers = true,    -- adaptive triggers
   lightbar = true,    -- light bar states
-  glyphs = true,      -- switch button prompts to PlayStation glyphs through the engine's own CommonInput switch, with a read-back (unverified in game; see docs/lua-mod.md)
-  probe = false,      -- write a report of what the game exposes, then see docs/lua-mod.md
-  -- probe_path = "C:\\Users\\you\\Desktop\\ow2ds_probe.txt",  -- default: next to the mod
+  glyphs = false,     -- reserved: button prompts are not switched yet; the probe investigates how (see docs/lua-mod.md)
+  probe = false,      -- write numbered reports of what the game exposes: F8, or 20 s after leaving the main menu
+  -- probe_path = "C:\\Users\\you\\Desktop\\ow2ds_probe.txt",  -- first report; later ones get _2, _3 ...; default: next to the mod
 
   log_level = "info", -- debug | info | warn | error | off
   poll_ms = 100,      -- how often the game is read, 20-5000

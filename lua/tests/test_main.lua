@@ -3,14 +3,14 @@ local H = require("helper")
 
 local MAIN = (arg[0]:match("^(.*)[/\\]") or ".") .. "/../OW2DualSense/Scripts/main.lua"
 local real_open, real_print = io.open, print
-local GLOBALS = { "FindFirstOf", "FindAllOf", "StaticFindObject", "RegisterHook", "NotifyOnNewObject", "LoopAsync",
+local GLOBALS = { "FindFirstOf", "FindAllOf", "StaticFindObject", "LoadAsset", "ForEachUObject", "RegisterHook", "NotifyOnNewObject", "LoopAsync",
   "ExecuteInGameThread", "ExecuteWithDelay", "RegisterKeyBind", "RegisterConsoleCommandHandler", "Key" }
 
 -- Runs main.lua with the given UE4SS stubs. Returns what was printed, written to the
 -- pipe, how often the pipe was opened, and the registered loop callback.
 local function run(stubs, opts)
   opts = opts or {}
-  local env = { printed = {}, written = {}, opens = 0, delayed = {} }
+  local env = { printed = {}, written = {}, opens = 0, delayed = {}, files = {} }
   for _, n in ipairs(GLOBALS) do _G[n] = nil end
   _G.print = function(s) env.printed[#env.printed + 1] = s end
   for k, v in pairs(stubs) do _G[k] = v or nil end
@@ -25,6 +25,14 @@ local function run(stubs, opts)
         write = function(self, s) env.written[#env.written + 1] = s; return self end,
         flush = function() return true end, close = function() end, setvbuf = function() return true end,
       }
+    end
+    if path:find("ow2ds_probe", 1, true) then
+      if mode == "r" then return env.files[path] and { close = function() end } or nil end
+      local f = { buf = {} }
+      env.files[path] = f
+      function f:write(t) f.buf[#f.buf + 1] = t; return f end
+      function f:close() end
+      return f
     end
     return real_open(path, mode)
   end
@@ -63,41 +71,114 @@ env = run({ LoopAsync = false })
 H.eq(env.raised, nil, "loads without LoopAsync")
 
 -- 5. A fake world. Proves the wiring only: the property names it answers to are this mod's guesses.
+-- Objects reflect their own keys, as a real class would, so absent properties are known to be absent.
 local function obj(t)
   t.IsValid = function() return true end
   t.GetFullName = function() return "Fake" end
+  local keys = {}
+  for k, v in pairs(t) do if type(v) ~= "function" then keys[#keys + 1] = k end end
+  t.GetClass = function()
+    return {
+      GetFullName = function() return "Class /Fake." .. tostring(keys[1]) end,
+      GetFName = function() return { ToString = function() return "FakeClass" end } end,
+      ForEachProperty = function(self, cb) for _, k in ipairs(keys) do cb({ GetFName = function() return { ToString = function() return k end } end }) end end,
+      GetSuperStruct = function() return nil end,
+    }
+  end
   return t
 end
-local profile = { bEnableTriggers = true, AdaptiveTriggerProfile = "Weapon", WeaponStartPos = 4, WeaponEndPos = 6, WeaponStrength = 6 }
-local weapon = obj{ WeaponTriggerProfiles = { MainFireProfile = profile }, bIsReloading = false }
+local weapon = obj{ AdaptiveTriggerMode = "Melee", bIsReloading = false }
 local pc = obj{ Pawn = obj{ CurrentWeapon = weapon } }
-local sub = obj{ bIsGamePaused = false }
 local function world(class)
   if class == "PlayerController" then return pc end
-  if class == "ArkansasAdaptiveTriggerSubsystem" then return sub end
   return nil
 end
 local hooks = {}
 env = run({ FindFirstOf = world, FindAllOf = function() return nil end, RegisterHook = function(path) hooks[#hooks + 1] = path end })
 H.eq(env.raised, nil, "loads with a fake world")
-H.truthy(#hooks > 0, "hooks attempted")
+H.eq(#hooks, 0, "no hooks: neither subsystem has an instance on PC")
 ticks(env, 2)
 local joined = table.concat(env.written)
-H.truthy(joined:find("trigger right weapon 4 6 6\n", 1, true), "weapon profile reaches the pipe")
+H.truthy(joined:find("trigger right feedback 5 3\n", 1, true), "a readable fire mode reaches the pipe through the fallback")
 H.truthy(joined:find("hello 1\n", 1, true), "hello on connect")
 H.eq(env.opens, 1, "one open")
 for line in joined:gmatch("[^\n]+") do H.truthy(H.valid_line(line), "valid: " .. line) end
 local before = #env.written
 ticks(env, 2)
 H.eq(table.concat(env.written, "", before + 1):find("trigger", 1, true), nil, "no duplicate trigger lines")
-sub.bIsGamePaused = true
+weapon.bIsReloading = true
 ticks(env, 1)
-H.truthy(table.concat(env.written, "", before + 1):find("trigger right off\n", 1, true), "pause releases triggers")
+H.truthy(table.concat(env.written, "", before + 1):find("trigger right off\n", 1, true), "reload releases triggers")
+
+-- 5b. A weapon with nothing readable sends nothing and says it is waiting, once.
+local bare = obj{ Name = "x" }
+pc = obj{ Pawn = obj{ CurrentWeapon = bare } }
+env = run({ FindFirstOf = world, FindAllOf = function() return nil end })
+ticks(env, 5)
+H.eq(#env.written, 0, "nothing sent when the weapon exposes no data")
+local waiting = 0
+for _, p in ipairs(env.printed) do if p:find("waiting on data", 1, true) then waiting = waiting + 1 end end
+H.eq(waiting, 1, "waiting-on-data is logged exactly once")
+
+-- 5c. LoadAsset and ForEachUObject are passed through to the code that uses them.
+do
+  local settings = obj{ AdaptiveTriggerData = "/Game/Data/Profiles.Profiles" }
+  local loads = {}
+  env = run({
+    FindFirstOf = function() end, FindAllOf = function() return {} end,
+    StaticFindObject = function(p) if p:find("Default__AdaptiveTriggerSettings", 1, true) then return settings end end,
+    LoadAsset = function(p) loads[#loads + 1] = p end,
+  })
+  ticks(env, 1)
+  H.eq(loads[1], "/Game/Data/Profiles.Profiles", "LoadAsset reaches the loader")
+end
 
 -- 6. Pipe absent: no raise, and a burst of ticks does not hammer the pipe.
+pc = obj{ Pawn = obj{ CurrentWeapon = weapon } }
 env = run({ FindFirstOf = world, FindAllOf = function() return nil end }, { no_pipe = true })
 H.truthy(pcall(ticks, env, 50), "ticks with the pipe absent")
 H.truthy(env.opens <= 2, "burst of ticks does not hammer the pipe (opens=" .. env.opens .. ")")
+
+-- 7. Probe on: F8 is bound, the automatic run fires 20 s after the controller leaves the main menu,
+-- and each run writes a new numbered file.
+local real_loadfile, real_clock = loadfile, os.clock
+local now = 100
+os.clock = function() return now end
+_G.loadfile = function(p)
+  if tostring(p):find("config.lua", 1, true) then return function() return { probe = true, probe_path = "R/ow2ds_probe.txt" } end end
+  return real_loadfile(p)
+end
+local class_name = "OwMainMenuPlayerController_BP_C"
+local function named(n) return { IsValid = function() return true end, GetFullName = function() return "Controller /Fake" end, GetClass = function() return { GetFName = function() return { ToString = function() return n end } end, GetFullName = function() return "Class " .. n end, ForEachProperty = function() end, ForEachFunction = function() end } end } end
+local binds = {}
+local scanned = false
+env = run({
+  FindFirstOf = function(c) if c == "PlayerController" then return named(class_name) end end,
+  FindAllOf = function() return {} end,
+  Key = { F8 = 119 },
+  ForEachUObject = function() scanned = true end,
+  RegisterKeyBind = function(key, cb) binds[key] = cb end,
+})
+H.eq(env.raised, nil, "loads with the probe on")
+H.truthy(binds[119], "F8 is bound")
+ticks(env, 1)
+now = 200; ticks(env, 1)
+H.eq(next(env.files), nil, "nothing written while in the main menu")
+class_name = "OwPlayerController_BP_C"
+now = 300; ticks(env, 1)
+now = 319; ticks(env, 1)
+H.eq(next(env.files), nil, "19 seconds after leaving the menu: not yet")
+now = 321; ticks(env, 1)
+H.truthy(env.files["R/ow2ds_probe.txt"], "automatic run wrote the first report")
+now = 400; ticks(env, 3)
+local n = 0; for _ in pairs(env.files) do n = n + 1 end
+H.eq(n, 1, "automatic run happens once")
+binds[119]()
+H.truthy(env.files["R/ow2ds_probe_2.txt"], "F8 wrote a second, numbered report")
+binds[119]()
+H.truthy(env.files["R/ow2ds_probe_3.txt"], "and a third")
+H.eq(scanned, true, "ForEachUObject reaches the probe's scan")
+os.clock, _G.loadfile = real_clock, real_loadfile
 
 io.open, _G.print = real_open, real_print
 H.done("main")

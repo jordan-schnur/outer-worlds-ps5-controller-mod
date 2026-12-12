@@ -19,7 +19,8 @@ function(ow2ds_win_target target)
   endif()
 endfunction()
 
-add_library(ow2ds_win STATIC hid_transport.cpp log.cpp win_util.cpp haptics.cpp audio_capture.cpp)
+add_library(ow2ds_win STATIC hid_transport.cpp log.cpp win_util.cpp haptics.cpp audio_capture.cpp
+  wwise_api.cpp bus_probe.cpp)
 target_link_libraries(ow2ds_win PUBLIC ow2ds_core hid setupapi user32 ole32)
 ow2ds_win_target(ow2ds_win)
 

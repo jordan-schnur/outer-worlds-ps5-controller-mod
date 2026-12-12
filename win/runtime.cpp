@@ -1,6 +1,7 @@
 #include "runtime.h"
 
 #include "audio_capture.h"
+#include "bus_probe.h"
 #include "haptics.h"
 #include "hid_transport.h"
 #include "log.h"
@@ -84,16 +85,26 @@ const char* pad_name(USHORT product_id) {
 
 }  // namespace
 
-Runtime::Runtime(const Config& config) noexcept : config_(config) { InitializeSRWLock(&lock_); }
+Runtime::Runtime(const Config& config) : config_(config) { InitializeSRWLock(&lock_); }
 
 Runtime* Runtime::start(const Config& config) noexcept {
-    auto* rt = new (std::nothrow) Runtime(config);
-    if (rt == nullptr) return nullptr;
+    // The copies below allocate (the probe's bus list), so a failure must
+    // not escape this noexcept function.
+    Runtime* rt = nullptr;
+    try {
+        rt = new Runtime(config);
+    } catch (...) {
+        return nullptr;
+    }
     rt->exit_event_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     rt->first_discovery_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (config.haptics_mode == HapticsMode::Audio) {
         // Without it the mod still works with classic rumble.
-        rt->haptics_ = new (std::nothrow) HapticsShared(config);
+        // Copies the config too; on failure haptics stay off as before.
+        try {
+            rt->haptics_ = new HapticsShared(config);
+        } catch (...) {
+        }
     }
     HANDLE worker = CreateThread(nullptr, 0, &Runtime::worker_main, rt, 0, nullptr);
     if (worker == nullptr) {
@@ -101,6 +112,8 @@ Runtime* Runtime::start(const Config& config) noexcept {
         return nullptr;
     }
     CloseHandle(worker);
+    // Independent of the pad and of the haptics mode: it only measures and logs.
+    start_bus_probe(config);
     // Without the pipe the pad still works with default triggers and light
     // bar, so a pipe thread failure is logged rather than fatal.
     HANDLE pipe = CreateThread(nullptr, 0, &Runtime::pipe_main, rt, 0, nullptr);

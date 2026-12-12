@@ -178,6 +178,7 @@ do
   local s = g.group_pause((g.controller()), { cinematic = true })
   H.eq(s.paused, false, "no conversation, no cutscene: not paused")
   w.conv = true; H.eq(g.group_pause((g.controller()), { cinematic = true }).paused, true, "UFPVAnimInstance.bIsInConversation")
+  H.truthy(logged("pause: held by bIsInConversation"), "logs which flag holds the pause")
   w.conv, w.pconv = false, true; H.eq(g.group_pause((g.controller()), { cinematic = true }).paused, true, "bIsInPlayerConversation")
   w.pconv, w.tconv = false, true; H.eq(g.group_pause((g.controller()), { cinematic = true }).paused, true, "bIsInTerminalConversation")
   w.tconv, w.cine = false, true; H.eq(g.group_pause((g.controller()), { cinematic = true }).paused, true, "UPlayerTPVAnimInstance.bIsInCinematicMode")

@@ -489,30 +489,38 @@ function M.new(env)
   -- so a cutscene that ends while its flag is unreadable cannot hold the triggers off for good.
   local UNKNOWN_LIMIT = 3
   local pause_unknown = 0
+  local pause_reason = nil
   function self.group_pause(pc, opts)
     local snap = {}
     if not pc then return snap end
     local _, pawn = player(pc)
     if not pawn then snap.paused = false; return snap end
-    local any, known = false, false
-    local function take(v)
+    local any, known, why = false, false, {}
+    local function take(v, name)
       if type(v) ~= "boolean" then return end
       known = true
-      if v then any = true end
+      if v then any = true; why[#why + 1] = name end
     end
     local fpv = self.read("pause.fpvmesh", pawn, "FPVMesh")
     local anim = fpv and self.read("pause.fpvanim", fpv, "AnimScriptInstance")
     if anim then
-      for _, f in ipairs(CONVERSATION_FLAGS) do take((self.read(f[1], anim, f[2]))) end
+      for _, f in ipairs(CONVERSATION_FLAGS) do take((self.read(f[1], anim, f[2])), f[2]) end
     end
     if opts and opts.cinematic then
       local mesh = self.read("pause.mesh", pawn, "Mesh")
       local tpv = mesh and self.read("pause.tpvanim", mesh, "AnimScriptInstance")
-      if tpv then take((self.read("pause.cine", tpv, "bIsInCinematicMode"))) end
+      if tpv then take((self.read("pause.cine", tpv, "bIsInCinematicMode")), "bIsInCinematicMode") end
     end
     if known then
       pause_unknown = 0
       snap.paused = any
+      -- Which flag holds the pause is the only way to tell a real conversation from a flag that is
+      -- always set on PC, so every change is logged by name.
+      local reason = table.concat(why, "+")
+      if reason ~= pause_reason then
+        pause_reason = reason
+        log.info(reason == "" and "pause: none of the flags is set" or ("pause: held by " .. reason))
+      end
     else
       pause_unknown = pause_unknown + 1
       if pause_unknown >= UNKNOWN_LIMIT then snap.paused = false end

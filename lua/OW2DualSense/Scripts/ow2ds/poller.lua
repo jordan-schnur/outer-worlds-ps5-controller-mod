@@ -39,10 +39,18 @@ local HOLD_NAMES = {
 }
 local HOLD_EVENTS = {}
 for _, f in ipairs(FLAGS) do
-  HOLD_EVENTS[f[2]] = "hold starts: " .. HOLD_NAMES[f[1]]
-  HOLD_EVENTS[f[3]] = "hold ends: " .. HOLD_NAMES[f[1]]
+  local name = assert(HOLD_NAMES[f[1]], "poller: hold without a log name: " .. f[1])
+  HOLD_EVENTS[f[2]] = "hold starts: " .. name
+  HOLD_EVENTS[f[3]] = "hold ends: " .. name
 end
-function M.describe_hold(ev) return HOLD_EVENTS[ev.type] end
+-- A rechamber starts and ends with every shot of a weapon that cycles, so it is logged at debug.
+local DEBUG_HOLDS = { rechamber_start = true, rechamber_end = true }
+-- Returns the text and the log level for it.
+function M.describe_hold(ev)
+  local text = HOLD_EVENTS[ev.type]
+  if text == nil then return nil end
+  return text, DEBUG_HOLDS[ev.type] and "debug" or "info"
+end
 
 -- snapshot: { weapon = { id, fire, aim, disabled, feel, melee }|nil, reloading, holstered, empty, rechambering, blocking, paused, dead, loading,
 --             bars = { name = data }|nil, default = rgb|nil, weapon_known = bool }

@@ -28,6 +28,11 @@ TEST_CASE("trigger line log: both sides count as each side") {
     CHECK_FALSE(log.note(line("trigger right off")).has_value());
     CHECK(log.note(line("trigger right weapon 4 6 6")).has_value());
     CHECK(log.note(line("trigger both off")).has_value());
+    CHECK_FALSE(log.note(line("trigger both off")).has_value());
+    // Each side keeps its own last line: a left change makes `both` news again.
+    CHECK(log.note(line("trigger left weapon 3 5 4")).has_value());
+    CHECK(log.note(line("trigger both off")).has_value());
+    CHECK_FALSE(log.note(line("trigger left off")).has_value());
 }
 
 TEST_CASE("trigger line log: feel, haptics pause and reset") {

@@ -631,7 +631,10 @@ bool Runtime::drain(Device& device, double now) {
             device.apply(*e, now);
             if (const auto text = trigger_lines_.note(*e)) {
                 std::uint64_t unlogged = 0;
-                if (trigger_line_limit_.allow(now, unlogged)) {
+                // A line that is not logged is forgotten, so that state is logged when
+                // it next arrives instead of being taken as already known.
+                if (!trigger_line_limit_.allow(now, unlogged)) trigger_lines_.forget();
+                else {
                     if (unlogged > 0)
                         log().write("%s (%llu trigger lines before it not logged)", text->c_str(),
                                     static_cast<unsigned long long>(unlogged));

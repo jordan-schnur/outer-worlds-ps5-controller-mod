@@ -253,8 +253,8 @@ local function start()
       bc:idle()
 
       for _, ev in ipairs(poller:events(snap)) do
-        local hold = poller_mod.describe_hold(ev)
-        if hold then L.info(hold) end
+        local hold, level = poller_mod.describe_hold(ev)
+        if hold then L[level](hold) end
         for _, line in ipairs(state:handle(ev)) do pipe:send(line) end
       end
 

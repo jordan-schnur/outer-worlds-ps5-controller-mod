@@ -66,6 +66,8 @@ do
   H.eq(d({ type = "reload_end" }), "hold ends: reload", "reload ends")
   H.eq(d({ type = "empty_start" }), "hold starts: empty", "empty")
   H.eq(d({ type = "rechamber_end" }), "hold ends: rechamber", "rechamber")
+  H.eq(select(2, d({ type = "rechamber_start" })), "debug", "a rechamber comes with every shot: debug")
+  H.eq(select(2, d({ type = "reload_start" })), "info", "the other holds: info")
   H.eq(d({ type = "pause" }), "hold starts: pause", "pause")
   H.eq(d({ type = "unpause" }), "hold ends: pause", "unpause")
   H.eq(d({ type = "holster" }), "hold starts: holster", "holster")

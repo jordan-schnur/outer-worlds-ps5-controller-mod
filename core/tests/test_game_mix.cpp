@@ -1,5 +1,10 @@
 #include "doctest.h"
 
+// MSVC needs the complete stream type when a std::string is compared in a
+// CHECK; doctest only forward-declares it, and gcc and clang let that pass.
+#include <ostream>
+#include <string>
+
 #include <algorithm>
 #include <cmath>
 #include <utility>

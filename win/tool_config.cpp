@@ -30,6 +30,7 @@ using namespace ow2ds::win;
 namespace {
 
 constexpr DWORD kReplyTimeoutMs = 2000;
+constexpr DWORD kSaveTimeoutMs = 10000;
 
 // Where the settings live: the running game, or ow2ds.ini.
 class Store {
@@ -44,6 +45,14 @@ public:
     virtual std::string save() = 0;
 };
 
+// Whether the game's command pipe exists, which means the DLL is running.
+// A pipe held by the Lua mod is busy, not missing. The timeout is 1 ms
+// because 0 means "the pipe's default wait".
+bool game_running() {
+    if (WaitNamedPipeW(kPipeName, 1)) return true;
+    return GetLastError() != ERROR_FILE_NOT_FOUND;
+}
+
 class PipeStore final : public Store {
 public:
     ~PipeStore() override {
@@ -54,19 +63,30 @@ public:
     // when it is there but unusable.
     static std::unique_ptr<PipeStore> connect(std::string& why) {
         HANDLE p = INVALID_HANDLE_VALUE;
-        for (int attempt = 0; attempt < 3 && p == INVALID_HANDLE_VALUE; ++attempt) {
+        DWORD error = ERROR_SUCCESS;
+        // The settings pipe has one instance, so for a moment after another
+        // client leaves it is not there at all. While the game's command pipe
+        // exists the game is running, so a missing settings pipe is that gap
+        // (or a DLL in trouble), not "no game": wait it out rather than
+        // quietly editing the file under a running game.
+        for (int attempt = 0; attempt < 10; ++attempt) {
             p = CreateFileW(kSettingsPipeName, GENERIC_READ | GENERIC_WRITE, 0, nullptr,
                             OPEN_EXISTING, 0, nullptr);
-            if (p == INVALID_HANDLE_VALUE && GetLastError() == ERROR_PIPE_BUSY) {
+            if (p != INVALID_HANDLE_VALUE) break;
+            error = GetLastError();
+            if (error == ERROR_PIPE_BUSY) {
                 WaitNamedPipeW(kSettingsPipeName, 2000);
-            } else if (p == INVALID_HANDLE_VALUE) {
+            } else if (error == ERROR_FILE_NOT_FOUND && game_running()) {
+                Sleep(300);
+            } else {
                 break;
             }
         }
         if (p == INVALID_HANDLE_VALUE) {
-            const DWORD error = GetLastError();
             if (error == ERROR_PIPE_BUSY)
                 why = "the game's settings pipe is busy (another ow2ds_tool is connected)";
+            else if (error == ERROR_FILE_NOT_FOUND && game_running())
+                why = "the game is running but its settings pipe is not answering";
             else if (error != ERROR_FILE_NOT_FOUND)
                 why = "cannot open the game's settings pipe (error " + std::to_string(error) + ")";
             return nullptr;
@@ -84,13 +104,14 @@ public:
     std::string where() const override { return "the running game (changes apply at once)"; }
 
     bool load(Config& config, std::string& why) override {
-        if (!send("list")) {
+        if (lost_ || !send("list")) {
             why = "the game closed the settings pipe";
             return false;
         }
         for (;;) {
-            const auto line = read_line();
+            const auto line = read_line(kReplyTimeoutMs);
             if (!line) {
+                lost_ = true;
                 why = "no answer from the game";
                 return false;
             }
@@ -108,11 +129,20 @@ public:
         return request("set " + setting_id(def) + " " + text).value_or("error no answer from the game");
     }
 
-    std::string save() override { return request("save").value_or("error no answer from the game"); }
+    // Saving flushes the file to disk, which a slow or scanned disk can
+    // stretch past the usual wait.
+    std::string save() override {
+        return request("save", kSaveTimeoutMs).value_or("error no answer from the game");
+    }
 
-    std::optional<std::string> request(const std::string& line) {
-        if (!send(line)) return std::nullopt;
-        return read_line();
+    std::optional<std::string> request(const std::string& line, DWORD timeout_ms = kReplyTimeoutMs) {
+        // After a reply timed out, a late answer may still arrive and would be
+        // read as the answer to the next request; the connection is no longer
+        // trusted.
+        if (lost_ || !send(line)) return std::nullopt;
+        auto reply = read_line(timeout_ms);
+        if (!reply) lost_ = true;
+        return reply;
     }
 
 private:
@@ -127,8 +157,8 @@ private:
 
     // Polls rather than blocks, so a DLL that stopped answering cannot hang
     // the tool.
-    std::optional<std::string> read_line() {
-        const ULONGLONG deadline = GetTickCount64() + kReplyTimeoutMs;
+    std::optional<std::string> read_line(DWORD timeout_ms) {
+        const ULONGLONG deadline = GetTickCount64() + timeout_ms;
         for (;;) {
             const std::size_t nl = buffer_.find('\n');
             if (nl != std::string::npos) {
@@ -146,7 +176,8 @@ private:
             }
             char chunk[1024];
             DWORD got = 0;
-            if (!ReadFile(pipe_, chunk, std::min<DWORD>(available, sizeof(chunk)), &got, nullptr))
+            const DWORD want = available < sizeof(chunk) ? available : static_cast<DWORD>(sizeof(chunk));
+            if (!ReadFile(pipe_, chunk, want, &got, nullptr))
                 return std::nullopt;
             buffer_.append(chunk, got);
         }
@@ -154,6 +185,7 @@ private:
 
     HANDLE pipe_;
     std::string buffer_;
+    bool lost_ = false;
 };
 
 class FileStore final : public Store {
@@ -301,6 +333,8 @@ public:
         SetConsoleMode(out_, out_mode_);
     }
     bool ok() const { return ok_; }
+    // The console stopped giving input; nothing more can be asked.
+    bool dead() const { return dead_; }
 
     void write(const std::string& s) {
         DWORD written = 0;
@@ -325,7 +359,10 @@ public:
         for (;;) {
             INPUT_RECORD rec{};
             DWORD got = 0;
-            if (!ReadConsoleInputW(in_, &rec, 1, &got) || got == 0) return Key{VK_ESCAPE, 0};
+            if (!ReadConsoleInputW(in_, &rec, 1, &got) || got == 0) {
+                dead_ = true;
+                return Key{VK_ESCAPE, 0};
+            }
             if (rec.EventType == WINDOW_BUFFER_SIZE_EVENT) return Key{};
             if (rec.EventType != KEY_EVENT || !rec.Event.KeyEvent.bKeyDown) continue;
             return Key{rec.Event.KeyEvent.wVirtualKeyCode, rec.Event.KeyEvent.uChar.UnicodeChar};
@@ -366,6 +403,7 @@ private:
     DWORD in_mode_ = 0;
     DWORD out_mode_ = 0;
     bool ok_ = false;
+    bool dead_ = false;
 };
 
 std::vector<std::string> wrap(std::string_view text, int width) {
@@ -545,6 +583,7 @@ int config_menu(Store& store) {
             }
         } else if (k.vk == VK_ESCAPE || k.ch == L'q' || k.ch == L'Q') {
             if (!unsaved) return 0;
+            if (console.dead()) return 1;
             const auto answer = console.read_line("Save your changes to ow2ds.ini? (y/n, Esc to stay) ",
                                                   rows_on_screen);
             if (!answer) continue;

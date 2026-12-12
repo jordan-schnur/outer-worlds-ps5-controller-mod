@@ -117,6 +117,8 @@ private:
     // Worker: hands new settings to the device and the game-thread fields.
     // True when there were any.
     bool pick_up_settings(Device& device, double now);
+    // The game's request as the motors should run it; caller holds lock_.
+    Rumble game_rumble(const XInputVibration& vibration) const noexcept;
 
     const Config start_config_;
     const std::wstring ini_path_;
@@ -139,6 +141,7 @@ private:
     PadSnapshot pad_;
     bool rumble_enabled_ = true;  // [rumble] enabled and scale, live
     float rumble_scale_ = 1.0f;
+    XInputVibration last_vibration_{};  // the game's latest request, unscaled
     RumbleRequests rumble_;
     PipeEventQueue pipe_events_;
 

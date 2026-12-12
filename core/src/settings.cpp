@@ -819,6 +819,7 @@ std::string update_ini_text(std::string_view text, const Config& config) {
     std::string out;
     std::string section;
     bool in_any_section = false;
+    std::optional<std::size_t> pending;  // end of a comment run not yet placed
     for_each_line(text, [&](std::string_view raw, int, bool had_newline) {
         const IniLine l = split_line(raw);
         std::string line(raw);
@@ -834,15 +835,35 @@ std::string update_ini_text(std::string_view text, const Config& config) {
         }
         out += line;
         if (had_newline) out += '\n';
-        const bool blank = trim(raw).empty();
-        if (in_any_section && (l.is_section || !blank)) {
-            if (!had_newline) out += eol;  // inserts must start on a fresh line
+        if (!in_any_section) return;
+        auto commit = [&](std::size_t at) {
             auto it = std::find_if(section_end.begin(), section_end.end(),
                                    [&](const auto& p) { return p.first == section; });
-            if (it == section_end.end()) section_end.emplace_back(section, out.size());
-            else it->second = out.size();
+            if (it == section_end.end()) section_end.emplace_back(section, at);
+            else it->second = at;
+        };
+        if (trim(raw).empty()) {
+            // A blank line closes a run of comments: they belong here.
+            if (pending) commit(*pending);
+            pending.reset();
+            return;
+        }
+        if (!had_newline) out += eol;  // inserts must start on a fresh line
+        if (l.is_section || !l.key.empty()) {
+            commit(out.size());
+            pending.reset();
+        } else {
+            // A comment: it may describe the next header instead, so it is
+            // only counted once a key, a blank line or the end follows it.
+            pending = out.size();
         }
     });
+    if (pending) {
+        auto it = std::find_if(section_end.begin(), section_end.end(),
+                               [&](const auto& p) { return p.first == section; });
+        if (it == section_end.end()) section_end.emplace_back(section, *pending);
+        else it->second = *pending;
+    }
     // Insert from the back so earlier offsets stay valid.
     std::vector<std::pair<std::size_t, std::string>> inserts;
     std::string appended;

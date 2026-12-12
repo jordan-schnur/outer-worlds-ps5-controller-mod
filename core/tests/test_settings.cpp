@@ -211,6 +211,17 @@ TEST_CASE("settings: update_ini_text keeps comments and unknown lines") {
     CHECK(update_ini_text(after, c) == after);
 }
 
+TEST_CASE("settings: a comment just above a header stays with that header") {
+    Config c;
+    const std::string before = "[general]\nlog = yes\n\n; my input notes\n[input]\nslot = auto\n";
+    const std::string after = update_ini_text(before, c);
+    // New [general] keys go after the last key, not between the comment and
+    // the header it describes.
+    CHECK(after.find("; my input notes\n[input]\n") != std::string::npos);
+    CHECK(after.find("effects = yes") < after.find("; my input notes"));
+    CHECK(parse_config(after) == c);
+}
+
 TEST_CASE("settings: update_ini_text on an empty file writes every saved setting") {
     Config c;
     c.trigger_strength_scale = 0.75f;

@@ -210,12 +210,15 @@ PadSnapshot Runtime::snapshot() const noexcept {
 void Runtime::set_rumble(const XInputVibration& vibration) noexcept {
     const double now = now_seconds();
     AcquireSRWLockExclusive(&lock_);
-    // mode = off: the game's rumble goes nowhere.
-    const Rumble r = start_config_.haptics_mode == HapticsMode::Off
-                         ? Rumble{0, 0}
-                         : to_rumble(vibration, rumble_enabled_, rumble_scale_);
-    rumble_.request(r, now);
+    last_vibration_ = vibration;
+    rumble_.request(game_rumble(vibration), now);
     ReleaseSRWLockExclusive(&lock_);
+}
+
+Rumble Runtime::game_rumble(const XInputVibration& vibration) const noexcept {
+    // mode = off: the game's rumble goes nowhere.
+    if (start_config_.haptics_mode == HapticsMode::Off) return Rumble{0, 0};
+    return to_rumble(vibration, rumble_enabled_, rumble_scale_);
 }
 
 void Runtime::set_xinput_enabled(bool enabled) noexcept {
@@ -349,8 +352,13 @@ bool Runtime::pick_up_settings(Device& device, double now) {
     device.set_config(next, now);
     AcquireSRWLockExclusive(&lock_);
     pad_.touchpad_as_back = next.touchpad_as_back;
+    const bool rumble_changed =
+        rumble_enabled_ != next.rumble_enabled || rumble_scale_ != next.rumble_scale;
     rumble_enabled_ = next.rumble_enabled;
     rumble_scale_ = next.rumble_scale;
+    // A rumble the game holds without calling again must follow the new
+    // setting now, not at the game's next XInputSetState.
+    if (rumble_changed) rumble_.rescale(game_rumble(last_vibration_));
     ReleaseSRWLockExclusive(&lock_);
     return true;
 }

@@ -48,11 +48,11 @@ function M.new(env)
 
       out(0, "== enums (name = value)")
       for _, path in ipairs(names.enums) do
-        local e = g.static_find("probe.enum", path)
+        local e = g.static_find("probe.enum:" .. path, path)
         out(0, path .. ": " .. (e and "found" or "not found"))
         if e then
           local count = 0
-          g.acc("probe.enum.list", path, function()
+          g.acc("probe.enum.list:" .. path, path, function()
             e:ForEachName(function(name, value)
               count = count + 1
               out(1, ("%s = %s"):format(tostring(g.text(name)), tostring(value)))
@@ -64,7 +64,7 @@ function M.new(env)
 
       out(0, "")
       out(0, "== class members")
-      for _, path in ipairs(names.probe_classes) do members("probe.class", path, out) end
+      for _, path in ipairs(names.probe_classes) do members("probe.class:" .. path, path, out) end
 
       out(0, "")
       out(0, "== data assets as read into plain tables (the objects are not touched again)")

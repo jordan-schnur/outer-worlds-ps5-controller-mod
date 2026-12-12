@@ -96,6 +96,7 @@ function M.new(env)
       if not wok then say(rep, "warn", "write refused or failed: " .. tostring(after)); return end
       -- Recorded as soon as the write succeeded, so a failed read-back still leaves something to restore.
       self.book:record(d.path, true, orig_path, d.sony_value.path)
+      self.swapped = true  -- so F7 can restore and the re-check watches it, even if the read-back below disagrees
       local after_path = g.full_name("glyphs.readback", after)
       if after_path ~= d.sony_value.path then
         say(rep, "warn", ("read-back mismatch: wanted %s, got %s"):format(tostring(d.sony_value.path), tostring(after_path)))

@@ -268,7 +268,7 @@ function M.new(env)
     if map == nil then return out end
     pcall(function()
       map:ForEach(function(k, v)
-        if #out >= MAX_MAP_ENTRIES then return true end
+        if #out >= MAX_MAP_ENTRIES then log.once("warn", "data: a map has more than " .. MAX_MAP_ENTRIES .. " entries; the rest are not read"); return true end
         out[#out + 1] = { key = convert_key(unwrap(k)), value = convert_value(unwrap(v)) }
       end)
     end)
@@ -306,22 +306,26 @@ function M.new(env)
   end
 
   local function ensure_asset(label, settings_path, settings_prop, class, convert)
+    local path_found = false
     local asset = loaded_asset("data." .. label .. ".find", class)
     if not asset then
       local settings = self.static_find("data." .. label .. ".settings", settings_path)
       -- A soft reference to an unloaded asset reports itself invalid, so it is read without that check.
       local ref = settings and self.read("data." .. label .. ".softpath", settings, settings_prop, true)
       local path, how = nil, nil
-      if ref ~= nil then path, how = soft_path(ref) end
+      if ref ~= nil then
+        path, how = acc("data." .. label .. ".softpath.parse", settings_prop, function() return soft_path(ref) end)
+      end
       log.once("info", ("data: %s asset path from %s.%s = %s (read via attempt %s)"):format(label, settings_path, settings_prop, tostring(path), tostring(how)))
+      path_found = path ~= nil
       if path and type(ue.LoadAsset) == "function" then
         acc("data." .. label .. ".load", path, function() ue.LoadAsset(path) end)
         asset = loaded_asset("data." .. label .. ".find", class)
       end
     end
-    if not asset then return nil end
+    if not asset then return nil, path_found end
     -- Converted at once into plain tables; the object is not touched again.
-    return acc("data." .. label .. ".convert", class, function() return convert(asset) end)
+    return acc("data." .. label .. ".convert", class, function() return convert(asset) end), true
   end
 
   local function convert_triggers(asset)
@@ -374,8 +378,9 @@ function M.new(env)
           log.once("warn", "data: giving up on the " .. label .. " asset after " .. MAX_LOAD_ATTEMPTS .. " attempts")
         elseif not last_try[label] or now - last_try[label] >= LOAD_RETRY_SECONDS then
           last_try[label] = now
-          attempts[label] = (attempts[label] or 0) + 1
-          local d = ensure_asset(label, j[2], j[3], j[4], j[5])
+          local d, counted = ensure_asset(label, j[2], j[3], j[4], j[5])
+          -- Only an attempt that found a path to load counts toward giving up, so waiting in a menu does not use them up.
+          if counted then attempts[label] = (attempts[label] or 0) + 1 end
           if d then data[label] = d; fresh[#fresh + 1] = label end
         end
       end
@@ -388,15 +393,16 @@ function M.new(env)
   -- Polling groups. Each returns a partial snapshot and ends with the crumb cleared. -----------------
 
   local function player(prefix)
-    local pc = self.find_first(prefix .. ".pc", names.classes.controller)
+    -- The same access has the same step id in every group, so one crash denies it everywhere.
+    local pc = self.find_first("player.pc", names.classes.controller)
     if not pc then return nil end
-    return pc, (self.read(prefix .. ".pawn", pc, "Pawn"))
+    return pc, (self.read("player.pawn", pc, "Pawn"))
   end
 
   local function weapon_of(prefix, pawn)
-    local eq = self.read(prefix .. ".equip", pawn, "EquipmentComponent")
+    local eq = self.read("player.equip", pawn, "EquipmentComponent")
     if not eq then return nil, nil end
-    return (self.read(prefix .. ".weapon", eq, "EquippedWeapon")), eq
+    return (self.read("player.weapon", eq, "EquippedWeapon")), eq
   end
 
   -- Pause, reload, holster and death: the reasons the game's own subsystem releases the triggers for.
@@ -473,7 +479,7 @@ function M.new(env)
     if ttd and self.call0("lightbar.ttd.active", ttd, "IsTTDActive") == true and states.TacticleTimeDilation then
       snap.bars.TacticleTimeDilation = states.TacticleTimeDilation
     end
-    local eq = self.read("lightbar.equip", pawn, "EquipmentComponent")
+    local eq = self.read("player.equip", pawn, "EquipmentComponent")
     if eq then
       if self.call0("lightbar.nray", eq, "IsUsingNRayScanner") == true and states.NRayScanner then snap.bars.NRayScanner = states.NRayScanner end
       if self.call0("lightbar.gadget", eq, "IsGadgetActivated") == true and not snap.bars.NRayScanner and states.ShieldProjector then
@@ -488,7 +494,7 @@ function M.new(env)
   end
 
   function self.controller_class()
-    local pc = self.find_first("probe.pc", names.classes.controller)
+    local pc = self.find_first("player.pc", names.classes.controller)
     if pc then return "IndianaPlayerController" end
     return nil
   end

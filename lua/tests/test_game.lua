@@ -121,7 +121,7 @@ do
   w.state = 2; H.eq(g.group_release().dead, true, "Downed counts as dead"); w.state = 1; H.eq(g.group_release().dead, false, "GoingDown does not")
   local ids = crumb_ids()
   local seen = {}; for _, id in ipairs(ids) do seen[id] = true end
-  for _, id in ipairs{ "release.world", "release.pauser", "release.pc", "release.pawn", "release.equip", "release.weapon", "release.reloading", "release.holstered", "release.health", "release.state" } do
+  for _, id in ipairs{ "release.world", "release.pauser", "player.pc", "player.pawn", "player.equip", "player.weapon", "release.reloading", "release.holstered", "release.health", "release.state" } do
     H.truthy(seen[id], "breadcrumb written before step " .. id)
   end
   -- no player: nothing held
@@ -300,6 +300,31 @@ do
   w.pawn = obj("Pawn /y", pawn_cls, { EquipmentComponent = w.equip }); w.pc = obj("PC /y", pc_cls, { Pawn = w.pawn })
   local second = g.group_weapon().weapon.id
   H.truthy(first ~= second, "the new weapon is read on the next poll, not a cached one")
+end
+
+-- 8. the same access has the same step id in every group, so one crash denies it everywhere -------------------------------
+do
+  local w = world(); local g = make(w, "player.pawn\n"); with_data(g, { triggers = trig, lightbar = { states = { TacticleTimeDilation = {} }, damage = {} } })
+  w.ttd = true
+  H.eq(g.group_weapon().weapon, nil, "weapon group: no pawn read")
+  H.eq(next(g.group_lightbar().bars), nil, "light bar group: no pawn read")
+  H.eq(g.group_release().reloading, false, "release group: no pawn read, so it assumes nothing is happening")
+end
+
+-- 9. attempts are not used up while no asset path can be read (a menu) ----------------------------------------------------
+do
+  local now, loads = 0, 0
+  local have_settings = false
+  local ts_cls = F.class("Class /x", { { "AdaptiveTriggerData", "SoftObjectProperty" } })
+  local settings = F.object({ AdaptiveTriggerData = { ToString = function() return "/Game/D/P.P" end, IsValid = function() return false end } }, { path = "s", cls = ts_cls })
+  local ue = { StaticFindObject = function(p) if have_settings and p:find("AdaptiveTriggerSettings", 1, true) then return settings end end, LoadAsset = function() loads = loads + 1 end, FindAllOf = function() return {} end }
+  crumbs, files = {}, {}
+  local bc = bc_mod.new{ open = open, dir = "D/", log = L }; bc:start()
+  local g = game_mod.new{ ue = ue, log = L, bc = bc, clock = function() return now end }
+  for _ = 1, 25 do g.load_data(); now = now + 31 end
+  have_settings = true
+  g.load_data()
+  H.eq(loads, 1, "after 25 attempts with no path, a path that appears is still tried")
 end
 
 H.done("game")

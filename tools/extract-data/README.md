@@ -15,11 +15,11 @@ Needs the .NET 10 SDK (older CUE4Parse builds cannot read usmap v4 files), the g
 dotnet run -c Release --project tools/extract-data -- <game root> <mappings.usmap> <output folder>
 ```
 
-For example, with the game root `C:\Program Files (x86)\Steam\steamapps\common\TheOuterWorlds2`. The tool reads `<game root>\Arkansas\Content\Paks`. The game may be running.
+For example, with the game root `C:\Program Files (x86)\Steam\steamapps\common\TheOuterWorlds2`. The tool reads `<game root>\Arkansas\Content\Paks`. The archives are read-only here; reading them while the game runs worked on the dev PC.
 
 ## Notes
 
-- The output is the player's own copy of game data, for local use. Do not commit it or redistribute it. `tools/extract-data/out/` and `*.json` here are git-ignored.
+- The output is the player's own copy of game data, for local use. Do not commit it or redistribute it. `tools/extract-data/out/` and `*.json` here are git-ignored, and so are the two output file names anywhere in the repo, so use an output folder outside the repo or `tools/extract-data/out/`.
 - The two assets read fine without the Oodle library. If a future game build compresses them with Oodle, CUE4Parse needs `OodleHelper.Initialize(<path to oodle-data-shared.dll>)`, which downloads the library from github.com/WorkingRobot/OodleUE; add that call to `Program.cs` then.
 - A PC without the .NET 10 SDK can run a self-contained build: `dotnet publish -c Release -r win-x64 --self-contained -p:PublishSingleFile=true` on any machine with the SDK, then copy `ExtractData.exe`.
 - The custom-trigger table is keyed by `FLocString` (`StringTableID`, `StringID`, `StringTableName`), not by text. Properties that equal the class default are absent from the output.

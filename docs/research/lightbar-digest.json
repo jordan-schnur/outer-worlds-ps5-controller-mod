@@ -1,0 +1,934 @@
+{
+ "confirmed": [
+  {
+   "claim": "Supergiant matched the DualShock 4 light bar to the exact turquoise hue of Transistor's in-game weapon (per a WebFetch summary; the page's own text was not returned in full, so this is not verified verbatim).",
+   "quote": "exact turquoise hue",
+   "importance": "central",
+   "source": "https://blog.playstation.com/2013/10/03/transistor-and-the-secrets-of-the-dualshock-4/",
+   "sourceN": 37,
+   "quality": "primary",
+   "vote": "3-0"
+  },
+  {
+   "claim": "The light bar's flashing was synced to the weapon's voiceover, so the light pulsed in step with the sword speaking to the player (paraphrase of the fetched summary, not verbatim).",
+   "quote": "in perfect sync",
+   "importance": "central",
+   "source": "https://blog.playstation.com/2013/10/03/transistor-and-the-secrets-of-the-dualshock-4/",
+   "sourceN": 37,
+   "quality": "primary",
+   "vote": "3-0"
+  },
+  {
+   "claim": "Pre-release reporting (5 Nov 2014) said the DualShock 4 light bar in GTA V on PS4 flashes blue and red during a police chase. This is the only light bar behaviour the article gives. It names no team or multiplayer colour, health cue, notification, or flash rate, despite being surfaced by a multiplayer-colour search. The article is partly based on secondhand sources, so the claim is unverified against the shipped game.",
+   "quote": "will flash blue and red when you\u2019re in a police chase",
+   "importance": "central",
+   "source": "https://www.pushsquare.com/news/2014/11/what_will_the_dualshock_4s_light_bar_do_in_grand_theft_auto_v_ps4",
+   "sourceN": 8,
+   "quality": "secondary",
+   "vote": "2-1"
+  },
+  {
+   "claim": "Per the article, GameInput 3.5 does not add system-wide native DualSense support on Windows. Its implementation is built around USB-format reports, and Microsoft has not indicated Bluetooth support. Bears on whether light bar and LED features work over Bluetooth on PC. The Bluetooth point is the reporter's inference and should be checked against Microsoft's documentation.",
+   "quote": "does not add system-wide native support",
+   "importance": "central",
+   "source": "https://beebom.com/microsoft-gameinput-3-5-brings-dualsense-features-to-pc/",
+   "sourceN": 22,
+   "quality": "secondary",
+   "vote": "3-0"
+  },
+  {
+   "claim": "DSX states it supports the DualSense, DualSense Edge and DualShock 4 controllers on PC.",
+   "quote": "It also lists supported controllers, including DualSense, DualSense Edge, and DualShock 4.",
+   "importance": "central",
+   "source": "https://store.steampowered.com/app/1812620/_/",
+   "sourceN": 26,
+   "quality": "secondary",
+   "vote": "3-0"
+  },
+  {
+   "claim": "DSX advertises user-configurable LEDs and lighting scenes, but the store page gives no hues, rates, or per-game mappings for them, so it is not evidence for any particular light bar convention.",
+   "quote": "Personalize LEDs, colors, and lighting scenes so your controller fits your setup and your mood.",
+   "importance": "central",
+   "source": "https://store.steampowered.com/app/1812620/_/",
+   "sourceN": 26,
+   "quality": "secondary",
+   "vote": "3-0"
+  },
+  {
+   "claim": "Sony's DualShock 4 light bar was built for VR tracking for Project Morpheus. Sony designer Jed Ashforth, speaking to TechRadar, is quoted as saying it was for VR tracking.",
+   "quote": "It was for tracking for VR.",
+   "importance": "central",
+   "source": "https://gamedeveloper.com/design/sony-built-that-light-bar-into-the-dualshock-4-for-vr-tracking",
+   "sourceN": 40,
+   "quality": "secondary",
+   "vote": "2-1"
+  },
+  {
+   "claim": "Killzone Shadow Fall (Guerrilla Games, 2013) used the PS4 light bar colour to represent the player's health.",
+   "quote": "the bulb changes colour to represent your health (fragment; the article reports this as a Yoshida statement via EDGE)",
+   "importance": "central",
+   "source": "https://www.pushsquare.com/news/2013/05/what_does_the_ps4_controllers_light_bar_do_in_killzone_shadow_fall",
+   "sourceN": 42,
+   "quality": "secondary",
+   "vote": "2-1"
+  },
+  {
+   "claim": "The health colour ramp in the Shadow Fall demo ran from green at high hit points to red as hit points dropped.",
+   "quote": "changing from green to red (fragment, describing the demo)",
+   "importance": "central",
+   "source": "https://www.pushsquare.com/news/2013/05/what_does_the_ps4_controllers_light_bar_do_in_killzone_shadow_fall",
+   "sourceN": 42,
+   "quality": "secondary",
+   "vote": "3-0"
+  },
+  {
+   "claim": "The article is by Greg Kasavin, Creative Director of Supergiant Games, and is dated October 3, 2013 (the page also shows October 4, 2013). Sony's PlayStation Blog hosts it, making it a developer statement on an official platform blog.",
+   "quote": "",
+   "importance": "supporting",
+   "source": "https://blog.playstation.com/2013/10/03/transistor-and-the-secrets-of-the-dualshock-4/",
+   "sourceN": 37,
+   "quality": "primary",
+   "vote": "2-1"
+  },
+  {
+   "claim": "In Life is Strange: True Colors, the trigger feedback strength on the left trigger ramps up as Alex's power builds in intensity.",
+   "quote": "you'll find the trigger feedback strength ramps up as the power builds in intensity.",
+   "importance": "supporting",
+   "source": "https://www.pushsquare.com/news/2021/05/scarlet_nexus_life_is_strange_true_colors_reveal_ps5_controller_features",
+   "sourceN": 2,
+   "quality": "secondary",
+   "vote": "2-1"
+  },
+  {
+   "claim": "The PS5 path to the setting is Settings, then Accessories, then Controller (General), then 'Brightness of Controller Indicators'.",
+   "quote": "Accessories, then Controller (General), then select \"Brightness of Controller Indicators.\"",
+   "importance": "supporting",
+   "source": "https://www.digitaltrends.com/gaming/change-ps5-controller-light-brightness",
+   "sourceN": 6,
+   "quality": "secondary",
+   "vote": "2-1"
+  },
+  {
+   "claim": "The DualShock 4 light bar features reported in this article were discovered by Gizmodo and reported secondhand before release (November 2014), so the article is not a primary account from Rockstar or Sony.",
+   "quote": "Gizmodo discovered these DualShock 4 features",
+   "importance": "supporting",
+   "source": "https://gamingbolt.com/grand-theft-auto-5-on-ps4-receives-exclusive-dualshock-4-features",
+   "sourceN": 11,
+   "quality": "secondary",
+   "vote": "2-1"
+  },
+  {
+   "claim": "The article gives no light bar colours, pulse or fade rates, or lightbar-specific API calls, so it cannot be used to verify any per-state colour or timing values.",
+   "quote": "(paraphrase of the WebFetch summary, not a verbatim quote) The article gives no specific colours, update rates, or lightbar-specific API calls.",
+   "importance": "supporting",
+   "source": "https://allthings.how/dualsense-adaptive-triggers-on-pc-what-gameinput-3-5-changes/",
+   "sourceN": 23,
+   "quality": "secondary",
+   "vote": "2-1"
+  },
+  {
+   "claim": "DSX's Steam store page lists its developer and publisher as Paliverse, with a release date of Jun 24, 2022.",
+   "quote": "Release date: Jun 24, 2022. Developer: Paliverse. Publisher: Paliverse",
+   "importance": "supporting",
+   "source": "https://store.steampowered.com/app/1812620/_/",
+   "sourceN": 26,
+   "quality": "secondary",
+   "vote": "3-0"
+  },
+  {
+   "claim": "An early DualShock 4 prototype placed the light bar so it could be seen from above, and the team later judged a more rectangular bar too bulky, so the final design changed. This is about hardware placement and form, and bears only indirectly on in-game colour use.",
+   "quote": "paraphrase only: early prototype bar was visible from above; rectangular version judged too bulky",
+   "importance": "supporting",
+   "source": "https://www.playstationlifestyle.net/2013/10/24/dualshock-4-guerrilla-games-was-initially-skeptical-of-the-touchpad-light-bar-was-originally-more-out/",
+   "sourceN": 38,
+   "quality": "secondary",
+   "vote": "2-1"
+  },
+  {
+   "claim": "Sony's Shuhei Yoshida said the light bar had to stay on, even in darkness, because it is the only way to tell the controller is switched on. The article calls this 'kind of required'.",
+   "quote": "We need to keep it on, even if it's dark, because that's the only way to tell the controller is switched on.",
+   "importance": "supporting",
+   "source": "https://gamedeveloper.com/design/sony-built-that-light-bar-into-the-dualshock-4-for-vr-tracking",
+   "sourceN": 40,
+   "quality": "secondary",
+   "vote": "2-1"
+  },
+  {
+   "claim": "A Sony firmware update released the month before the article (April 2014) let users dim the DualShock 4 light bar, but the bar could not be switched fully off.",
+   "quote": "let users dim the light bar",
+   "importance": "supporting",
+   "source": "https://gamedeveloper.com/design/sony-built-that-light-bar-into-the-dualshock-4-for-vr-tracking",
+   "sourceN": 40,
+   "quality": "secondary",
+   "vote": "2-1"
+  },
+  {
+   "claim": "Infamous Second Son used light bar hue strength to show the player's karma level, and matched the light bar to the colour of spray-painted graffiti.",
+   "quote": "[paraphrase] Strength of the hue emitted indicates karma level; spray painting matches the graffiti colour.",
+   "importance": "supporting",
+   "source": "https://www.engadget.com/2014/11/27/all-of-the-lights-many-curious-uses-for-the-ps4-light-bar/",
+   "sourceN": 41,
+   "quality": "secondary",
+   "vote": "2-1"
+  },
+  {
+   "claim": "The article contains no direct statements from Sony or any developer about these light bar uses; all descriptions are the author's own, so the source cannot confirm developer intent.",
+   "quote": "[paraphrase] The page includes no direct statements from Sony or the developers about these features.",
+   "importance": "supporting",
+   "source": "https://www.engadget.com/2014/11/27/all-of-the-lights-many-curious-uses-for-the-ps4-light-bar/",
+   "sourceN": 41,
+   "quality": "secondary",
+   "vote": "2-1"
+  },
+  {
+   "claim": "The demo showed the light bar colour changing when the game director was hit by an enemy.",
+   "quote": "showing how the light bar colour changes as he was hit by the enemy (fragment)",
+   "importance": "supporting",
+   "source": "https://www.pushsquare.com/news/2013/05/what_does_the_ps4_controllers_light_bar_do_in_killzone_shadow_fall",
+   "sourceN": 42,
+   "quality": "secondary",
+   "vote": "3-0"
+  },
+  {
+   "claim": "The health claim originates with Shuhei Yoshida's comments to EDGE magazine, relayed by Push Square, so the primary interview is not in the fetched text and remains unverified here.",
+   "quote": "Push Square relays comments made by Shuhei Yoshida to EDGE magazine (paraphrase, not a direct quote)",
+   "importance": "supporting",
+   "source": "https://www.pushsquare.com/news/2013/05/what_does_the_ps4_controllers_light_bar_do_in_killzone_shadow_fall",
+   "sourceN": 42,
+   "quality": "secondary",
+   "vote": "2-1"
+  },
+  {
+   "claim": "The PS5 offers three selectable brightness levels for controller indicators (the page does not name them Bright/Medium/Dim).",
+   "quote": "Paraphrased: page says there are three levels, unnamed.",
+   "importance": "supporting",
+   "source": "https://digitaltrends.com/gaming/change-ps5-controller-light-brightness",
+   "sourceN": 43,
+   "quality": "secondary",
+   "vote": "2-1"
+  },
+  {
+   "claim": "The same reply suggests that developers with access to UE4's PS4 support would find light bar APIs there. This is the community user's guess ('i think'), not a documented Epic statement.",
+   "quote": "once you gain access to PS4 support of UE4 there should be APIs for that i think there.",
+   "importance": "supporting",
+   "source": "https://forums.unrealengine.com/t/how-to-change-dualshock-4-light-bar-color/468276",
+   "sourceN": 12,
+   "quality": "forum",
+   "vote": "2-1"
+  }
+ ],
+ "refuted": [
+  {
+   "claim": "The DualSense player-indicator LEDs accept 7 numbered states (1-7) plus 0 to disable, set by `player-leds NUMBER [instant]`, and the page gives no description of what the 'instant' option does.",
+   "source": "https://dyn.manpages.debian.org/testing/dualsensectl/dualsensectl.1.en.html",
+   "vote": "0-3"
+  },
+  {
+   "claim": "Player and microphone LED brightness is adjustable on three levels (0-2) through a separate `led-brightness` command, so a game or user can dim the indicators without changing their state.",
+   "source": "https://dyn.manpages.debian.org/testing/dualsensectl/dualsensectl.1.en.html",
+   "vote": "0-3"
+  },
+  {
+   "claim": "The microphone (mute) LED has three documented states, on, off and pulse, so a pulsing mute LED is a hardware-supported mode and not only a game-side effect.",
+   "source": "https://dyn.manpages.debian.org/testing/dualsensectl/dualsensectl.1.en.html",
+   "vote": "0-3"
+  },
+  {
+   "claim": "The tool is a Linux-only, community-built utility for adjusting colour and brightness of DualSense LEDs, so it is not a PlayStation or game-side source of LED design practice.",
+   "source": "https://github.com/cow-killer/dualsense-led-configurator",
+   "vote": "0-3"
+  },
+  {
+   "claim": "The page does not contain any RGB values, pulse or fade rates, brightness levels, per-state mappings, player-indicator or mute LED handling, or DualShock 4 support, so it cannot verify any of those research questions.",
+   "source": "https://github.com/cow-killer/dualsense-led-configurator",
+   "vote": "0-3"
+  },
+  {
+   "claim": "Subnautica: Below Zero (Unknown Worlds) uses the DualSense RGB light strip to pulse faster as the player nears their resource target. This is a Sony-stated light bar state signal, and it is a pulse-rate-by-proximity cue.",
+   "source": "https://blog.playstation.com/?p=349044",
+   "vote": "1-2"
+  },
+  {
+   "claim": "Life is Strange: True Colors (Deck Nine) uses the light bar for emotion-coded auras tied to Anger, Fear, Sadness and Joy. Sony presents this as a light bar use that is distinct from haptics and triggers.",
+   "source": "https://blog.playstation.com/?p=349044",
+   "vote": "0-3"
+  },
+  {
+   "claim": "The official PS5 accessibility support page has no light bar, player-indicator LED, mute LED, photosensitivity or flashing setting. Its only controller note is that haptic feedback is vibration, not light, which is a summary by the fetch tool, not verbatim page text.",
+   "source": "https://www.playstation.com/en-ca/support/hardware/ps5-accessibility-settings/",
+   "vote": "0-3"
+  },
+  {
+   "claim": "Life is Strange: True Colors uses the DualSense light bar to show the emotions of characters Alex interacts with, via their auras, with four colours: red for Anger, purple for Fear, blue for Sadness, gold for Joy.",
+   "source": "https://www.pushsquare.com/news/2021/05/scarlet_nexus_life_is_strange_true_colors_reveal_ps5_controller_features",
+   "vote": "0-3"
+  },
+  {
+   "claim": "In Life is Strange: True Colors, the aura colours 'blaze into life' through the light bar as the player connects with each character. This describes an event-triggered, per-character signal, not a resting colour.",
+   "source": "https://www.pushsquare.com/news/2021/05/scarlet_nexus_life_is_strange_true_colors_reveal_ps5_controller_features",
+   "vote": "0-3"
+  },
+  {
+   "claim": "Per BGR, in Resident Evil Village the light bar reflects the character's health: green when healthy, red when critically low. This is the RE Village health-colour claim the research file could not verify. BGR does not cite a developer or Sony source, so it is still unverified.",
+   "source": "https://www.bgr.com/2191746/what-playstation-5-controller-colors-mean/",
+   "vote": "0-3"
+  },
+  {
+   "claim": "On PS5, the controller light bar brightness can be changed at any time in system settings, with three brightness levels.",
+   "source": "https://www.digitaltrends.com/gaming/change-ps5-controller-light-brightness",
+   "vote": "0-3"
+  },
+  {
+   "claim": "The DualSense light bar cannot be fully turned off through the brightness setting; the article describes only dimming levels, not an off option.",
+   "source": "https://www.digitaltrends.com/gaming/change-ps5-controller-light-brightness",
+   "vote": "0-3"
+  },
+  {
+   "claim": "In GTA 5 on PS4 (2014), the DualShock 4 light bar changes colour with the player's status: red while the player has a Wanted level, blue otherwise. This is a dated, checkable description of a state-signalling use (wanted level) with two colours and no stated pulse or rate. Caveat: the quote came from WebFetch's summary of the page, not a verified verbatim copy, so check the wording against the live article before citing it.",
+   "source": "https://gamingbolt.com/grand-theft-auto-5-on-ps4-receives-exclusive-dualshock-4-features",
+   "vote": "0-3"
+  },
+  {
+   "claim": "Resident Evil Village changes the DualSense light bar with the player character's health: green means healthy, yellow/orange means weakened, and red means critically low. This addresses an item the research question could not verify (RE Village health colours), but the article is secondary and the thresholds may be paraphrased.",
+   "source": "https://www.bgr.com/2191746/what-playstation-5-controller-colors-mean/?zsource=aol",
+   "vote": "0-3"
+  },
+  {
+   "claim": "Per the article, GameInput 3.5 lets developers enable player LEDs and the microphone mute LED on DualSense controllers on PC. This is checkable against Microsoft's GameInput 3.5 release notes or the GitHub feature list. Quote is a model-summarised paraphrase, not verified verbatim.",
+   "source": "https://beebom.com/microsoft-gameinput-3-5-brings-dualsense-features-to-pc/",
+   "vote": "0-3"
+  },
+  {
+   "claim": "The GameInput-based DualSense helper sends a 64-byte USB-format output report and requires GameInput version 3 or later.",
+   "source": "https://allthings.how/dualsense-adaptive-triggers-on-pc-what-gameinput-3-5-changes/",
+   "vote": "0-3"
+  },
+  {
+   "claim": "Light bar and LED control works only in games that implement the helper, and the published helper does not cover Bluetooth (USB only).",
+   "source": "https://allthings.how/dualsense-adaptive-triggers-on-pc-what-gameinput-3-5-changes/",
+   "vote": "0-3"
+  },
+  {
+   "claim": "Sony's Toshimasa Aoki said the DualShock 4 light bar was deliberately kept subtle and secondary, so players do not need to look at it to check it. Source is a 2013 secondhand quote from a GamesBeat interview, relayed by PlayStation LifeStyle, not a Sony document.",
+   "source": "https://www.playstationlifestyle.net/2013/10/24/dualshock-4-guerrilla-games-was-initially-skeptical-of-the-touchpad-light-bar-was-originally-more-out/",
+   "vote": "0-3"
+  },
+  {
+   "claim": "Sony's stated design reason for a subtle light bar is that many players game in the dark, and a bar that is too bright and distracting can break the game experience. Aoki also called the bar 'nice to have' when seen peripherally. This is a designer's rationale from 2013, not a measured or tested result.",
+   "source": "https://www.playstationlifestyle.net/2013/10/24/dualshock-4-guerrilla-games-was-initially-skeptical-of-the-touchpad-light-bar-was-originally-more-out/",
+   "vote": "0-3"
+  },
+  {
+   "claim": "Destiny (2014) used red on the PS4 light bar for low health and yellow when the super attack was fully charged.",
+   "source": "https://www.engadget.com/2014/11/27/all-of-the-lights-many-curious-uses-for-the-ps4-light-bar/",
+   "vote": "1-2"
+  },
+  {
+   "claim": "Alien Isolation mirrored its motion tracker on the light bar as a white pulse against green, timed to the in-game device, to signal that an enemy is nearby.",
+   "source": "https://www.engadget.com/2014/11/27/all-of-the-lights-many-curious-uses-for-the-ps4-light-bar/",
+   "vote": "1-2"
+  },
+  {
+   "claim": "PS4 firmware 1.70 added a light bar brightness setting with a dim option, which the article presents as reducing battery drain.",
+   "source": "https://www.engadget.com/2014/11/27/all-of-the-lights-many-curious-uses-for-the-ps4-light-bar/",
+   "vote": "1-2"
+  },
+  {
+   "claim": "The PS5 controller light bar brightness setting cannot be turned fully off; the page says users can only pick among three brightness levels.",
+   "source": "https://digitaltrends.com/gaming/change-ps5-controller-light-brightness",
+   "vote": "0-3"
+  },
+  {
+   "claim": "In a July 2020 Epic Developer Community forum thread, the only reply (from a community user, not identified as Epic staff) says PS4 console support in Unreal Engine 4 is under NDA, so little public information exists about light bar control.",
+   "source": "https://forums.unrealengine.com/t/how-to-change-dualshock-4-light-bar-color/468276",
+   "vote": "0-3"
+  },
+  {
+   "claim": "In The Last of Us Part I on PC with a DualSense, the game drives the touchpad light strip during gameplay but not in menus, producing a purple glow in the opening section.",
+   "source": "https://steamcommunity.com/app/1888930/discussions/0/600765159912292972",
+   "vote": "0-3"
+  },
+  {
+   "claim": "A forum reply says the light strip is meant to show Joel's health during Joel's sections, glowing green or red. The reply is a player's belief about developer intent, not a developer statement, and the thread gives no source for it.",
+   "source": "https://steamcommunity.com/app/1888930/discussions/0/600765159912292972",
+   "vote": "0-3"
+  },
+  {
+   "claim": "The dualsensectl tool sets the DualSense light bar from RGB values in the range 0-255 plus an optional brightness value in the same 0-255 range, via `lightbar RED GREEN BLUE [BRIGHTNESS]`.",
+   "source": "https://dyn.manpages.debian.org/testing/dualsensectl/dualsensectl.1.en.html",
+   "vote": "1-2"
+  },
+  {
+   "claim": "The tool documents that rainbow, disco and random LED effects are unstable and can make the program loop indefinitely, so animated multi-colour patterns are a known reliability problem on this hardware path.",
+   "source": "https://github.com/cow-killer/dualsense-led-configurator",
+   "vote": "0-3"
+  },
+  {
+   "claim": "The tool works by writing values to kernel sysfs paths for the controller, rather than through a documented game or PlayStation API, which means it cannot show what the official firmware or Sony's own games do with the light bar.",
+   "source": "https://github.com/cow-killer/dualsense-led-configurator",
+   "vote": "0-3"
+  },
+  {
+   "claim": "The post's developer list names no player-indicator LED or mute LED usage for any title. Its DualSense features are light bar, haptics and adaptive triggers only, so the post gives no first-party evidence for player-number or mute LED conventions.",
+   "source": "https://blog.playstation.com/?p=349044",
+   "vote": "1-2"
+  },
+  {
+   "claim": "Sony's own pitch for the light bar was player-number indication (four players). Transistor used it for a different purpose, an 'extraordinary weapon' signalling to the player (paraphrase of the fetched summary).",
+   "source": "https://blog.playstation.com/2013/10/03/transistor-and-the-secrets-of-the-dualshock-4/",
+   "vote": "0-3"
+  },
+  {
+   "claim": "PS5 offers a Reduce Motion setting that reduces motion effects and screen movement, which is a system-level visual accessibility option distinct from any controller light behaviour.",
+   "source": "https://www.playstation.com/en-ca/support/hardware/ps5-accessibility-settings/",
+   "vote": "0-3"
+  },
+  {
+   "claim": "Scarlet Nexus uses left and right vibration motors to convey object movement direction, with the sensation moving from the left motor to the right motor as the object crosses the screen. The article presents adaptive triggers as making the experience more realistic, without giving specific trigger settings.",
+   "source": "https://www.pushsquare.com/news/2021/05/scarlet_nexus_life_is_strange_true_colors_reveal_ps5_controller_features",
+   "vote": "0-3"
+  },
+  {
+   "claim": "Per BGR (June 15, 2026), orange on the DualSense light bar usually means low battery when unplugged, and also shows while charging or in rest mode. Secondary source, and it does not give colour values or rates.",
+   "source": "https://www.bgr.com/2191746/what-playstation-5-controller-colors-mean/",
+   "vote": "1-2"
+  },
+  {
+   "claim": "Per BGR, player-number indicators are dots below the touchpad: player one has one dot lit, player two has two, up to four.",
+   "source": "https://www.bgr.com/2191746/what-playstation-5-controller-colors-mean/",
+   "vote": "0-3"
+  },
+  {
+   "claim": "Per BGR, in Star Wars Jedi: Fallen Order and Jedi: Survivor the light bar changes to match the colour of the main character's lightsaber on screen. This matches the existing research file's Jedi Survivor entry, so it adds a second secondary report but no primary confirmation.",
+   "source": "https://www.bgr.com/2191746/what-playstation-5-controller-colors-mean/",
+   "vote": "1-2"
+  },
+  {
+   "claim": "The article says the light bar 'will also change colours depending on your status', a general statement that suggests more than the wanted-level case, but it names no other status. Whether GTA 5 PS4 used any other light bar state (health, team, vehicle) is therefore unverified by this source.",
+   "source": "https://gamingbolt.com/grand-theft-auto-5-on-ps4-receives-exclusive-dualshock-4-features",
+   "vote": "0-3"
+  },
+  {
+   "claim": "In Star Wars Jedi: Fallen Order and Jedi: Survivor, the light bar changes to match the colour of the main character's lightsaber on screen. This is a second-hand report of a behaviour already in the existing file.",
+   "source": "https://www.bgr.com/2191746/what-playstation-5-controller-colors-mean/?zsource=aol",
+   "vote": "0-3"
+  },
+  {
+   "claim": "Hogwarts Legacy changes the light bar colour based on the player's Hogwarts house. This is a second-hand report of a behaviour already in the existing file.",
+   "source": "https://www.bgr.com/2191746/what-playstation-5-controller-colors-mean/?zsource=aol",
+   "vote": "0-3"
+  },
+  {
+   "claim": "Beebom reports that Microsoft GameInput 3.5 lets PC developers access the DualSense RGB light bar, player LEDs and more. Secondary news report; the light bar is mentioned only in introductory text and never discussed again, so it is not evidence of any specific light bar API or behaviour. Quote came via a model-summarised fetch and is not verified verbatim.",
+   "source": "https://beebom.com/microsoft-gameinput-3-5-brings-dualsense-features-to-pc/",
+   "vote": "1-2"
+  },
+  {
+   "claim": "Per the article, GameInput 3.5 lets developers tweak adaptive trigger sensitivity, weapon feedback and vibration, and a companion helper supports haptics and controller lighting. This shows that lighting is exposed through a companion helper rather than a system-level API. Quote is a model-summarised paraphrase, not verified verbatim.",
+   "source": "https://beebom.com/microsoft-gameinput-3-5-brings-dualsense-features-to-pc/",
+   "vote": "0-3"
+  },
+  {
+   "claim": "Through the helper, a game can control the DualSense light bar colour, the player-indicator LEDs, and the mic mute indicator, in the feature table as 'Set the player indicator lights.'",
+   "source": "https://allthings.how/dualsense-adaptive-triggers-on-pc-what-gameinput-3-5-changes/",
+   "vote": "0-3"
+  },
+  {
+   "claim": "The Steam store page does not name the DualSense light bar explicitly; its lighting wording is generic marketing copy.",
+   "source": "https://store.steampowered.com/app/1812620/_/",
+   "vote": "0-3"
+  },
+  {
+   "claim": "The article says the console's light bars cannot be turned off entirely, which matches the PS4-era no-off pattern already in the research file. The reason it offers is speculative. Paraphrased from the fetched summary, not a verbatim quote.",
+   "source": "https://www.videogameschronicle.com/news/the-next-ps5-system-software-update-will-let-you-dim-its-glowing-lights",
+   "vote": "0-3"
+  },
+  {
+   "claim": "The article quotes no Sony or PlayStation developer statements about the dimming feature and cites no patch notes. It names the PlayStation Blog only as a source, without quoting it. Paraphrased from the fetched summary.",
+   "source": "https://www.videogameschronicle.com/news/the-next-ps5-system-software-update-will-let-you-dim-its-glowing-lights",
+   "vote": "1-2"
+  },
+  {
+   "claim": "The article's parenthetical describes Killzone: Shadow Fall's colour meanings as green for good, yellow or orange for being shot at, and red for dead. This is a repeat of a Killzone example already in docs/research/lightbar-speaker-options.md, so it adds no new evidence and is not independently verified here.",
+   "source": "https://www.playstationlifestyle.net/2013/10/24/dualshock-4-guerrilla-games-was-initially-skeptical-of-the-touchpad-light-bar-was-originally-more-out/",
+   "vote": "1-2"
+  },
+  {
+   "claim": "Sony's Project Morpheus designers described the always-on light bar as integral to the VR effort, a critical component of it.",
+   "source": "https://gamedeveloper.com/design/sony-built-that-light-bar-into-the-dualshock-4-for-vr-tracking",
+   "vote": "0-3"
+  },
+  {
+   "claim": "Grand Theft Auto 5 signalled police pursuit by flashing the light bar red and blue while the player was being chased.",
+   "source": "https://www.engadget.com/2014/11/27/all-of-the-lights-many-curious-uses-for-the-ps4-light-bar/",
+   "vote": "0-3"
+  },
+  {
+   "claim": "The brightness setting is reached via Settings > Accessories > Controller (General) > Brightness of Controller Indicators on the PS5 dashboard.",
+   "source": "https://digitaltrends.com/gaming/change-ps5-controller-light-brightness",
+   "vote": "0-3"
+  },
+  {
+   "claim": "Blue light bar is the common signal for power-on, connecting and pairing. The page gives no primary source for this.",
+   "source": "https://www.techbloat.com/dualsense-ps5-controller-lights-meaning-complete-guide.html",
+   "vote": "0-3"
+  },
+  {
+   "claim": "Charging is shown by a slow orange pulse on the light bar, mainly in Rest Mode. The page does not give a pulse rate in Hz or a source.",
+   "source": "https://www.techbloat.com/dualsense-ps5-controller-lights-meaning-complete-guide.html",
+   "vote": "0-3"
+  },
+  {
+   "claim": "The small white LEDs below the touchpad are the player-indicator LEDs, mapped to Players 1 to 4 (one to four lit LEDs). This matches the widely documented DualSense convention but is not sourced here.",
+   "source": "https://www.techbloat.com/dualsense-ps5-controller-lights-meaning-complete-guide.html",
+   "vote": "0-3"
+  },
+  {
+   "claim": "In God Eater 3 on PC, a DualShock 4 connected with no third-party software showed a white light bar in the main menu, and the poster reported that the light was red during gameplay.",
+   "source": "https://steamcommunity.com/app/899440/discussions/0/3201495011987228981",
+   "vote": "0-3"
+  },
+  {
+   "claim": "A player reported that the white light bar was much brighter than their configured colour in a dim room and was uncomfortable to look at, while the red gameplay colour was more tolerable.",
+   "source": "https://steamcommunity.com/app/899440/discussions/0/3201495011987228981",
+   "vote": "0-3"
+  },
+  {
+   "claim": "A forum reply attributes the forced light colour to the game overriding the controller light when no third-party program such as DS4Windows is used, so the light behaves as on a regular PS4.",
+   "source": "https://steamcommunity.com/app/899440/discussions/0/3201495011987228981",
+   "vote": "0-3"
+  }
+ ],
+ "sources": [
+  {
+   "n": 1,
+   "url": "https://www.gamesradar.com/resident-evil-3-on-ps5-uses-the-dualsense-light-bar-to-show-jills-health",
+   "title": "Resident Evil 3 on PS5 uses the DualSense light bar to show Jill's health",
+   "quality": "unreliable",
+   "angle": "Sony first-party retry",
+   "claimCount": 0
+  },
+  {
+   "n": 2,
+   "url": "https://www.pushsquare.com/news/2021/05/scarlet_nexus_life_is_strange_true_colors_reveal_ps5_controller_features",
+   "title": "Scarlet Nexus, Life is Strange True Colors reveal PS5 controller features",
+   "quality": "secondary",
+   "angle": "Sony first-party retry",
+   "publishDate": "2021-05-13",
+   "claimCount": 5
+  },
+  {
+   "n": 3,
+   "url": "https://www.tomsguide.com/uk/news/ps5-dualsense-features-revealed-for-ratchet-and-clank-and-a-lot-more",
+   "title": "PS5 DualSense features revealed for Ratchet & Clank and a lot more",
+   "quality": "unreliable",
+   "angle": "Sony first-party retry",
+   "claimCount": 0
+  },
+  {
+   "n": 4,
+   "url": "https://www.gamesradar.com/ps5-dualsense-controller-features-four-led-lights-on-the-front-that-indicate-which-player-number-you-are",
+   "title": "PS5 DualSense controller features four LED lights that indicate which player number you are",
+   "quality": "unreliable",
+   "angle": "Sony first-party retry",
+   "claimCount": 0
+  },
+  {
+   "n": 5,
+   "url": "https://www.bgr.com/2191746/what-playstation-5-controller-colors-mean/",
+   "title": "The Lights On Your PlayStation 5 Controller Aren't Just Battery Indicators",
+   "quality": "secondary",
+   "angle": "Sony first-party retry",
+   "publishDate": "2026-06-15",
+   "claimCount": 5
+  },
+  {
+   "n": 6,
+   "url": "https://www.digitaltrends.com/gaming/change-ps5-controller-light-brightness",
+   "title": "How to change PS5 controller light brightness",
+   "quality": "secondary",
+   "angle": "Sony first-party retry",
+   "publishDate": "2024-07-15",
+   "claimCount": 3
+  },
+  {
+   "n": 7,
+   "url": "https://www.videogamer.com/news/gta-5-ps4-uses-dualshock-4-speaker-for-police-radio-lightbar-flashes-red-and-blue-while-wanted",
+   "title": "GTA 5 PS4 uses DualShock 4 speaker for police radio, lightbar flashes red & blue while Wanted",
+   "quality": "unreliable",
+   "angle": "Multiplayer and team colour",
+   "claimCount": 0
+  },
+  {
+   "n": 8,
+   "url": "https://www.pushsquare.com/news/2014/11/what_will_the_dualshock_4s_light_bar_do_in_grand_theft_auto_v_ps4",
+   "title": "What will the DualShock 4's light bar do in Grand Theft Auto V PS4",
+   "quality": "secondary",
+   "angle": "Multiplayer and team colour",
+   "publishDate": "2014-11-05",
+   "claimCount": 1
+  },
+  {
+   "n": 9,
+   "url": "https://www.gamespot.com/articles/gta-5s-special-ps4-dualshock-4-features-revealed/1100-6423377/",
+   "title": "GTA 5's Special PS4 DualShock 4 Features Revealed",
+   "quality": "unreliable",
+   "angle": "Multiplayer and team colour",
+   "claimCount": 0
+  },
+  {
+   "n": 10,
+   "url": "https://www.gamesradar.com/games-are-way-cooler-when-played-dualshock-4",
+   "title": "The DualShock 4's speaker and lightbar make these PS4 games 100% better",
+   "quality": "unreliable",
+   "angle": "Multiplayer and team colour",
+   "claimCount": 0
+  },
+  {
+   "n": 11,
+   "url": "https://gamingbolt.com/grand-theft-auto-5-on-ps4-receives-exclusive-dualshock-4-features",
+   "title": "Grand Theft Auto 5 on PS4 Receives Exclusive DualShock 4 Features",
+   "quality": "secondary",
+   "angle": "Multiplayer and team colour",
+   "publishDate": "2014-11-05",
+   "claimCount": 3
+  },
+  {
+   "n": 12,
+   "url": "https://forums.unrealengine.com/t/how-to-change-dualshock-4-light-bar-color/468276",
+   "title": "How to change DualShock 4 light bar color (Unreal Engine forums)",
+   "quality": "forum",
+   "angle": "Multiplayer and team colour",
+   "publishDate": "2020-07-16",
+   "claimCount": 3
+  },
+  {
+   "n": 13,
+   "url": "https://steamcommunity.com/app/899440/discussions/0/3201495011987228981",
+   "title": "God Eater 3 Steam discussion (light bar)",
+   "quality": "forum",
+   "angle": "Multiplayer and team colour",
+   "publishDate": "2021-12-25",
+   "claimCount": 4
+  },
+  {
+   "n": 14,
+   "url": "https://www.gamesradar.com/resident-evil-3-on-ps5-uses-the-dualsense-light-bar-to-show-jills-health/",
+   "title": "Resident Evil 3 on PS5 uses the DualSense light bar to show Jill's health",
+   "quality": "unreliable",
+   "angle": "Status effects and ammo signalling",
+   "publishDate": "Not available: the fetched content did not include a publish date",
+   "claimCount": 0
+  },
+  {
+   "n": 15,
+   "url": "https://steamcommunity.com/app/1888930/discussions/0/600765159912292972",
+   "title": "The Last of Us Part I - Steam discussion (touchpad light strip)",
+   "quality": "forum",
+   "angle": "Status effects and ammo signalling",
+   "publishDate": "2024-12-18",
+   "claimCount": 6
+  },
+  {
+   "n": 16,
+   "url": "https://www.techbloat.com/dualsense-ps5-controller-lights-meaning-complete-guide.html",
+   "title": "DualSense PS5 Controller Lights Meaning [Complete Guide]",
+   "quality": "blog",
+   "angle": "Status effects and ammo signalling",
+   "publishDate": "2026-05-20",
+   "claimCount": 4
+  },
+  {
+   "n": 17,
+   "url": "https://windowsreport.com/microsoft-gameinput-unlocks-more-dualsense-features-for-windows-games/",
+   "title": "Microsoft GameInput Unlocks More DualSense Features for Windows Games",
+   "quality": "unreliable",
+   "angle": "Player LEDs and mute LED creative use",
+   "claimCount": 0
+  },
+  {
+   "n": 18,
+   "url": "https://lore.kernel.org/all/20210215152934.62e134a3@nic.cz/t/",
+   "title": "HID: playstation: add DualSense lightbar support (v6 1/4)",
+   "quality": "unreliable",
+   "angle": "Player LEDs and mute LED creative use",
+   "claimCount": 0
+  },
+  {
+   "n": 19,
+   "url": "https://patchwork.kernel.org/project/linux-input/cover/20210215004549.135251-1-roderick@gaikai.com/",
+   "title": "Linux hid-playstation DualSense patch series cover letter (Sony, Roderick Colenbrander)",
+   "quality": "unreliable",
+   "angle": "Player LEDs and mute LED creative use",
+   "claimCount": 0
+  },
+  {
+   "n": 20,
+   "url": "https://dyn.manpages.debian.org/testing/dualsensectl/dualsensectl.1.en.html",
+   "title": "dualsensectl manual page",
+   "quality": "primary",
+   "angle": "Player LEDs and mute LED creative use",
+   "publishDate": "2025-09-02",
+   "claimCount": 4
+  },
+  {
+   "n": 21,
+   "url": "https://www.bgr.com/2191746/what-playstation-5-controller-colors-mean/?zsource=aol",
+   "title": "The Lights On Your PlayStation 5 Controller Aren't Just Battery Indicators",
+   "quality": "secondary",
+   "angle": "Player LEDs and mute LED creative use",
+   "publishDate": "2026-06-15",
+   "claimCount": 5
+  },
+  {
+   "n": 22,
+   "url": "https://beebom.com/microsoft-gameinput-3-5-brings-dualsense-features-to-pc/",
+   "title": "Microsoft GameInput 3.5 Brings DualSense's Adaptive Triggers and More Features to PC",
+   "quality": "secondary",
+   "angle": "PC tooling and mods",
+   "publishDate": "2026-09-10",
+   "claimCount": 4
+  },
+  {
+   "n": 23,
+   "url": "https://allthings.how/dualsense-adaptive-triggers-on-pc-what-gameinput-3-5-changes/",
+   "title": "DualSense adaptive triggers on PC: what GameInput 3.5 changes",
+   "quality": "secondary",
+   "angle": "PC tooling and mods",
+   "publishDate": "2026-09-11 (page shows \"Updated Sep 11, 2026\"; no original publish date found)",
+   "claimCount": 5
+  },
+  {
+   "n": 24,
+   "url": "https://www.pcgamer.com/hardware/controllers/dualsense-pc-gamers-have-been-vindicated-at-last-as-haptic-support-is-finally-here-though-no-thanks-to-sony/",
+   "title": "DualSense PC gamers have been vindicated at last, as haptic support is finally here",
+   "quality": "secondary",
+   "angle": "PC tooling and mods",
+   "publishDate": "",
+   "claimCount": 1
+  },
+  {
+   "n": 25,
+   "url": "https://www.pcgamer.com/ps5-dualsense-controller-on-pc/",
+   "title": "How to use the PS5 controller on PC",
+   "quality": "unreliable",
+   "angle": "PC tooling and mods",
+   "claimCount": 0
+  },
+  {
+   "n": 26,
+   "url": "https://store.steampowered.com/app/1812620/_/",
+   "title": "DSX (Steam store page)",
+   "quality": "secondary",
+   "angle": "PC tooling and mods",
+   "publishDate": "2022-06-24",
+   "claimCount": 5
+  },
+  {
+   "n": 27,
+   "url": "https://www.tomshardware.com/news/ps5-dualsense-rumble-bluetooth-ds4windows",
+   "title": "Hands-On: PS5 DualSense Controller Gets Rumble Over Bluetooth Via DS4Windows",
+   "quality": "unreliable",
+   "angle": "PC tooling and mods",
+   "claimCount": 0
+  },
+  {
+   "n": 28,
+   "url": "https://www.playstation.com/en-gr/pc",
+   "title": "PlayStation accessories for PC",
+   "quality": "unreliable",
+   "angle": "PC tooling and mods",
+   "publishDate": "",
+   "claimCount": 0
+  },
+  {
+   "n": 29,
+   "url": "https://lore.kernel.org/linux-input/20210117234435.180294-10-roderick@gaikai.com/",
+   "title": "Linux hid-playstation patch (Roderick Colenbrander, Sony): DualSense lightbar as multicolor LED, max brightness 255",
+   "quality": "unreliable",
+   "angle": "Hardware colour reproduction",
+   "claimCount": 0
+  },
+  {
+   "n": 30,
+   "url": "https://lore.kernel.org/linux-leds/20210908165539.3102929-2-roderick.colenbrander@sony.com/",
+   "title": "Linux leds patch series: multicolor LED class for DualSense lightbar (Sony)",
+   "quality": "unreliable",
+   "angle": "Hardware colour reproduction",
+   "claimCount": 0
+  },
+  {
+   "n": 31,
+   "url": "https://www.videogameschronicle.com/news/the-next-ps5-system-software-update-will-let-you-dim-its-glowing-lights",
+   "title": "VGC: PS5 system update adds controller light dimming",
+   "quality": "secondary",
+   "angle": "Hardware colour reproduction",
+   "publishDate": "2024-02-06",
+   "claimCount": 3
+  },
+  {
+   "n": 32,
+   "url": "https://techradar.com/news/has-the-ps5-dualsense-controllers-battery-life-gotten-worse-since-launch",
+   "title": "TechRadar: Has the DualSense battery life gotten worse since launch?",
+   "quality": "unreliable",
+   "angle": "Hardware colour reproduction",
+   "publishDate": "2021-10-09",
+   "claimCount": 0
+  },
+  {
+   "n": 33,
+   "url": "https://www.tweaktown.com/news/114984/gta-6-uses-the-ps5-dualsense-so-heavily-that-it-drains-a-full-charge-nearly-twice-as-fast-as-other-games/index.html",
+   "title": "TweakTown: GTA 6 drains DualSense battery faster than other games",
+   "quality": "unreliable",
+   "angle": "Hardware colour reproduction",
+   "claimCount": 0
+  },
+  {
+   "n": 34,
+   "url": "https://www.tomshardware.com/reviews/sony-dualsense-edge",
+   "title": "Tom's Hardware: DualSense Edge review",
+   "quality": "unreliable",
+   "angle": "Hardware colour reproduction",
+   "claimCount": 0
+  },
+  {
+   "n": 35,
+   "url": "https://github.com/cow-killer/dualsense-led-configurator",
+   "title": "cow-killer/dualsense-led-configurator (GitHub)",
+   "quality": "primary",
+   "angle": "Hardware colour reproduction",
+   "publishDate": "not shown on page (latest commit date field blank)",
+   "claimCount": 5
+  },
+  {
+   "n": 36,
+   "url": "https://blog.playstation.com/?p=349044",
+   "title": "Devs reveal their upcoming DualSense wireless controller implementations (PlayStation Blog)",
+   "quality": "primary",
+   "angle": "Sony and developer statements",
+   "publishDate": "2021-05-13",
+   "claimCount": 4
+  },
+  {
+   "n": 37,
+   "url": "https://blog.playstation.com/2013/10/03/transistor-and-the-secrets-of-the-dualshock-4/",
+   "title": "Transistor and the Secrets of DualShock 4 (PlayStation Blog)",
+   "quality": "primary",
+   "angle": "Sony and developer statements",
+   "publishDate": "2013-10-03",
+   "claimCount": 5
+  },
+  {
+   "n": 38,
+   "url": "https://www.playstationlifestyle.net/2013/10/24/dualshock-4-guerrilla-games-was-initially-skeptical-of-the-touchpad-light-bar-was-originally-more-out/",
+   "title": "DualShock 4: Guerrilla Games was Initially Skeptical of the TouchPad; Light Bar was Originally More Out",
+   "quality": "secondary",
+   "angle": "Sony and developer statements",
+   "publishDate": "2013-10-24",
+   "claimCount": 5
+  },
+  {
+   "n": 39,
+   "url": "https://gamesbeat.com/the-playstation-4-controller-a-close-look-at-the-touchpad-light-bar-design-and-everything-else-part-4-exclusive/",
+   "title": "The PlayStation 4 controller: a close look at the touchpad, light bar design (GamesBeat, Toshi Aoki interview)",
+   "quality": "secondary",
+   "angle": "Sony and developer statements",
+   "publishDate": "2013-10-24",
+   "claimCount": 0
+  },
+  {
+   "n": 40,
+   "url": "https://gamedeveloper.com/design/sony-built-that-light-bar-into-the-dualshock-4-for-vr-tracking",
+   "title": "Sony built that light bar into the DualShock 4 for VR tracking (Game Developer)",
+   "quality": "secondary",
+   "angle": "Sony and developer statements",
+   "publishDate": "2014-05-08",
+   "claimCount": 5
+  },
+  {
+   "n": 41,
+   "url": "https://www.engadget.com/2014/11/27/all-of-the-lights-many-curious-uses-for-the-ps4-light-bar/",
+   "title": "All of the Lights: Many curious uses for the PS4 light bar (Engadget)",
+   "quality": "secondary",
+   "angle": "Sony and developer statements",
+   "publishDate": "2014-11-27",
+   "claimCount": 6
+  },
+  {
+   "n": 42,
+   "url": "https://www.pushsquare.com/news/2013/05/what_does_the_ps4_controllers_light_bar_do_in_killzone_shadow_fall",
+   "title": "What does the PS4 controller's light bar do in Killzone Shadow Fall (Push Square)",
+   "quality": "secondary",
+   "angle": "Sony and developer statements",
+   "publishDate": "2013-05-04",
+   "claimCount": 5
+  },
+  {
+   "n": 43,
+   "url": "https://digitaltrends.com/gaming/change-ps5-controller-light-brightness",
+   "title": "Change PS5 controller light brightness (Digital Trends)",
+   "quality": "secondary",
+   "angle": "Accessibility, options and photosensitivity",
+   "publishDate": "2024-07-15",
+   "claimCount": 4
+  },
+  {
+   "n": 44,
+   "url": "https://www.playstation.com/en-ca/support/hardware/ps5-accessibility-settings/",
+   "title": "How to use accessibility settings on PS5 consoles (PlayStation support)",
+   "quality": "primary",
+   "angle": "Accessibility, options and photosensitivity",
+   "publishDate": "unknown (no publish or last-updated date shown; footer reads \u00a9 2026 Sony Interactive Entertainment LLC)",
+   "claimCount": 4
+  },
+  {
+   "n": 45,
+   "url": "https://www.ea.com/able/resources/star-wars/star-wars-jedi-survivor/ps5/first-boot",
+   "title": "EA Able: Jedi Survivor PS5 first boot accessibility guide",
+   "quality": "unreliable",
+   "angle": "Accessibility, options and photosensitivity",
+   "claimCount": 0
+  },
+  {
+   "n": 46,
+   "url": "https://www.playstation.com/accessibility/",
+   "title": "PlayStation and Accessibility (Sony)",
+   "quality": "unreliable",
+   "angle": "Accessibility, options and photosensitivity",
+   "claimCount": 0
+  },
+  {
+   "n": 47,
+   "url": "https://www.tomsguide.com/uk/news/ps5-dualsense-features-can-be-turned-off-and-thats-a-good-thing",
+   "title": "PS5 accessibility features revealed (Tom's Guide)",
+   "quality": "unreliable",
+   "angle": "Accessibility, options and photosensitivity",
+   "claimCount": 0
+  },
+  {
+   "n": 48,
+   "url": "https://www.techradar.com/news/sony-details-new-accessibility-settings-on-ps5-and-the-dualsense-controller",
+   "title": "Sony details new PS5 and DualSense controller accessibility settings (TechRadar)",
+   "quality": "unreliable",
+   "angle": "Accessibility, options and photosensitivity",
+   "claimCount": 0
+  },
+  {
+   "n": 49,
+   "url": "https://www.gamesradar.com/au/ps5-and-dualsense-accessibility-options-detailed",
+   "title": "PS5 and DualSense accessibility options detailed (GamesRadar)",
+   "quality": "unreliable",
+   "angle": "Accessibility, options and photosensitivity",
+   "claimCount": 0
+  },
+  {
+   "n": 50,
+   "url": "https://caniplaythat.com/2023/02/14/dualsense-edge-review/",
+   "title": "DualSense Edge review (Can I Play That)",
+   "quality": "unreliable",
+   "angle": "Accessibility, options and photosensitivity",
+   "publishDate": "2023-02-14",
+   "claimCount": 0
+  }
+ ]
+}

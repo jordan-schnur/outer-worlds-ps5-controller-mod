@@ -334,6 +334,7 @@ What no offline check can show: that the game mounts a container from `Paks/~mod
    | E2 | same group | `...Controls.FifthSense.ProbeE2` | "Volume" (146) | the group draws even if own strings do not |
 
    Also look at whether any text anywhere in the menus reads "MISSING", and whether every other Options label is unchanged. That shows the bundle merges and does not replace.
+   Built 2026-12-12 from `tools/menu-pak-probe.json` (`~/tools/ow2ds-pak/probe-26780545/`), with the look sheet in `docs/menu-probe-look-sheet.md`.
 2. *Release pak.* The five rows under the "Fifth Sense" heading, with tags, position and strings chosen from launch 1, checked once in the game before release.
 
 **Fewer launches is not traded for risk.** Neither pak replaces a file the game has (apart from the two edited menu assets already shipping). Both are removed by the installer. The save then keeps our extra tags. After the one-row launch it already holds one, and the game started and saved normally with it; how the game treats a saved tag whose asset is gone has not been seen.

@@ -1,0 +1,186 @@
+{
+  "_comment": "Launch 1 of the T42 plan (docs/settings-integration.md, 'Level C, T42'; docs/menu-probe-look-sheet.md): one pak whose rows show, in one look, which tags, positions, headings and strings the game draws. Every row is an off-by-default bool with a probe tag nothing reads; no OEIUserSetting.DualSense tag is reused. Build with --game-files (retoc list --path of both game containers) so the string slot is checked. Never ships.",
+  "project": "Arkansas",
+  "engine": "UE5_4",
+  "pak_name": "z_OW2DualSense_P",
+  "tags_ini": "Arkansas/Config/Tags/OW2DualSense.ini",
+  "tag_prefixes": [
+    "OEIUserSetting.Controls.FifthSense.Probe",
+    "OEIUserSetting.FifthSense.Probe"
+  ],
+  "assets": {
+    "list": "Arkansas/Content/UI/Menus/SettingsMenu/CombinedSettingsList.uasset",
+    "collection": "Arkansas/Content/UI/Menus/SettingsMenu/Subsystem/DefaultSettings.uasset",
+    "templates": {
+      "bool": "Arkansas/Content/UI/Menus/SettingsMenu/Subsystem/Gameplay/AimAssistEnabled.uasset"
+    }
+  },
+  "strings": {
+    "heading": {
+      "id": 1970001,
+      "text": "Fifth Sense"
+    },
+    "heading_description": {
+      "id": 1970002,
+      "text": "Fifth Sense: settings for the DualSense controller (test build)."
+    },
+    "e1": {
+      "id": 1970003,
+      "text": "Shot Kick"
+    },
+    "e3": {
+      "id": 1970004,
+      "text": "Fifth Sense Probe E3"
+    },
+    "e3_description": {
+      "id": 1970005,
+      "text": "Probe E3: this description is the mod's own text."
+    }
+  },
+  "text_bundle": {
+    "package": "/Game/Exported/BaseGame/Localized/enus/Text/Debug_ExcludeFromFinalBuilds",
+    "language_bundle": "Arkansas/Content/Exported/BaseGame/Localized/enus/Text/Text_enus.uasset",
+    "template": "Arkansas/Content/Exported/ARX1/Localized/enus/Text/Text_enus.uasset",
+    "check": [
+      "Arkansas/Content/Exported/BaseGame/Localized/enus/Text/Text_enus.uasset",
+      "Arkansas/Content/Exported/ARX1/Localized/enus/Text/Text_enus.uasset"
+    ]
+  },
+  "groups": [
+    {
+      "id": "fifthsense",
+      "category": "Control",
+      "name": {
+        "own": "heading"
+      },
+      "description": {
+        "own": "heading_description"
+      }
+    }
+  ],
+  "rows": [
+    {
+      "id": "probe.a",
+      "tag": "OEIUserSetting.Controls.FifthSense.ProbeA",
+      "kind": "bool",
+      "default": false,
+      "name": "FS_ProbeA",
+      "package": "/Game/Mods/OW2DualSense/Probe/FS_ProbeA",
+      "display_name": [
+        1,
+        6564
+      ],
+      "description": [
+        1,
+        6565
+      ],
+      "ship": true,
+      "after": "LookPitchMultiplier"
+    },
+    {
+      "id": "probe.c",
+      "tag": "OEIUserSetting.FifthSense.ProbeC",
+      "kind": "bool",
+      "default": false,
+      "name": "FS_ProbeC",
+      "package": "/Game/Mods/OW2DualSense/Probe/FS_ProbeC",
+      "display_name": [
+        1,
+        258
+      ],
+      "description": [
+        1,
+        258
+      ],
+      "ship": true,
+      "after": "LookPitchMultiplier"
+    },
+    {
+      "id": "probe.b",
+      "tag": "OEIUserSetting.Controls.FifthSense.ProbeB",
+      "kind": "bool",
+      "default": false,
+      "name": "FS_ProbeB",
+      "package": "/Game/Mods/OW2DualSense/Probe/FS_ProbeB",
+      "display_name": [
+        1,
+        6566
+      ],
+      "description": [
+        1,
+        6567
+      ],
+      "ship": true,
+      "after": "EnableLightbar"
+    },
+    {
+      "id": "probe.d",
+      "tag": "OEIUserSetting.FifthSense.ProbeD",
+      "kind": "bool",
+      "default": false,
+      "name": "FS_ProbeD",
+      "package": "/Game/Mods/OW2DualSense/Probe/FS_ProbeD",
+      "display_name": [
+        1,
+        526
+      ],
+      "description": [
+        1,
+        526
+      ],
+      "ship": true,
+      "after": "ConversationCameraSway"
+    },
+    {
+      "id": "probe.e1",
+      "tag": "OEIUserSetting.Controls.FifthSense.ProbeE1",
+      "kind": "bool",
+      "default": false,
+      "name": "FS_ProbeE1",
+      "package": "/Game/Mods/OW2DualSense/Probe/FS_ProbeE1",
+      "display_name": {
+        "own": "e1"
+      },
+      "description": [
+        1,
+        6565
+      ],
+      "ship": true,
+      "group": "fifthsense"
+    },
+    {
+      "id": "probe.e2",
+      "tag": "OEIUserSetting.Controls.FifthSense.ProbeE2",
+      "kind": "bool",
+      "default": false,
+      "name": "FS_ProbeE2",
+      "package": "/Game/Mods/OW2DualSense/Probe/FS_ProbeE2",
+      "display_name": [
+        1,
+        146
+      ],
+      "description": [
+        1,
+        146
+      ],
+      "ship": true,
+      "group": "fifthsense"
+    },
+    {
+      "id": "probe.e3",
+      "tag": "OEIUserSetting.Controls.FifthSense.ProbeE3",
+      "kind": "bool",
+      "default": false,
+      "name": "FS_ProbeE3",
+      "package": "/Game/Mods/OW2DualSense/Probe/FS_ProbeE3",
+      "display_name": {
+        "own": "e3"
+      },
+      "description": {
+        "own": "e3_description"
+      },
+      "ship": true,
+      "group": "fifthsense"
+    }
+  ]
+}

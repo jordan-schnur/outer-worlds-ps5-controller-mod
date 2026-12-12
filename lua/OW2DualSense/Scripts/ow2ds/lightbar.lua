@@ -23,6 +23,22 @@ local function seconds(d)
   return s
 end
 
+-- Design guide L8: no more than three colour changes a second. A two-state cycle changes twice per
+-- cycle, so a cycle under 0.67 s is stretched to 0.67 s; the same limit is applied to a rainbow. Returns
+-- a copy and whether the duration was stretched. The game's own durations include 0.2 s (med kit) and
+-- 0.5 s (poisoning, time dilation, N-ray, proximity).
+M.MIN_CYCLE_SECONDS = 0.67
+function M.limit_rate(state)
+  if type(state) ~= "table" then return state, false end
+  local effect = modes.effect.name(state.PresentationEffect)
+  local d = state.ColorCycleDuration
+  if (effect ~= "Rainbow" and effect ~= "TwoStateCycle") or type(d) ~= "number" or d ~= d or d >= M.MIN_CYCLE_SECONDS then return state, false end
+  local out = {}
+  for k, v in pairs(state) do out[k] = v end
+  out.ColorCycleDuration = M.MIN_CYCLE_SECONDS
+  return out, true
+end
+
 function M.solid(rgb) return ("lightbar solid %d %d %d"):format(rgb[1], rgb[2], rgb[3]) end
 
 -- state: { PresentationEffect, BaseColour, SecondaryColour, ColorCycleDuration }.

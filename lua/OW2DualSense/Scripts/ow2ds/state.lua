@@ -12,9 +12,9 @@ State.__index = State
 -- What the DLL holds after connect or `reset`, so these are never worth sending. The resting
 -- colour has no baseline: a restarted DLL has forgotten it.
 local BASELINE = { left = "trigger left off", right = "trigger right off", lightbar = "lightbar reset", resting = "",
-  feel = "triggerfeel right off" }
+  feel = "triggerfeel right off", haptics = "haptics resume" }
 -- Resting before the light bar, so a reset that follows already shows the new colour.
-local TARGETS = { "left", "right", "resting", "lightbar", "feel" }
+local TARGETS = { "left", "right", "resting", "lightbar", "feel", "haptics" }
 
 local HOLD_EVENTS = {
   pause = { "paused", true }, unpause = { "paused", false },
@@ -24,11 +24,17 @@ local HOLD_EVENTS = {
   level_change = { "level", true }, level_entered = { "level", false },
   -- An empty magazine releases only the fire trigger (design guide rule 2); the aim trigger stays.
   empty_start = { "empty", true }, empty_end = { "empty", false },
+  -- A weapon cycling its action after each shot cannot fire, so its fire trigger goes slack until it is
+  -- ready, the same cue as an empty magazine (design guide T2; docs/lua-mod.md, "Rechamber").
+  rechamber_start = { "rechamber", true }, rechamber_end = { "rechamber", false },
+  block_start = { "block", true }, block_end = { "block", false },
 }
 
--- When light bar states overlap, the higher one shows. The order is the design guide's
--- suggestion (poisoning, proximity, time dilation, gadgets, med kit), not the game's.
-local BAR_PRIORITY = { ZyraniumPoisoning = 6, ZyraniumProximity = 5, TacticleTimeDilation = 4, NRayScanner = 3, ShieldProjector = 2, MedKit = 1 }
+-- When light bar states overlap, the higher one shows. The order is the design guide's section 4c
+-- (poisoning, proximity, med kit, time dilation, then the gadgets), not the game's. The med kit is
+-- above time dilation because it is brief and would never show otherwise; the guide's order of the
+-- two gadgets (shield above N-ray) is not followed here: it has never been played either way.
+local BAR_PRIORITY = { ZyraniumPoisoning = 7, ZyraniumProximity = 6, MedKit = 5, TacticleTimeDilation = 4, NRayScanner = 3, ShieldProjector = 2 }
 
 function M.new(opts)
   opts = opts or {}
@@ -48,11 +54,17 @@ function State:_held()
   return h.paused or h.reload or h.holster or h.dead or h.level or self.weapon == nil
 end
 
+-- Light resistance on the left trigger while blocking with a melee weapon (optional, off by default:
+-- the guide says to keep the left trigger light, T10, and the IC has not asked for it). Feedback from
+-- zone 2 at strength 2 of 8, the strength the guide gives melee (T9: community mods use 2 to 3).
+local BLOCK_LINE = "trigger left feedback 2 2"
+
 function State:_trigger_line(side)
   local off = "trigger " .. side .. " off"
   local w = self.weapon
   if self:_held() or not w or w.disabled then return off end
-  if side == "right" and self.holds.empty then return off end
+  if side == "left" and w.melee and self.holds.block and self.opts.block_feel then return BLOCK_LINE end
+  if side == "right" and (self.holds.empty or self.holds.rechamber) then return off end
   return profile.to_line(side, side == "right" and w.fire or w.aim)
 end
 
@@ -82,9 +94,22 @@ function State:_resting_line()
   return BASELINE.resting
 end
 
+-- A menu, conversation or cutscene: the audio-derived haptics have nothing to say there (design
+-- guide H3). Only `paused` does this; a level load keeps its own hold.
+function State:_haptics_line()
+  return self.holds.paused and "haptics pause" or BASELINE.haptics
+end
+
 function State:_diff()
   local want = { left = self:_trigger_line("left"), right = self:_trigger_line("right"), resting = self:_resting_line(),
-    lightbar = self:_lightbar_line(), feel = self:_feel_line() }
+    lightbar = self:_lightbar_line(), feel = self:_feel_line(), haptics = self:_haptics_line() }
+  -- Steady while paused: whatever is showing stays, and states that come and go meanwhile are
+  -- applied together when play resumes (a bar that changes behind a menu reads as noise).
+  if self.holds.paused then
+    want.lightbar = self.shown_bar or BASELINE.lightbar
+  else
+    self.shown_bar = want.lightbar
+  end
   local out = {}
   for _, t in ipairs(TARGETS) do
     if want[t] ~= self.sent[t] then
@@ -102,7 +127,7 @@ function State:handle(ev)
   if hold then
     self.holds[hold[1]] = hold[2]
   elseif t == "equip" then
-    self.weapon = { fire = ev.fire, aim = ev.aim, disabled = ev.disabled, feel = ev.feel }
+    self.weapon = { fire = ev.fire, aim = ev.aim, disabled = ev.disabled, feel = ev.feel, melee = ev.melee }
   elseif t == "unequip" then
     self.weapon = nil
   elseif t == "lightbar_enter" then

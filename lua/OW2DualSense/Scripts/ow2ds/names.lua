@@ -51,6 +51,33 @@ M.props = {
   bControllerAdaptiveTriggersEnabled = "Arkansas.hpp:25147 UIndianaGameUserSettings (bool)",
   bControllerLightBarEnabled = "Arkansas.hpp:25148 UIndianaGameUserSettings (bool)",
   bControllerRumbleEnabled = "Arkansas.hpp:25156 UIndianaGameUserSettings (bool)",
+  -- Gap 1 (menus, conversations, cutscenes). Arkansas.hpp:9956 AIndianaPlayerCharacter::FPVMesh (a
+  -- USkeletalMeshComponent*, dump 61098; the live player's own FPVMesh and an ARK_P1P_AnimBP_C
+  -- outered to it are in the dump at 471627 and 472027). Engine.hpp:9066 ACharacter::Mesh (dump 17950;
+  -- CharacterMesh0 with ARK_PlayerCharacterTPV_AnimBP_C at 471606 and 471977). Engine.hpp:22819
+  -- USkeletalMeshComponent::AnimScriptInstance (dump 5660). The three bools are on UFPVAnimInstance
+  -- (Arkansas.hpp:22208 to 22210, dump 55526 to 55528); bIsInCinematicMode is on UPlayerTPVAnimInstance
+  -- (Arkansas.hpp:33172, dump 68402).
+  FPVMesh = "Arkansas.hpp:9956 AIndianaPlayerCharacter (USkeletalMeshComponent*)",
+  Mesh = "Engine.hpp:9066 ACharacter (USkeletalMeshComponent*)",
+  AnimScriptInstance = "Engine.hpp:22819 USkeletalMeshComponent (UAnimInstance*)",
+  bIsInConversation = "Arkansas.hpp:22208 UFPVAnimInstance (bool)",
+  bIsInPlayerConversation = "Arkansas.hpp:22209 UFPVAnimInstance (bool)",
+  bIsInTerminalConversation = "Arkansas.hpp:22210 UFPVAnimInstance (bool)",
+  bIsInCinematicMode = "Arkansas.hpp:33172 UPlayerTPVAnimInstance (bool)",
+  -- Gap 3 (rechamber). All four on UFireMode, read from the PrimaryMode object the weapon group already
+  -- holds: Arkansas.hpp:22425, 22427, 22428, 22429; dump 55210, 55212 to 55214.
+  bRequiresReChamberOnFire = "Arkansas.hpp:22425 UFireMode (bool)",
+  ReChamberTime = "Arkansas.hpp:22427 UFireMode (float, seconds)",
+  bUseAlternateADSRechamberTime = "Arkansas.hpp:22428 UFireMode (bool)",
+  ADSRechamberTime = "Arkansas.hpp:22429 UFireMode (float, seconds)",
+  -- Gap 11 (poisoning, med kit). Arkansas.hpp:9994 AIndianaPlayerCharacter::MedKitComponent
+  -- (UMedKitComponent*; dump 61140; the live one is at dump 471620's neighbours).
+  MedKitComponent = "Arkansas.hpp:9994 AIndianaPlayerCharacter (UMedKitComponent*)",
+  -- Gap 5a (blocking). Arkansas.hpp:9722 AIndianaCharacter::BlockComponent (dump 57720; the live one is
+  -- at dump 471620) and Arkansas.hpp:16883 UBlockComponent::bBlocking (dump 48376).
+  BlockComponent = "Arkansas.hpp:9722 AIndianaCharacter (UBlockComponent*)",
+  bBlocking = "Arkansas.hpp:16883 UBlockComponent (bool)",
   XboxControllerData = "Arkansas.hpp UGlobalUIData (UIndianaUIControllerIconsData*)",
   SonyControllerData = "Arkansas.hpp UGlobalUIData (UIndianaUIControllerIconsData*)",
   PCMouseData = "Arkansas.hpp UGlobalUIData (UIndianaUIControllerIconsData*)",
@@ -81,6 +108,10 @@ M.callable = {
   IsTTDActive = { "TacticalTimeDilationComponent", "bool" },
   IsUsingNRayScanner = { "EquipmentComponent", "bool" },
   IsGadgetActivated = { "EquipmentComponent", "bool" },
+  -- Gap 11. Arkansas.hpp:24348 and :28912; dump 57299, 57300 and 64656, 64657: a float ReturnValue and nothing else.
+  GetNormalizedRadToxicity = { "HealthComponent", "float" },
+  GetCurrentToxicity = { "MedKitComponent", "float" },
+  IsRechambering = { "Weapon", "bool" },  -- Arkansas.hpp:39748; dump 74683, 74684: ReturnValue (bool) is its only parameter
 }
 
 -- Class-name fragments looked for in a class chain read from the game.

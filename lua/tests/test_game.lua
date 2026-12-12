@@ -34,7 +34,8 @@ local U = {}
 local function mode_cls(leaf) -- FireMode_Handgun_C > FireMode_Base_C > FireMode > RangedMode > WeaponMode
   local wm = F.class("Class /Script/Arkansas.WeaponMode", {})
   local rm = F.class("Class /Script/Arkansas.RangedMode", {}, wm)
-  local fm = F.class("Class /Script/Arkansas.FireMode", { { "FireMode", "EnumProperty" } }, rm)
+  local fm = F.class("Class /Script/Arkansas.FireMode", { { "FireMode", "EnumProperty" }, { "bRequiresReChamberOnFire", "BoolProperty" }, { "ReChamberTime", "FloatProperty" },
+    { "bUseAlternateADSRechamberTime", "BoolProperty" }, { "ADSRechamberTime", "FloatProperty" } }, rm)
   local base = F.class("BlueprintGeneratedClass /Game/Blueprints/WEAP/WeaponModes/FireMode_Base.FireMode_Base_C", {}, fm)
   return F.class("BlueprintGeneratedClass /Game/Blueprints/WEAP/WeaponModes/Variants/" .. leaf .. "." .. leaf, {}, base)
 end
@@ -43,11 +44,20 @@ local function melee_cls()
   local mm = F.class("Class /Script/Arkansas.MeleeMode", {}, wm)
   return F.class("BlueprintGeneratedClass /Game/Blueprints/WEAP/WeaponModes/MeleeMode_Light.MeleeMode_Light_C", {}, mm)
 end
-local weapon_cls = F.class("Class /Script/Arkansas.Weapon", { { "Name", "StructProperty" }, { "PrimaryMode", "ObjectProperty" } }, nil, { "IsReloading", "IsHolstered", "IsEmptyAndNeedsReload" })
+local weapon_cls = F.class("Class /Script/Arkansas.Weapon", { { "Name", "StructProperty" }, { "PrimaryMode", "ObjectProperty" } }, nil, { "IsReloading", "IsHolstered", "IsEmptyAndNeedsReload", "IsRechambering" })
 local equip_cls = F.class("Class /Script/Arkansas.EquipmentComponent", { { "EquippedWeapon", "ObjectProperty" }, { "EquippedGadget", "ObjectProperty" } }, nil, { "IsUsingNRayScanner", "IsGadgetActivated" })
-local health_cls = F.class("Class /Script/Arkansas.HealthComponent", {}, nil, { "GetStateOfBeing" })
+local health_cls = F.class("Class /Script/Arkansas.HealthComponent", {}, nil, { "GetStateOfBeing", "GetNormalizedRadToxicity" })
+local medkit_cls = F.class("Class /Script/Arkansas.MedKitComponent", {}, nil, { "GetCurrentToxicity" })
 local ttd_cls = F.class("Class /Script/Arkansas.TacticalTimeDilationComponent", {}, nil, { "IsTTDActive" })
-local pawn_cls = F.class("BlueprintGeneratedClass /Game/IndianaPlayerCharacter_BP.IndianaPlayerCharacter_BP_C", { { "EquipmentComponent", "ObjectProperty" }, { "HealthComponent", "ObjectProperty" }, { "TacticalTimeDilationComponent", "ObjectProperty" } })
+local pawn_cls = F.class("BlueprintGeneratedClass /Game/IndianaPlayerCharacter_BP.IndianaPlayerCharacter_BP_C", { { "EquipmentComponent", "ObjectProperty" }, { "HealthComponent", "ObjectProperty" }, { "TacticalTimeDilationComponent", "ObjectProperty" },
+  { "FPVMesh", "ObjectProperty" }, { "Mesh", "ObjectProperty" }, { "MedKitComponent", "ObjectProperty" }, { "BlockComponent", "ObjectProperty" } })
+local block_cls = F.class("Class /Script/Arkansas.BlockComponent", { { "bBlocking", "BoolProperty" } })
+local skel_cls = F.class("Class /Script/Engine.SkeletalMeshComponent", { { "AnimScriptInstance", "ObjectProperty" } })
+-- ARK_P1P_AnimBP_C derives from /Script/Arkansas.FPVAnimInstance (dump: sps of the blueprint class)
+local fpv_anim_cls = F.class("BlueprintGeneratedClass /Game/Blueprints/Player/Animation/ARK_P1P_AnimBP.ARK_P1P_AnimBP_C", {},
+  F.class("Class /Script/Arkansas.FPVAnimInstance", { { "bIsInConversation", "BoolProperty" }, { "bIsInPlayerConversation", "BoolProperty" }, { "bIsInTerminalConversation", "BoolProperty" } }))
+local tpv_anim_cls = F.class("BlueprintGeneratedClass /Game/Blueprints/Player/Animation/ARK_PlayerCharacterTPV_AnimBP.ARK_PlayerCharacterTPV_AnimBP_C", {},
+  F.class("Class /Script/Arkansas.PlayerTPVAnimInstance", { { "bIsInCinematicMode", "BoolProperty" } }))
 local pc_cls = F.class("BlueprintGeneratedClass /Game/IndianaPlayerController_BP.IndianaPlayerController_BP_C", { { "Pawn", "ObjectProperty" } })
 local ws_cls = F.class("Class /Script/Arkansas.IndianaWorldSettings", { { "PauserPlayerState", "ObjectProperty" } })
 
@@ -62,10 +72,11 @@ local NULL = F.object({}, { path = "None", cls = pc_cls, invalid = true })  -- a
 
 local function world(over)
   over = over or {}
-  local w = { reloading = false, holstered = false, empty = false, state = 0, ttd = false, nray = false, gadget_active = false, paused = false, fire_mode = 4 }
+  local w = { reloading = false, holstered = false, empty = false, rechambering = false, state = 0, ttd = false, nray = false, gadget_active = false, paused = false, fire_mode = 4 }
   w.weapon = obj("Weapon_PI_Standard_C /Game/Maps/L.L:PersistentLevel.Pawn.Inventory.Weapon_PI_Standard_C_0", weapon_cls, {
     Name = { StringTableID = 7, StringID = 99, StringTableName = "Items" },
-    PrimaryMode = obj("FireMode_Handgun_C /Game/.../FireMode_Hndgn_C_0", over.mode_cls or mode_cls("FireMode_Handgun_C"), { FireMode = over.fire_mode or 4 }),
+    PrimaryMode = obj("FireMode_Handgun_C /Game/.../FireMode_Hndgn_C_0", over.mode_cls or mode_cls("FireMode_Handgun_C"), over.mode_data or { FireMode = over.fire_mode or 4 }),
+    IsRechambering = function() return w.rechambering end,
     IsReloading = function() return w.reloading end, IsHolstered = function() return w.holstered end,
     IsEmptyAndNeedsReload = function() return w.empty end,
   })
@@ -74,9 +85,21 @@ local function world(over)
     EquippedGadget = obj("Gadget_Shield_C /Game/.../Gadget", F.class("BlueprintGeneratedClass /Game/Gadget_Shield.Gadget_Shield_C", {}, F.class("Class /Script/Arkansas.GadgetShield", {})), {}),
     IsUsingNRayScanner = function() return w.nray end, IsGadgetActivated = function() return w.gadget_active end,
   })
-  w.health = obj("HealthComponent /Game/.../Health", health_cls, { GetStateOfBeing = function() return w.state end })
+  w.rad, w.tox, w.now = 0, 10, 0
+  w.health = obj("HealthComponent /Game/.../Health", health_cls, { GetStateOfBeing = function() return w.state end, GetNormalizedRadToxicity = function() return w.rad end })
+  w.blocking = false
+  w.block = obj("BlockComponent /Game/.../Block", block_cls, setmetatable({}, { __index = function(_, k) if k == "bBlocking" then return w.blocking end end }))
+  w.medkit = obj("MedKitComponent /Game/.../MedKit", medkit_cls, { GetCurrentToxicity = function() return w.tox end })
   w.ttdc = obj("TacticalTimeDilationComponent /Game/.../TTD", ttd_cls, { IsTTDActive = function() return w.ttd end })
-  w.pawn = obj("IndianaPlayerCharacter_BP_C /Game/Maps/L.L:PersistentLevel.Pawn", pawn_cls, { EquipmentComponent = w.equip, HealthComponent = w.health, TacticalTimeDilationComponent = w.ttdc })
+  w.conv, w.pconv, w.tconv, w.cine = false, false, false, false
+  -- booleans read live, as the game would change them
+  local fpv_live = setmetatable({}, { __index = function(_, k)
+    if k == "bIsInConversation" then return w.conv elseif k == "bIsInPlayerConversation" then return w.pconv elseif k == "bIsInTerminalConversation" then return w.tconv end
+  end })
+  w.tpv_live = setmetatable({}, { __index = function(_, k) if k == "bIsInCinematicMode" then return w.cine end return nil end })
+  w.fpv_obj = obj("FPVMesh /Game/.../FPVMesh", skel_cls, { AnimScriptInstance = over.no_fpv_anim and NULL or obj("ARK_P1P_AnimBP_C /Game/.../FPVMesh.ARK_P1P_AnimBP_C_0", fpv_anim_cls, setmetatable({}, { __index = function(_, k) return fpv_live[k] end })) })
+  w.tpv_obj = obj("CharacterMesh0 /Game/.../CharacterMesh0", skel_cls, { AnimScriptInstance = obj("ARK_PlayerCharacterTPV_AnimBP_C /Game/.../CharacterMesh0.ARK_PlayerCharacterTPV_AnimBP_C_0", tpv_anim_cls, setmetatable({}, { __index = function(_, k) return w.tpv_live[k] end })) })
+  w.pawn = obj("IndianaPlayerCharacter_BP_C /Game/Maps/L.L:PersistentLevel.Pawn", pawn_cls, { EquipmentComponent = w.equip, HealthComponent = w.health, TacticalTimeDilationComponent = w.ttdc, FPVMesh = w.fpv_obj, Mesh = w.tpv_obj, MedKitComponent = w.medkit, BlockComponent = w.block })
   w.pc = obj("IndianaPlayerController_BP_C /Game/Maps/L.L:PersistentLevel.PC", pc_cls, { Pawn = w.pawn })
   w.ws = obj("IndianaWorldSettings /Game/Maps/L.L:PersistentLevel.IndianaWorldSettings", ws_cls, { PauserPlayerState = NULL })
   w.ue = {
@@ -86,12 +109,14 @@ local function world(over)
   return w
 end
 
-local function make(w, deny)
+local function make(w, deny, extra)
   crumbs, files, printed = {}, {}, {}
   if deny then files["D/ow2ds_denylist.txt"] = deny end
   local bc = bc_mod.new{ open = open, dir = "D/", log = L }
   bc:start()
-  local g = game_mod.new{ ue = w.ue, log = L, bc = bc, clock = function() return 0 end }
+  local env = { ue = w.ue, log = L, bc = bc, clock = function() return w.now or 0 end }
+  for k, v in pairs(extra or {}) do env[k] = v end
+  local g = game_mod.new(env)
   return g, bc
 end
 
@@ -144,6 +169,163 @@ do
   local w3 = world{ no_weapon = true }
   local s3 = (function() local gg = make(w3); return gg.group_release((gg.controller())) end)()
   H.eq(s3.reloading, false, "no weapon: not reloading"); H.eq(s3.holstered, false, "no weapon: not holstered")
+end
+
+-- 1b. pause group: conversation and cutscene, reached from the pawn's two meshes ------------------------------
+do
+  local w = world()
+  local g = make(w)
+  local s = g.group_pause((g.controller()), { cinematic = true })
+  H.eq(s.paused, false, "no conversation, no cutscene: not paused")
+  w.conv = true; H.eq(g.group_pause((g.controller()), { cinematic = true }).paused, true, "UFPVAnimInstance.bIsInConversation")
+  w.conv, w.pconv = false, true; H.eq(g.group_pause((g.controller()), { cinematic = true }).paused, true, "bIsInPlayerConversation")
+  w.pconv, w.tconv = false, true; H.eq(g.group_pause((g.controller()), { cinematic = true }).paused, true, "bIsInTerminalConversation")
+  w.tconv, w.cine = false, true; H.eq(g.group_pause((g.controller()), { cinematic = true }).paused, true, "UPlayerTPVAnimInstance.bIsInCinematicMode")
+  H.eq(g.group_pause((g.controller()), { cinematic = false }).paused, false, "the cinematic read is off when its flag is off")
+  w.cine = false
+  H.eq(g.group_pause((g.controller()), { cinematic = true }).paused, false, "back to play")
+  local seen = {}; for _, id in ipairs(crumb_ids()) do seen[id] = true end
+  for _, id in ipairs{ "pause.fpvmesh", "pause.fpvanim", "pause.conv", "pause.pconv", "pause.tconv", "pause.mesh", "pause.tpvanim", "pause.cine" } do
+    H.truthy(seen[id], "breadcrumb written before step " .. id)
+  end
+  -- an unreadable anim instance says nothing, so the last value stands
+  local w2 = world{ no_fpv_anim = true }
+  local g2 = make(w2)
+  H.eq(g2.group_pause((g2.controller()), { cinematic = false }).paused, nil, "no anim instance: unknown")
+  w2.cine = true
+  H.eq(g2.group_pause((g2.controller()), { cinematic = true }).paused, true, "the cutscene still reads without the first-person instance")
+  -- unreadable for three polls in a row with the player present: let go
+  local w6 = world{ no_fpv_anim = true }
+  local g6 = make(w6)
+  H.eq(g6.group_pause((g6.controller()), { cinematic = false }).paused, nil, "unreadable once: unknown")
+  H.eq(g6.group_pause((g6.controller()), { cinematic = false }).paused, nil, "twice")
+  H.eq(g6.group_pause((g6.controller()), { cinematic = false }).paused, false, "three times: let go")
+  -- no player: not paused
+  local g3 = make(world{ no_pc = true })
+  H.eq(g3.group_pause((g3.controller())).paused, nil, "no controller: nothing to say")
+  -- a crash in the conversation step disables only that step
+  local w4 = world(); w4.conv = true
+  local g4 = make(w4, "pause.conv\n")
+  H.eq(g4.group_pause((g4.controller()), { cinematic = true }).paused, false, "a denied step reads as unknown; the others still answer")
+  -- no world settings, no FindAllOf
+  local asked = false
+  local w5 = world(); local old = w5.ue.FindAllOf; w5.ue.FindAllOf = function(c) asked = true; return old(c) end
+  local g5 = make(w5); g5.group_pause((g5.controller()), { cinematic = true })
+  H.eq(asked, false, "no FindAllOf in the pause group")
+end
+
+-- 1c. rechamber: found by the weapon group, followed by its own fast group ---------------------------------------
+do
+  local function setup(mode_data, flag, deny)
+    local w = world{ mode_data = mode_data }
+    crumbs, files, printed = {}, {}, {}
+    if deny then files["D/ow2ds_denylist.txt"] = deny end
+    local bc = bc_mod.new{ open = open, dir = "D/", log = L }; bc:start()
+    return w, game_mod.new{ ue = w.ue, log = L, bc = bc, clock = function() return 0 end, rechamber = flag ~= false }
+  end
+  local tactical = { FireMode = 4, bRequiresReChamberOnFire = true, ReChamberTime = 0.82, bUseAlternateADSRechamberTime = false, ADSRechamberTime = 0 }
+  local w, g = setup(tactical)
+  H.eq(g.watching_rechamber(), false, "nothing is followed before the weapon group has run")
+  local s = g.group_weapon((g.controller()))
+  H.eq(g.watching_rechamber(), true, "a 0.82 s rechamber weapon is followed")
+  H.eq(s.rechambering, nil, "the weapon group leaves the live value to the fast group")
+  H.eq(g.group_rechamber((g.controller())).rechambering, false, "ready")
+  w.rechambering = true
+  H.eq(g.group_rechamber((g.controller())).rechambering, true, "IsRechambering")
+  local seen = {}; for _, id in ipairs(crumb_ids()) do seen[id] = true end
+  for _, id in ipairs{ "weapon.rechamber.req", "weapon.rechamber.time", "weapon.rechamber.altads", "weapon.rechamber.adstime", "rechamber.state" } do
+    H.truthy(seen[id], "breadcrumb written before step " .. id)
+  end
+  g.level_changed()
+  H.eq(g.watching_rechamber(), false, "a level change drops the watch until the weapon is read again")
+  H.eq(next(g.group_rechamber((g.controller()))), nil, "and the fast group reads nothing")
+  -- a short cycle, a weapon that does not rechamber, and a read that fails: not followed, and a stuck state is cleared
+  for _, case in ipairs{
+    { { FireMode = 4, bRequiresReChamberOnFire = true, ReChamberTime = 0.5 }, "0.5 s" },
+    { { FireMode = 4, bRequiresReChamberOnFire = false, ReChamberTime = 2 }, "does not rechamber" },
+    { { FireMode = 4 }, "members unreadable" },
+  } do
+    local w2, g2 = setup(case[1])
+    local s2 = g2.group_weapon((g2.controller()))
+    H.eq(g2.watching_rechamber(), false, "not followed: " .. case[2])
+    H.eq(s2.rechambering, false, "and not held: " .. case[2])
+  end
+  -- the flag off: nothing is read for it
+  local w3, g3 = setup(tactical, false)
+  local s3 = g3.group_weapon((g3.controller()))
+  H.eq(g3.watching_rechamber(), false, "flag off: not followed")
+  local ids3 = {}; for _, id in ipairs(crumb_ids()) do ids3[id] = true end
+  H.eq(ids3["weapon.rechamber.req"], nil, "flag off: the mode's rechamber members are not read")
+  -- a denied step is a fail-safe off
+  local w4, g4 = setup(tactical, true, "weapon.rechamber.time\n")
+  g4.group_weapon((g4.controller()))
+  H.eq(g4.watching_rechamber(), false, "a denied read means not followed")
+end
+
+-- 1d. light bar: radiation exposure and med kit use ----------------------------------------------------------------
+do
+  local states = {
+    ZyraniumPoisoning = { PresentationEffect = 1, BaseColour = { R = 120, G = 126, B = 57 }, SecondaryColour = { R = 0, G = 0, B = 0 }, ColorCycleDuration = 0.5 },
+    MedKit = { PresentationEffect = 2, ColorCycleDuration = 0.2 },
+    TacticleTimeDilation = { PresentationEffect = 1, BaseColour = { R = 248, G = 112, B = 234 }, SecondaryColour = { R = 0, G = 0, B = 0 }, ColorCycleDuration = 0.5 },
+  }
+  local w = world()
+  local g = make(w, nil, { lightbar_poison = true, lightbar_medkit = true })
+  with_data(g, { lightbar = { states = states, damage = {} } })
+  local function bars() return g.group_lightbar((g.controller())).bars end
+  H.eq(next(bars()), nil, "healthy: no state")
+  w.rad = 0.3; local b = bars()
+  H.eq(b.ZyraniumPoisoning.ColorCycleDuration, 0.67, "radiation exposure shows ZyraniumPoisoning, its 0.5 s cycle stretched to the guide's limit")
+  H.eq(b.ZyraniumPoisoning.BaseColour, states.ZyraniumPoisoning.BaseColour, "with the game's colour")
+  H.eq(states.ZyraniumPoisoning.ColorCycleDuration, 0.5, "the loaded data is not changed")
+  H.truthy(logged("shown every 0.67 s"), "the stretch is logged")
+  w.rad = 0; H.eq(bars().ZyraniumPoisoning, nil, "clear again")
+  -- med kit: a rise in the toxicity
+  w.now = 100; H.eq(bars().MedKit, nil, "the first toxicity reading is a baseline")
+  w.now, w.tox = 101, 20; b = bars()
+  H.eq(b.MedKit.ColorCycleDuration, 0.67, "a toxicity rise shows MedKit, its 0.2 s rainbow stretched")
+  w.now = 102; H.truthy(bars().MedKit, "held")
+  w.now = 104; H.eq(bars().MedKit, nil, "and gone after the hold")
+  w.now, w.tox = 105, 21; H.truthy(bars().MedKit, "another dose")
+  g.level_changed(); w.now, w.tox = 106, 90; H.eq(bars().MedKit, nil, "after a level change the first reading is a baseline again (the hold is dropped)")
+  -- time dilation is not stretched: it was confirmed in play as it is
+  w.ttd = true; H.eq(bars().TacticleTimeDilation, states.TacticleTimeDilation, "time dilation is passed through unchanged")
+  local seen = {}; for _, id in ipairs(crumb_ids()) do seen[id] = true end
+  for _, id in ipairs{ "lightbar.rad", "lightbar.medkitcomp", "lightbar.toxicity" } do H.truthy(seen[id], "breadcrumb written before step " .. id) end
+  -- each has its own flag and its own step
+  local wf = world(); wf.rad = 0.9; wf.tox = 10
+  local g3 = make(wf, nil, { lightbar_poison = false, lightbar_medkit = false }); with_data(g3, { lightbar = { states = states, damage = {} } })
+  H.eq(next(g3.group_lightbar((g3.controller())).bars), nil, "both flags off: neither is read")
+  local ids = {}; for _, id in ipairs(crumb_ids()) do ids[id] = true end
+  H.eq(ids["lightbar.rad"], nil, "flag off: the radiation getter is not called"); H.eq(ids["lightbar.toxicity"], nil, "flag off: the toxicity getter is not called")
+  -- a crash in the radiation step disables only that
+  local wd = world(); wd.rad = 0.9; wd.tox = 10
+  local gd = make(wd, "lightbar.rad\n", { lightbar_poison = true, lightbar_medkit = true }); with_data(gd, { lightbar = { states = states, damage = {} } })
+  wd.now = 1; gd.group_lightbar((gd.controller())); wd.now, wd.tox = 2, 30
+  local bd = gd.group_lightbar((gd.controller())).bars
+  H.eq(bd.ZyraniumPoisoning, nil, "a denied radiation step shows nothing"); H.truthy(bd.MedKit, "while the med kit still works")
+  -- no data for the state: nothing shown
+  local wn = world(); wn.rad = 0.9
+  local gn = make(wn, nil, { lightbar_poison = true }); with_data(gn, { lightbar = { states = {}, damage = {} } })
+  H.eq(next(gn.group_lightbar((gn.controller())).bars), nil, "no data for the state: no bar")
+end
+
+-- 1e. blocking: UBlockComponent.bBlocking ------------------------------------------------------------------------
+do
+  local w = world()
+  local g = make(w)
+  H.eq(g.group_block((g.controller())).blocking, false, "not blocking")
+  w.blocking = true; H.eq(g.group_block((g.controller())).blocking, true, "bBlocking")
+  local seen = {}; for _, id in ipairs(crumb_ids()) do seen[id] = true end
+  for _, id in ipairs{ "block.comp", "block.flag" } do H.truthy(seen[id], "breadcrumb written before step " .. id) end
+  local g2 = make(world{ no_pc = true }); H.eq(g2.group_block((g2.controller())).blocking, false, "no controller: not blocking, so a block cannot outlive the player")
+  local w3 = world(); w3.blocking = true
+  local g3 = make(w3, "block.flag\n"); H.eq(g3.group_block((g3.controller())).blocking, nil, "a denied step reads as unknown")
+  local wm = world{ mode_cls = (function() local wmc = F.class("Class /Script/Arkansas.WeaponMode", {}); local mm = F.class("Class /Script/Arkansas.MeleeMode", {}, wmc); return F.class("BlueprintGeneratedClass /Game/MeleeMode_Light.MeleeMode_Light_C", {}, mm) end)() }
+  local gm = make(wm)
+  H.eq(gm.group_weapon((gm.controller())).weapon.melee, true, "a melee mode marks the weapon melee")
+  local gr = make(world())
+  H.eq(gr.group_weapon((gr.controller())).weapon.melee, false, "a ranged weapon is not melee")
 end
 
 -- 2. weapon group: fire mode to profiles, custom by name, melee ---------------------------------------------
@@ -470,6 +652,19 @@ do
   local wc = world()
   g, s = run_table(wc, { ["7:99"] = entry })
   H.eq(s.weapon.feel.strength, 0, "game profile: break kept"); H.eq(s.weapon.feel.amp, 5, "game profile: kick from the table")
+
+  -- a beam weapon: one continuous buzz (an interval under 100 ms), only with beam_continuous
+  do
+    local wb = feel_world({ FireMode = 1, ShotTime = 0.16, ShotsPerBurst = 0, BurstDuration = 0, ChargeDuration = 0 })
+    wb.weapon = obj("Weapon_SPCL_Spinbeam_Base_C /Game/Maps/L.L:PersistentLevel.Pawn.Weapon_SPCL_Spinbeam_Base_C_0", weapon_cls, { Name = { StringTableID = 1, StringID = 1, StringTableName = "Other" }, PrimaryMode = obj("m", leaf, { FireMode = 1, ShotTime = 0.16, ShotsPerBurst = 0, BurstDuration = 0, ChargeDuration = 0 }) })
+    wb.equip = obj("E /x", equip_cls, { EquippedWeapon = wb.weapon }); wb.pawn = obj("Pawn /x", pawn_cls, { EquipmentComponent = wb.equip }); wb.pc = obj("PC /x", pc_cls, { Pawn = wb.pawn })
+    for _, case in ipairs{ { true, 50 }, { false, 160 }, { nil, 160 } } do
+      crumbs, files, printed, accessed = {}, {}, {}, {}
+      local gb = game_mod.new{ ue = wb.ue, log = L, clock = function() return 0 end, trigger_feel = true, beam_continuous = case[1] }
+      with_data(gb, { triggers = trig })
+      H.eq(gb.group_weapon((gb.controller())).weapon.feel.interval, case[2], "beam_continuous " .. tostring(case[1]))
+    end
+  end
 
   -- one failed read of a member keeps the last value read for the same weapon (no flicker)
   local vals = { FireMode = 1, ShotTime = 0.1, ShotsPerBurst = 0, BurstDuration = 0, ChargeDuration = 0 }

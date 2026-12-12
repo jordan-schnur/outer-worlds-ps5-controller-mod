@@ -1,0 +1,38 @@
+package.path = (arg[0]:match("^(.*)[/\\]") or ".") .. "/?.lua;" .. package.path
+local H = require("helper")
+local signals = require("ow2ds.signals")
+
+-- radiation: on at a threshold, off lower down, so a value hovering at one number does not flicker the bar
+local R = signals.new_poison()
+H.eq(R:observe(0), false, "no exposure")
+H.eq(R:observe(0.01), false, "below the on threshold")
+H.eq(R:observe(0.3), true, "exposed")
+H.eq(R:observe(0.01), true, "falling, still above the off threshold")
+H.eq(R:observe(0.0), false, "clear")
+H.eq(R:observe(nil), false, "unreadable leaves it as it was")
+R:observe(0.5); H.eq(R:observe(nil), true, "unreadable while exposed leaves it on")
+H.eq(R:observe("x"), true, "not a number: unchanged")
+R:reset(); H.eq(R:observe(nil), false, "reset clears")
+R:observe(0.5)
+for _ = 1, signals.POISON_UNKNOWN_LIMIT - 1 do H.eq(R:observe(nil), true, "unreadable for a few polls keeps it") end
+H.eq(R:observe(nil), false, "unreadable for too long lets it go")
+H.eq(R:observe(0.5), true, "and a good reading brings it back")
+H.eq(signals.new_poison():observe(0 / 0), false, "NaN")
+
+-- med kit: a rise in the toxicity between two polls shows the state for a few seconds
+local M = signals.new_medkit()
+H.eq(M:observe(100, 10), false, "the first reading is a baseline, not a use")
+H.eq(M:observe(101, 10), false, "unchanged")
+H.eq(M:observe(102, 18), true, "a jump is a dose")
+H.eq(M:observe(103, 18), true, "held")
+H.eq(M:observe(104.4, 18), true, "still held")
+H.eq(M:observe(105.2, 18), false, "released after the hold (2.5 s from the dose)")
+H.eq(M:observe(106, 14), false, "depletion is not a dose")
+H.eq(M:observe(107, 15), true, "another dose")
+H.eq(M:observe(108, nil), true, "an unreadable value keeps the hold running")
+H.eq(M:observe(110, nil), false, "and lets it end")
+M:observe(111, 40); M:reset()
+H.eq(M:observe(112, 90), false, "after a level change the next value is a baseline again")
+H.eq(M:observe(113, 91), true, "a small rise counts")
+H.eq(signals.new_medkit():observe(0, "x"), false, "not a number")
+H.done("signals")

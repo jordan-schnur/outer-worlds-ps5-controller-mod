@@ -10,6 +10,9 @@ local names = require("ow2ds.names")
 local modes = require("ow2ds.modes")
 local datatables = require("ow2ds.datatables")
 local feel = require("ow2ds.feel")
+local rechamber = require("ow2ds.rechamber")
+local lightbar = require("ow2ds.lightbar")
+local signals = require("ow2ds.signals")
 
 local M = {}
 
@@ -37,6 +40,10 @@ local MAX_LOAD_ATTEMPTS = 10
 function M.new(env)
   local ue, log, bc = env.ue or {}, env.log, env.bc
   local trigger_feel = env.trigger_feel == true
+  local follow_rechamber = env.rechamber == true
+  local beam_continuous = env.beam_continuous == true
+  local follow_poison, follow_medkit = env.lightbar_poison == true, env.lightbar_medkit == true
+  local poison, medkit = signals.new_poison(), signals.new_medkit()
   local clock = env.clock or os.clock
   local self = {}
   local trace = nil
@@ -471,12 +478,68 @@ function M.new(env)
     return snap
   end
 
+  -- A menu, conversation or cutscene, from the player's animation instances (docs/lua-mod.md, "Pause
+  -- and conversations"). Every object is reached from the pawn within this poll; each read has its own
+  -- step so a crash disables only itself. A value that cannot be read is left out, so the last one stands.
+  -- opts.cinematic: also read the third-person instance's cinematic flag.
+  local CONVERSATION_FLAGS = {
+    { "pause.conv", "bIsInConversation" }, { "pause.pconv", "bIsInPlayerConversation" }, { "pause.tconv", "bIsInTerminalConversation" },
+  }
+  -- A pause that cannot be read for UNKNOWN_LIMIT polls in a row while the player is there is let go,
+  -- so a cutscene that ends while its flag is unreadable cannot hold the triggers off for good.
+  local UNKNOWN_LIMIT = 3
+  local pause_unknown = 0
+  function self.group_pause(pc, opts)
+    local snap = {}
+    if not pc then return snap end
+    local _, pawn = player(pc)
+    if not pawn then snap.paused = false; return snap end
+    local any, known = false, false
+    local function take(v)
+      if type(v) ~= "boolean" then return end
+      known = true
+      if v then any = true end
+    end
+    local fpv = self.read("pause.fpvmesh", pawn, "FPVMesh")
+    local anim = fpv and self.read("pause.fpvanim", fpv, "AnimScriptInstance")
+    if anim then
+      for _, f in ipairs(CONVERSATION_FLAGS) do take((self.read(f[1], anim, f[2]))) end
+    end
+    if opts and opts.cinematic then
+      local mesh = self.read("pause.mesh", pawn, "Mesh")
+      local tpv = mesh and self.read("pause.tpvanim", mesh, "AnimScriptInstance")
+      if tpv then take((self.read("pause.cine", tpv, "bIsInCinematicMode"))) end
+    end
+    if known then
+      pause_unknown = 0
+      snap.paused = any
+    else
+      pause_unknown = pause_unknown + 1
+      if pause_unknown >= UNKNOWN_LIMIT then snap.paused = false end
+    end
+    return snap
+  end
+
   local waiting_logged = false
   local last_feel = { id = nil, values = {} }
 
   -- The equipped weapon and the trigger profiles that go with it.
+  -- The weapon group decides whether the equipped weapon is worth following through its rechamber;
+  -- the fast group (group_rechamber) then polls it every tick. Both are false until proven otherwise.
+  local rechamber_watch = false
+  function self.watching_rechamber() return rechamber_watch end
+  -- A new level: nothing is followed until the weapon group has read the weapon again.
+  function self.level_changed()
+    rechamber_watch = false
+    poison:reset(); medkit:reset()
+  end
+
   function self.group_weapon(pc)
     local snap = { weapon_known = true }
+    -- A state left over from another weapon must not hold the new one: cleared unless this poll finds
+    -- a weapon that is followed, whose fast group then owns the value.
+    rechamber_watch = false
+    if follow_rechamber then snap.rechambering = false end
     local _, pawn = player(pc)
     if not pawn then return snap end
     local weapon = weapon_of("weapon", pawn)
@@ -501,7 +564,21 @@ function M.new(env)
     end
     log.once("info", ("weapon %s: fire mode %s, trigger mode %s, name key %s -> %s"):format(
       tostring(id), tostring(fire_mode), tostring(mode_name), tostring(datatables.loc_key(loc)), why))
-    snap.weapon = { id = id or "?", fire = sel and sel.fire, aim = sel and sel.aim, disabled = sel and sel.disabled }
+    snap.weapon = { id = id or "?", fire = sel and sel.fire, aim = sel and sel.aim, disabled = sel and sel.disabled, melee = melee }
+    if follow_rechamber and fire_mode ~= nil then
+      -- The same fire mode object, same poll, through the same reflection-checked read; a member that cannot be read leaves the weapon alone.
+      local info = {
+        requires = self.read("weapon.rechamber.req", mode, "bRequiresReChamberOnFire"),
+        time = self.read("weapon.rechamber.time", mode, "ReChamberTime"),
+        ads_alt = self.read("weapon.rechamber.altads", mode, "bUseAlternateADSRechamberTime"),
+        ads_time = self.read("weapon.rechamber.adstime", mode, "ADSRechamberTime"),
+      }
+      if rechamber.engage(info) then
+        rechamber_watch = true
+        snap.rechambering = nil
+        log.once("info", ("weapon %s: rechambers for %.2f s; following it every poll"):format(tostring(id), info.time))
+      end
+    end
     if trigger_feel then
       -- The same fire mode object, same poll, through the same reflection-checked read; only when
       -- it is a ranged mode whose FireMode read succeeded.
@@ -523,12 +600,48 @@ function M.new(env)
       local entry = feel_weapons and key and feel_weapons[key] or nil
       local game_profile = sel and type(sel.source) == "string" and sel.source:find("^custom") ~= nil
       snap.weapon.feel = feel.apply(feel.describe(mode_name, fm), entry, game_profile)
+      if beam_continuous then snap.weapon.feel = feel.beam(snap.weapon.feel, id) end
       log.once("info", ("weapon %s: trigger feel %s"):format(tostring(id), tostring(feel.line("right", snap.weapon.feel))))
     end
     return snap
   end
 
-  -- Light bar states that can be read as state: time dilation and gadgets. Poisoning, proximity, med kit
+  -- Melee blocking (flag block_feel, off by default). Whether the equipped weapon is melee comes from the
+  -- weapon group; the state machine applies the resistance only then.
+  function self.group_block(pc)
+    local snap = {}
+    local _, pawn = player(pc)
+    -- No player or no component: not blocking, so a block cannot outlive a death or a respawn.
+    if not pawn then snap.blocking = false; return snap end
+    local comp = self.read("block.comp", pawn, "BlockComponent")
+    if not comp then snap.blocking = false; return snap end
+    local b = self.read("block.flag", comp, "bBlocking")
+    if type(b) == "boolean" then snap.blocking = b end
+    return snap
+  end
+
+  -- Whether a followed weapon is cycling its action. Run every tick while the weapon group has found
+  -- such a weapon (a cycle is shorter than the slow rotation); the same pawn, equipment and weapon steps.
+  function self.group_rechamber(pc)
+    local snap = {}
+    if not rechamber_watch then return snap end
+    local _, pawn = player(pc)
+    local weapon = pawn and weapon_of("rechamber", pawn) or nil
+    if not weapon then snap.rechambering = false; return snap end
+    local r = self.call0("rechamber.state", weapon, "IsRechambering")
+    if type(r) == "boolean" then snap.rechambering = r end
+    return snap
+  end
+
+  -- A light bar state from the game's data, with its cycle held to the flash-rate limit (design guide L8).
+  local function rate_limited(name, state)
+    local out, stretched = lightbar.limit_rate(state)
+    if stretched then log.once("info", ("light bar: %s cycles every %s s in the game's data; shown every %s s (design guide L8)"):format(name, tostring(state.ColorCycleDuration), tostring(out.ColorCycleDuration))) end
+    return out
+  end
+
+  -- Light bar states that can be read as state: time dilation and gadgets, and, behind their own flags,
+  -- radiation exposure (shown as ZyraniumPoisoning) and a dose from the med kit (shown as MedKit). Proximity
   -- and damage exist only as delegates, so they are not read (docs/lua-mod.md).
   function self.group_lightbar(pc)
     local snap = { bars = {} }
@@ -549,6 +662,16 @@ function M.new(env)
           if c:find(names.chain.shield_gadget, 1, true) then snap.bars.ShieldProjector = states.ShieldProjector; break end
         end
       end
+    end
+    if follow_poison then
+      local health = self.read("lightbar.health", pawn, "HealthComponent")
+      local rad = health and self.call0("lightbar.rad", health, "GetNormalizedRadToxicity")
+      if poison:observe(rad) and states.ZyraniumPoisoning then snap.bars.ZyraniumPoisoning = rate_limited("ZyraniumPoisoning", states.ZyraniumPoisoning) end
+    end
+    if follow_medkit then
+      local kit = self.read("lightbar.medkitcomp", pawn, "MedKitComponent")
+      local tox = kit and self.call0("lightbar.toxicity", kit, "GetCurrentToxicity")
+      if medkit:observe(clock(), tox) and states.MedKit then snap.bars.MedKit = rate_limited("MedKit", states.MedKit) end
     end
     return snap
   end

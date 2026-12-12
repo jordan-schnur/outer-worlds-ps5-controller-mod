@@ -18,29 +18,35 @@ namespace ow2ds {
 // trigger program's kicks (docs/trigger-feel.md).
 
 struct ShotKickTuning {
-    bool enabled = false;  // [haptics] shot_kick; off until the IC has felt it
-    // Ours: a kick of amplitude 8 (the feel table's top) peaks at this; the
-    // program's default amplitude 5 gives 0.375, under the audio ceiling of 0.5.
-    float gain = 0.6f;  // [haptics] shot_kick_gain
+    // The defaults are the values the IC played on 2026-12-12 (T43): "Guns
+    // feel perfect!".
+    bool enabled = true;  // [haptics] shot_kick
+    // A kick of amplitude 8 (the feel table's top) has this amplitude; the
+    // decay starts at once, so it peaks at about 0.6 of it at 40 Hz.
+    float gain = 0.8f;  // [haptics] shot_kick_gain
     // Ours: how long after the last kick the captured sound stays ducked, so
     // the same shot's sound, which arrives later, is not felt as a second
-    // kick. Covers a capture path measured (T21) at well under this.
-    float duck_tail_ms = 150.0f;  // [haptics] shot_kick_duck_ms
+    // kick. Covers the capture path (T21: about 45 ms from capture to
+    // report) plus a shot sound's length; not measured per weapon.
+    float duck_tail_ms = 200.0f;  // [haptics] shot_kick_duck_ms
     // Ours (T40): every kick at least this share of the gain, so a light
     // weapon's kick is not lost under the sound: gain * (floor + (1 - floor)
-    // * amplitude / 8). 0 keeps the plain gain * amplitude / 8.
-    float floor = 0.0f;  // [haptics] shot_kick_floor
+    // * amplitude / 8). With 0.6 a light weapon still kicks, and the kick
+    // stays moderate across weapons: the IC asked for timing, not strength.
+    float floor = 0.6f;  // [haptics] shot_kick_floor
     // Ours (T40): a weapon's kick below this frequency plays at it. The feel
     // table's kicks run 36-58 Hz; 20 is shot_train's own clamp, so no change.
     float min_hz = 20.0f;  // [haptics] shot_kick_min_hz
-    // How far the captured sound is held down in the shot's window. 9 is the
-    // depth the rumble ducker gave it before (T21) at its default duck_db;
-    // it no longer follows [haptics] duck_db. 60 or more is silence. Only
-    // with the gate on, as the ducker runs only then.
-    float duck_db = 9.0f;  // [haptics] shot_kick_duck_db
+    // How far the captured sound is held down in the shot's window; 60 or
+    // more is silence, so the on-time kick is the only thing felt for the
+    // player's own shot. Audio leading haptics is the less tolerated
+    // direction (docs/research/haptics.md 5.2). Only with the gate on, as
+    // the ducker runs only then.
+    float duck_db = 60.0f;  // [haptics] shot_kick_duck_db
     // How far the game's own rumble is held down in the shot's window, for a
-    // game that rumbles for the player's shot after the kick. 0: untouched.
-    float rumble_duck_db = 0.0f;  // [haptics] shot_kick_rumble_duck_db
+    // game that rumbles for the player's shot after the kick (this one does:
+    // 56 rumble changes in 10 s of firing, 2026-12-12). 0: untouched.
+    float rumble_duck_db = 60.0f;  // [haptics] shot_kick_rumble_duck_db
     bool operator==(const ShotKickTuning&) const = default;
 };
 

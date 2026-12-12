@@ -6,9 +6,9 @@ M.DEFAULTS = {
   data = true,      -- (a) read the trigger and light bar data (ow2ds_data.lua) into plain tables and write a data report
   triggers = true,  -- (b) follow the equipped weapon and send trigger lines
   release = true,   -- (c) release the triggers when paused, reloading, holstered or dead
-  -- Per-weapon trigger feel (docs/trigger-feel.md): kicks per round, charge ramps. Off until the
-  -- break point is confirmed in play, so that can be tested alone first.
-  trigger_feel = false,
+  -- Per-weapon trigger feel (docs/trigger-feel.md): kicks per round, charge ramps, and the fire mode
+  -- the DLL's shot kick fires from. On since T43: played three times without a fault.
+  trigger_feel = true,
   -- Within trigger_feel: beam weapons (spin beam, slow beam) get one continuous buzz, not a pulse per damage tick.
   beam_continuous = true,
   lightbar = true,  -- (d) light bar default colour and states

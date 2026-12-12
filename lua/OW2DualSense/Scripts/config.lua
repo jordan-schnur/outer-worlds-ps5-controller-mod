@@ -2,7 +2,7 @@
 return {
   triggers = true,    -- adaptive triggers
   lightbar = true,    -- light bar states
-  glyphs = false,     -- reserved: button prompts are not switched yet; the probe investigates how (see docs/lua-mod.md)
+  glyphs = true,      -- PlayStation button prompts: swaps the game's Xbox icon data for its Sony data, F7 restores (see docs/lua-mod.md)
   probe = false,      -- write numbered reports of what the game exposes: F8, or 20 s after leaving the main menu
   -- probe_path = "C:\\Users\\you\\Desktop\\ow2ds_probe.txt",  -- first report; later ones get _2, _3 ...; default: next to the mod
 

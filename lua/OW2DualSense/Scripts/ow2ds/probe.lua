@@ -4,18 +4,18 @@
 local names = require("ow2ds.names")
 local logic = require("ow2ds.probe_logic")
 local dump_mod = require("ow2ds.dump")
-local glyphs = require("ow2ds.glyphs")
 
 local M = {}
 
 local MAX_BYTES = 3 * 1024 * 1024
-local MAX_SECONDS = 25
-local SCAN_SECONDS = 8
+local MAX_SECONDS = 40
+local SCAN_SECONDS = 12
 
 function M.new(env)
   local g, log, ue = env.game, env.log, env.ue or {}
   local clock = env.clock or os.clock
   local open = env.open or io.open
+  local glyphs = env.glyphs
   local self = {}
 
   local function exists(path)
@@ -50,8 +50,11 @@ function M.new(env)
       pcall(function()
         s.count = s.count + 1
         if s.count % 512 == 0 and clock() > deadline then stopped = true; return end
+        -- A destroyed object must not be touched: a bad access kills the game and pcall cannot catch it.
+        if not obj:IsValid() then return end
         local n = obj:GetFullName()
         if type(n) ~= "string" then return end
+        if glyphs then glyphs.visit(obj, n) end
         local class, path = n:match("^(%S+)%s+(.*)$")
         class = class or "?"
         if class:find("^OEI") then
@@ -170,7 +173,10 @@ function M.new(env)
       end
 
       out(0, "")
-      glyphs.report{ D = D, g = g, budget = budget, out = out, asset_hits = s.asset_hits, oei = s.oei }
+      if glyphs then
+        glyphs.note_scan(s.finished)
+        glyphs.report{ D = D, g = g, budget = budget, out = out, asset_hits = s.asset_hits, oei = s.oei }
+      end
 
       local path = logic.next_path(base_path, exists)
       local f, err = open(path, "w")

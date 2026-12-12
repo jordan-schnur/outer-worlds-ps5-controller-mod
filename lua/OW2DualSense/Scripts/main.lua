@@ -87,25 +87,46 @@ local function start()
     L.error("LoopAsync is not available; the mod will do nothing")
   end
 
-  if cfg.probe then
-    local probe = require("ow2ds.probe").new{ game = game, log = L, ue = ue, clock = os.clock }
-    local base = cfg.probe_path or (DIR .. "../ow2ds_probe.txt")
-    local function run(reason) probe.run(base, reason) end
-    -- Automatic run: 20 seconds after the player controller stops being the main-menu one.
-    local watch = require("ow2ds.probe_logic").new_menu_watch{ delay = 20, menu_word = "MainMenu" }
-    probe_hook = function()
-      if watch:observe(os.clock(), game.controller_class()) then run("automatic, 20 s after leaving the main menu") end
-    end
-    -- F8 runs it on demand. The callback's thread is undocumented, so hop to the game thread.
-    if type(ue.RegisterKeyBind) == "function" and type(ue.Key) == "table" and ue.Key.F8 then
-      local ok, err = pcall(ue.RegisterKeyBind, ue.Key.F8, function()
-        local go = function() local rok, rerr = pcall(run, "F8"); if not rok then L.once("error", tostring(rerr)) end end
+  local function bind_key(name, label, fn)
+    if type(ue.RegisterKeyBind) == "function" and type(ue.Key) == "table" and ue.Key[name] then
+      -- The callback's thread is undocumented, so hop to the game thread.
+      local ok, err = pcall(ue.RegisterKeyBind, ue.Key[name], function()
+        local go = function() local rok, rerr = pcall(fn); if not rok then L.once("error", tostring(rerr)) end end
         if type(ue.ExecuteInGameThread) == "function" then pcall(ue.ExecuteInGameThread, go) else go() end
       end)
-      if not ok then L.warn("RegisterKeyBind F8 failed: " .. tostring(err)) else L.info("probe: press F8 to write a report") end
+      if not ok then L.warn("RegisterKeyBind " .. name .. " failed: " .. tostring(err)) else L.info(label) end
     else
-      L.warn("probe: Key.F8 is not available; only the automatic run will happen")
+      L.debug("Key." .. name .. " is not available; the " .. name .. " binding is skipped")
     end
+  end
+
+  if cfg.probe or cfg.glyphs then
+    local probe_base = cfg.probe_path or (DIR .. "../ow2ds_probe.txt")
+    local report_dir = probe_base:match("^(.*[/\\])") or (DIR .. "../")
+    local glyphs = require("ow2ds.glyphs").new{ game = game, log = L, ue = ue, clock = os.clock }
+    local probe = cfg.probe and require("ow2ds.probe").new{ game = game, log = L, ue = ue, clock = os.clock, glyphs = glyphs } or nil
+
+    -- Automatic run, 20 seconds after the player controller stops being the main-menu one:
+    -- the probe report is written and closed first, and only a few seconds later does the swap run,
+    -- so a crash in the write cannot cost the report.
+    local SWAP_DELAY_SECONDS = 5
+    local watch = require("ow2ds.probe_logic").new_menu_watch{ delay = 20, menu_word = "MainMenu" }
+    local swap_due
+    probe_hook = function()
+      local now = os.clock()
+      if watch:observe(now, game.controller_class()) then
+        if probe then probe.run(probe_base, "automatic, 20 s after leaving the main menu") end
+        if cfg.glyphs then swap_due = now + SWAP_DELAY_SECONDS end
+      end
+      if swap_due and now >= swap_due then
+        swap_due = nil
+        glyphs.apply(report_dir, "automatic, " .. SWAP_DELAY_SECONDS .. " s after the probe report")
+      end
+      if cfg.glyphs then glyphs.recheck(report_dir) end
+    end
+
+    if probe then bind_key("F8", "probe: press F8 to write a report", function() probe.run(probe_base, "F8") end) end
+    if cfg.glyphs then bind_key("F7", "glyphs: press F7 to restore the Xbox icons (again to swap)", function() glyphs.toggle(report_dir) end) end
   end
 
   L.info("started (triggers=" .. tostring(cfg.triggers) .. ", lightbar=" .. tostring(cfg.lightbar) .. ", probe=" .. tostring(cfg.probe) .. ")")

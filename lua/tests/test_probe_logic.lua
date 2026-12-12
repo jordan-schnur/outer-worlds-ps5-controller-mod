@@ -58,4 +58,7 @@ H.eq(w:observe(10, "OwMainMenuPlayerController_BP_C"), false, "back to the menu 
 H.eq(w:observe(15, "OwPlayerController_BP_C"), false, "restart timer")
 H.eq(w:observe(36, "OwPlayerController_BP_C"), true, "fires after a fresh 20s")
 H.eq(w:observe(37, nil), false, "nil is ignored")
+local seen = { ["d/ow2ds_glyphs_1.txt"] = true, ["d/ow2ds_glyphs_2.txt"] = true }
+H.eq(pl.numbered_path("d/ow2ds_glyphs", ".txt", function(p) return seen[p] end), "d/ow2ds_glyphs_3.txt", "numbered from 1, first free")
+H.eq(pl.numbered_path("d/ow2ds_glyphs", ".txt", function() return false end), "d/ow2ds_glyphs_1.txt", "first")
 H.done("probe_logic")

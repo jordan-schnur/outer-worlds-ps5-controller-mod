@@ -25,6 +25,13 @@ function M.next_path(base, exists)
   return stem .. "_" .. i .. ext
 end
 
+-- stem_1 .. stem_N ext: the first number whose file does not exist yet.
+function M.numbered_path(stem, ext, exists)
+  local i = 1
+  while exists(stem .. "_" .. i .. ext) do i = i + 1 end
+  return stem .. "_" .. i .. ext
+end
+
 -- Collects report lines under a byte cap and a wall-clock cap.
 function M.new_budget(opts)
   local b = { bytes = 0, lines = {}, why = nil }

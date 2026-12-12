@@ -98,7 +98,9 @@ function M.new(env)
       local ok = pcall(function()
         c:ForEachProperty(function(p)
           local nm = text(safe("property name", function() return p:GetFName():ToString() end))
-          if nm then set[nm] = true; n = n + 1 end
+          -- The value is the property's type word ("ObjectProperty", ...), read from its full name.
+          local full = text(safe("property full name", function() return p:GetFullName() end))
+          if nm and set[nm] == nil then set[nm] = (full and full:match("^(%S+)")) or "?"; n = n + 1 end
         end)
       end)
       if not ok then break end
@@ -113,7 +115,13 @@ function M.new(env)
   local function has_prop(o, name)
     local set = props_of(o)
     if set == nil then return true end  -- unknown class layout: let the value check decide
-    return set[name] == true
+    return set[name] ~= nil
+  end
+
+  -- Type word of a reflected property ("ObjectProperty", "SoftObjectProperty", ...), or nil.
+  local function prop_type(o, name)
+    local set = props_of(o)
+    return set and set[name] or nil
   end
 
   -- The one way every property is read: absent for a missing property, a placeholder or an invalid object.
@@ -300,6 +308,29 @@ function M.new(env)
     return snap
   end
 
+  -- The only write path in the mod. It is narrow on purpose: one property name, only on a valid
+  -- object whose reflected class has it, only with a valid object value, never on a default object
+  -- unless the caller says it is the only holder. A bad access kills the game and pcall cannot
+  -- catch that, so every precondition is checked before the assignment.
+  local WRITABLE = { XboxControllerData = true }
+  function self.set(o, name, value, opts)
+    opts = opts or {}
+    if not WRITABLE[name] then return false, "refusing to write " .. tostring(name) .. ": not an allowed property" end
+    if not valid(o) then return false, "object is not valid" end
+    local full = text(safe("GetFullName", function() return o:GetFullName() end)) or ""
+    if full:find("Default__", 1, true) and not opts.allow_default then return false, "refusing to write a default object" end
+    local set = props_of(o)
+    if set == nil then return false, "the class's properties cannot be reflected" end
+    if set[name] == nil then return false, name .. " is not in the class's reflected property list" end
+    if set[name] ~= "ObjectProperty" then return false, name .. " is " .. tostring(set[name]) .. ", not ObjectProperty" end
+    if value == nil or type(value) == "string" or type(value) == "number" or type(value) == "boolean" then return false, "value is not an object" end
+    if not M.is_real(value) or not valid(value) then return false, "value is not a valid object" end
+    local ok, err = pcall(function() o[name] = value end)
+    if not ok then return false, "write raised: " .. tostring(err) end
+    return true, prop(o, name, true)
+  end
+
+  self.prop_type = prop_type
   self.find_first, self.find_all, self.static_find = find_first, find_all, static_find
   self.prop, self.safe, self.valid, self.unwrap, self.text = prop, safe, valid, unwrap, text
   self.props_of, self.array, self.soft_path = props_of, array, soft_path

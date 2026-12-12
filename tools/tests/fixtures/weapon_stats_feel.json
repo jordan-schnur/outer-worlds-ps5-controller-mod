@@ -43,7 +43,11 @@
    },
    "stats": {
     "fire_mode": {
-     "value": "Automatic"
+     "value": "Automatic",
+     "source": {
+      "assumed_default": true,
+      "why": "test"
+     }
     },
     "shot_time": {
      "value": 0.1
@@ -290,7 +294,12 @@
     "fire_mode": "Automatic",
     "shot_time": "fast",
     "damage": -5,
-    "recoil_speed_multiplier": null
+    "recoil_speed_multiplier": {
+     "value": 50.0,
+     "source": {
+      "assumed_default": true
+     }
+    }
    }
   }
  ]

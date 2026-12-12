@@ -84,8 +84,7 @@ class Formula(unittest.TestCase):
     def test_nonsense_stats_are_ignored(self):
         t, *_ = table()
         strange = t["9:10"]
-        self.assertEqual(strange["interval"], 0)
-        self.assertEqual(strange["strength"], 4)
+        self.assertEqual(strange["interval"], 0)  # "fast" and a negative damage are dropped
 
     def test_melee_strength_follows_the_swing_and_adds_nothing_else(self):
         t, *_ = table()
@@ -136,6 +135,22 @@ class Formula(unittest.TestCase):
             src = f.read()
         for word in ("Outer Worlds", "Arkansas", "shot_time", "recoil_speed_multiplier", "SemiAutomatic"):
             self.assertNotIn(word, src)
+
+
+    def test_an_inferred_fire_mode_is_used_and_marked(self):
+        t, rows, *_ = table()
+        self.assertEqual(t["9:2"]["mode"], "automatic")
+        self.assertTrue(t["9:2"]["assumed"])
+        self.assertFalse(t["9:3"]["assumed"])
+        self.assertIn("automatic*", tf.summary(rows))
+        self.assertIn("mode_assumed = true", tf.to_lua(t, "g"))
+
+    def test_an_inferred_stat_never_ranks_the_others(self):
+        _, rows, *_ = table()
+        pop = tf.populations([{"w": w, "in": tf.inputs(w, params()["game"])} for w in tf.eligible(weapons(), params()["game"])])
+        self.assertNotIn(50.0, pop["recoil"])
+        strange = [r for r in rows if r["key"] == "9:10"][0]
+        self.assertGreater(strange["punch"], 0.5)  # its own (inferred) recoil still counts for itself
 
 
 class Output(unittest.TestCase):

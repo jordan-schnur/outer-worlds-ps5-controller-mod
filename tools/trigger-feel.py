@@ -54,14 +54,23 @@ def number(v):
 
 def stat(w, names):
     """The first of `names` the weapon has, as its plain value; None when none is present."""
+    return stat_and_assumed(w, names)[0]
+
+
+def stat_and_assumed(w, names):
+    """(value, assumed): assumed when the stats file filled the value by inference rather than
+    reading it from the game's data (its source says assumed_default)."""
     stats = w.get("stats") or {}
     for n in [names] if isinstance(names, str) else names:
         v = stats.get(n)
+        assumed = False
         if isinstance(v, dict):
+            src = v.get("source")
+            assumed = isinstance(src, dict) and bool(src.get("assumed_default"))
             v = v.get("value")
         if v is not None:
-            return v
-    return None
+            return v, assumed
+    return None, False
 
 
 def key_of(w):
@@ -75,7 +84,10 @@ def key_of(w):
 def inputs(w, game):
     """A weapon's stats in the formula's own terms; anything missing or nonsensical is None."""
     s = game["stats"]
-    fm = stat(w, s["fire_mode"])
+    fm, mode_assumed = stat_and_assumed(w, s["fire_mode"])
+    # An inferred value is used for this weapon but never ranks the others.
+    ranked_assumed = {n for n, f in (("damage_per_shot", "damage"), ("recoil", "recoil"), ("weight", "weight"),
+                                     ("shot_interval", "shot_interval_s")) if stat_and_assumed(w, s[f])[1]}
     mode = game["fire_modes"].get(fm) if isinstance(fm, str) else None
     shot = number(stat(w, s["shot_interval_s"]))
     count = number(stat(w, s["burst_count"]))
@@ -94,6 +106,8 @@ def inputs(w, game):
         "recoil": positive(number(stat(w, s["recoil"]))),
         "weight": positive(number(stat(w, s["weight"]))),
         "melee_swing": swing if swing and swing > 0 else None,
+        "mode_assumed": mode_assumed and mode is not None,
+        "unranked": ranked_assumed,
     }
     # No fire mode but a swing: a melee weapon.
     if mode is None and out["melee_swing"] is not None:
@@ -160,7 +174,7 @@ def populations(rows):
     melee = [r for r in rows if r["in"]["mode"] == "melee"]
     pop = {}
     for name in ("damage_per_shot", "recoil", "weight", "shot_interval"):
-        pop[name] = [r["in"][name] for r in guns if r["in"][name] is not None]
+        pop[name] = [r["in"][name] for r in guns if r["in"][name] is not None and name not in r["in"]["unranked"]]
     pop["melee_swing"] = [r["in"]["melee_swing"] for r in melee]
     return pop
 
@@ -227,7 +241,8 @@ def build(weapons, params, probe=None):
             skipped += 1
             continue
         f = feel(r["in"], pop, formula)
-        f.update(key=key_of(r["w"]), family=r["w"].get("family"), tier=r["w"].get("tier"), cls=r["w"].get("class"))
+        f.update(key=key_of(r["w"]), family=r["w"].get("family"), tier=r["w"].get("tier"), cls=r["w"].get("class"),
+                 assumed=r["in"]["mode_assumed"])
         out.append(bound(f))
     return out, skipped
 
@@ -269,6 +284,8 @@ def to_lua(table, game_name):
         r = table[k]
         parts = ["%s = %s" % (f if f != "end" else '["end"]', lua_value(r[f])) for f in FIELDS]
         parts.append("family = %s" % lua_value(r.get("family")))
+        if r.get("assumed"):
+            parts.append("mode_assumed = true")
         lines.append('    ["%s"] = { %s },' % (k, ", ".join(parts)))
     lines += ["  },", "}", ""]
     return "\n".join(lines)
@@ -278,7 +295,8 @@ def summary(rows):
     """Per family and fire shape: n, then min/median/max of each number."""
     groups = {}
     for r in rows:
-        groups.setdefault((r["family"] or "?", r["mode"]), []).append(r)
+        shape = r["mode"] + ("*" if r.get("assumed") else "")
+        groups.setdefault((r["family"] or "?", shape), []).append(r)
     cols = ["interval", "count", "charge", "strength", "start", "end", "amp", "freq", "kick_ms"]
     head = "%-28s %-13s %3s  " % ("family", "shape", "n") + "  ".join("%-11s" % c for c in cols)
     out = [head, "-" * len(head)]
@@ -329,7 +347,8 @@ def main(argv=None):
             f.write(to_lua(table, params["game"].get("name", "the game")))
         print("wrote %d weapons to %s" % (len(table), a.out))
     print(summary(rows))
-    print("\n%d weapons placed, %d without a fire mode or melee stats, %d display names, %d names whose classes differ (the first by tier order is kept)"
+    print("\n* the stats file inferred this fire mode (assumed_default); in game the live FireMode read decides the shape")
+    print("%d weapons placed, %d without a fire mode or melee stats, %d display names, %d names whose classes differ (the first by tier order is kept)"
           % (len(rows), skipped, len(table), len(conflicts)))
     return 0
 

@@ -84,6 +84,8 @@ The IC's rule: the fire mode chooses the shape, the gun's stats set the numbers.
 
 **2. Normalise by rank, not by value.** Each input becomes its mid-rank percentile among the game's weapons that have it: `q(x) = (count below x + count equal to x / 2) / n`, 0 to 1. Guns and melee are ranked apart; weapons the player never holds (`game.exclude_flags`, NPC weapons in OW2) are left out of the ranks. Ranks need no unit, no log scale and no outlier rule (a 999-damage special weapon is just the top rank), and the median weapon is 0.5 by construction, which is what anchors the curves.
 
+**Inferred values.** A stat whose `source` says `assumed_default` was filled by the stats extractor, not read from the game's data. It is used for its own weapon but never enters the ranks of the others. In the 2026-12-12 file the only inferred stat is `fire_mode`, filled as Automatic for 70 classes (every automatic family: AR, SMG, LMG, the beams, the Minigun, and 10 NPC classes). The fire mode decides the shape, not a rank, so those weapons' damage, recoil, weight and interval, which the assets do record, are ranked as usual. Their rows are marked (`mode_assumed = true` in the table, `*` in the summary). In game the shape comes from the live `FireMode` read; the table's mode is only a label.
+
 **3. Two scores** (weighted means of the percentiles a weapon has; a missing input drops out and the rest are re-weighted; a weapon with none is 0.5):
 
 - heft `H = 0.3 q(damage_per_shot) + 0.3 q(recoil) + 0.2 q(weight) + 0.2 q(shot_interval)`: how heavy the gun's action is. A slow-firing gun ranks heavier, so a light rapid gun ends up with a lighter, earlier break (the IC's brief). Ours.

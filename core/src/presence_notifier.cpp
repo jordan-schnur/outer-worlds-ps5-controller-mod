@@ -11,7 +11,9 @@ void PresenceNotifier::changed(double now, std::uint64_t answers) {
 
 bool PresenceNotifier::due(double now, std::uint64_t answers) {
     if (!active_) return false;
-    if (answers > baseline_ || sent_ >= kMaxNotifications) {
+    // The first notice always goes out: an answer counted before it may have
+    // been given while the game still held the old presence in its own state.
+    if ((sent_ > 0 && answers > baseline_) || sent_ >= kMaxNotifications) {
         active_ = false;
         return false;
     }

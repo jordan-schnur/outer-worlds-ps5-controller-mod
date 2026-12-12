@@ -62,7 +62,7 @@ int notify_device_change() {
 }
 
 void log_status(const DeviceStats& now, const DeviceStats& before, std::uint64_t calls) {
-    log().write("status: %llu XInput calls on our slot, %llu reports read, %llu not parsed, "
+    log().write("status: %llu successful XInputGetState answers as the DualSense, %llu reports read, %llu not parsed, "
                 "%llu writes, %llu write failures",
                 static_cast<unsigned long long>(calls),
                 static_cast<unsigned long long>(now.reports_read - before.reports_read),

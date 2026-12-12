@@ -9,7 +9,7 @@ namespace ow2ds {
 // a device-change notice) would otherwise never see a pad that attaches
 // after its first look. The notice is repeated because the game window may
 // not exist yet, and stops as soon as the game has answered for the new
-// presence, or after a bounded burst.
+// presence, or after a bounded burst. The first notice is always posted.
 //
 // `answers` is a running count of XInput calls the game made that were
 // answered according to the new presence; any increase past the count at the

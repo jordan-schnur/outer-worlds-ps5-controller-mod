@@ -49,3 +49,11 @@ TEST_CASE("presence: a new change restarts the burst") {
     CHECK(n.due(5.0, 1));
     CHECK(n.sent() == 1);
 }
+
+TEST_CASE("presence: the first notice goes out even if the game already answered") {
+    PresenceNotifier n;
+    n.changed(0.0, 5);
+    CHECK(n.due(0.0, 9));
+    CHECK_FALSE(n.due(PresenceNotifier::kInterval, 9));
+    CHECK_FALSE(n.active());
+}

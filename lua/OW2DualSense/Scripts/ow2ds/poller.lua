@@ -1,5 +1,5 @@
--- Turns successive world snapshots into state events. Pure, so polling logic can be
--- tested without the game. A nil field means "could not read it" and keeps the last value.
+-- Turns successive world snapshots into state events. Pure, so polling logic can be tested
+-- without the game. A nil field means "could not read it" and keeps the last value.
 local M = {}
 local Poller = {}
 Poller.__index = Poller
@@ -18,27 +18,33 @@ local function key(v)
   return "{" .. table.concat(out, ",") .. "}"
 end
 
-function M.new() return setmetatable({ prev = {} }, Poller) end
+function M.new() return setmetatable({ prev = { bars = {} } }, Poller) end
 
 local FLAGS = {
   { "reloading", "reload_start", "reload_end" },
+  { "holstered", "holster", "unholster" },
   { "paused", "pause", "unpause" },
   { "dead", "death", "revive" },
   { "loading", "level_change", "level_entered" },
 }
 
+-- snapshot: { weapon = { id, fire, aim, disabled }|nil, reloading, holstered, paused, dead, loading,
+--             bars = { name = data }|nil, default = rgb|nil, weapon_known = bool }
+-- weapon_known false means the weapon lookup itself failed this poll (kept distinct from "no weapon").
 function Poller:events(snap)
   local prev, out = self.prev, {}
   local function add(e) out[#out + 1] = e end
 
-  local w = snap.weapon
-  local wkey = w and (tostring(w.id) .. key(w.fire) .. key(w.aim) .. tostring(w.mode)) or nil
-  -- One failed lookup must not flicker the triggers, so an unequip needs two polls in a row.
-  prev.missing = (wkey == nil) and ((prev.missing or 0) + 1) or 0
-  if wkey == nil and prev.wkey ~= nil and prev.missing < 2 then wkey = prev.wkey end
-  if wkey ~= prev.wkey then
-    if w then add({ type = "equip", fire = w.fire, aim = w.aim, mode = w.mode }) else add({ type = "unequip" }) end
-    prev.wkey = wkey
+  if snap.weapon_known ~= false then
+    local w = snap.weapon
+    local wkey = w and (tostring(w.id) .. key(w.fire) .. key(w.aim) .. tostring(w.disabled)) or nil
+    -- One failed lookup must not flicker the triggers, so an unequip needs two polls in a row.
+    prev.missing = (wkey == nil) and ((prev.missing or 0) + 1) or 0
+    if wkey == nil and prev.wkey ~= nil and prev.missing < 2 then wkey = prev.wkey end
+    if wkey ~= prev.wkey then
+      if w then add({ type = "equip", fire = w.fire, aim = w.aim, disabled = w.disabled }) else add({ type = "unequip" }) end
+      prev.wkey = wkey
+    end
   end
 
   for _, f in ipairs(FLAGS) do
@@ -49,17 +55,24 @@ function Poller:events(snap)
     end
   end
 
-  if type(snap.health) == "number" and snap.health ~= prev.health then
-    add({ type = "health", fraction = snap.health })
-    prev.health = snap.health
+  if snap.bars ~= nil then
+    local now = snap.bars
+    local names = {}
+    for name in pairs(now) do names[#names + 1] = name end
+    table.sort(names)
+    for _, name in ipairs(names) do
+      local k = key(now[name])
+      if prev.bars[name] ~= k then add({ type = "lightbar_enter", name = name, data = now[name] }); prev.bars[name] = k end
+    end
+    local gone = {}
+    for name in pairs(prev.bars) do if now[name] == nil then gone[#gone + 1] = name end end
+    table.sort(gone)
+    for _, name in ipairs(gone) do add({ type = "lightbar_leave", name = name }); prev.bars[name] = nil end
   end
 
-  local lb = snap.lightbar
-  local lkey = lb and (tostring(lb.name) .. key(lb.data)) or nil
-  if lkey ~= prev.lkey then
-    if prev.lname and (not lb or lb.name ~= prev.lname) then add({ type = "lightbar_leave", name = prev.lname }) end
-    if lb then add({ type = "lightbar_enter", name = lb.name, data = lb.data, colour = lb.colour }) end
-    prev.lkey, prev.lname = lkey, lb and lb.name or nil
+  if snap.default ~= nil then
+    local k = key(snap.default)
+    if k ~= prev.default then add({ type = "lightbar_default", rgb = snap.default }); prev.default = k end
   end
   return out
 end

@@ -5,49 +5,6 @@ local M = {}
 
 M.XBOX = "XboxControllerData"
 M.SONY = "SonyControllerData"
-M.TARGET_PROPS = { XboxControllerData = true, SonyControllerData = true, Ps5ButtonReplacement = true }
-
-local function split_name(full)
-  local token, rest = full:match("^(%S+)%s+(.*)$")
-  if not token then return nil, full end
-  return token, rest
-end
-
-function M.is_class_token(tok)
-  return type(tok) == "string" and tok:match("Class$") ~= nil
-end
-
-function M.is_default_path(path) return type(path) == "string" and path:find("Default__", 1, true) ~= nil end
-
--- "Class /Script/Pkg.Name" -> "/Script/Pkg.Default__Name" (and the same shape for blueprint classes).
-function M.cdo_path(class_full)
-  if type(class_full) ~= "string" then return nil end
-  local _, path = split_name(class_full)
-  local outer, name = path:match("^(.*)%.([^.]+)$")
-  if not outer then return nil end
-  return outer .. ".Default__" .. name
-end
-
-function M.class_short(class_full)
-  local _, path = split_name(class_full)
-  return path:match("([^.:/]+)$")
-end
-
--- Engine module classes are not scanned for the target properties, only to keep the walk short.
-local SKIP = { "/Script/Engine.", "/Script/CoreUObject.", "/Script/UMG.", "/Script/SlateCore.", "/Script/Slate.", "/Script/Niagara",
-  "/Script/Chaos", "/Script/PhysicsCore.", "/Script/AIModule.", "/Script/MovieScene", "/Script/LevelSequence.", "/Script/Landscape." }
-function M.skip_class(full)
-  local _, path = split_name(full)
-  for _, p in ipairs(SKIP) do if path:sub(1, #p) == p then return true end end
-  return false
-end
-
--- names: a set of property names; returns the subset this swap cares about.
-function M.matching_props(names)
-  local out = {}
-  for k in pairs(M.TARGET_PROPS) do if names[k] then out[k] = true end end
-  return out
-end
 
 local SOFT = { SoftObjectProperty = true, SoftClassProperty = true }
 
@@ -126,18 +83,6 @@ function M.new_book()
 
   function b:forget(path) self.entries[path] = nil end
   return b
-end
-
--- Instances first; a default object only when nothing else holds the properties.
-function M.select_targets(list, max)
-  local inst, defaults = {}, {}
-  for _, h in ipairs(list) do
-    if h.is_default then defaults[#defaults + 1] = h else inst[#inst + 1] = h end
-  end
-  local src = #inst > 0 and inst or defaults
-  local out = {}
-  for i = 1, math.min(#src, max) do out[i] = src[i] end
-  return out
 end
 
 function M.new_timer(interval)

@@ -1,24 +1,10 @@
--- Turns the game's trigger profile struct (already copied into a plain Lua table
--- by the game layer) into one protocol line. Pure: no UE4SS calls.
+-- Turns the game's FAdaptiveTriggerProfile (already copied into a plain Lua table) into one
+-- protocol line. Fields and ranges: D11AdaptiveTriggers.hpp. Pure: no UE4SS calls.
+local modes = require("ow2ds.modes")
+
 local M = {}
 
--- The enum order is read from the recon's listing, not observed. The probe report
--- shows the real values; fix them here and nowhere else.
-M.TYPE_ORDER = { "None", "Feedback", "Weapon", "Vibration", "SlopeFeedback", "MultiPositionFeedback", "MultiPositionVibration" }
-M.TYPE_NUMBERS = {}
-for i, name in ipairs(M.TYPE_ORDER) do M.TYPE_NUMBERS[name] = i - 1 end
-
 local SIDES = { left = true, right = true, both = true }
-
-function M.type_name(t)
-  if type(t) == "number" then return M.TYPE_ORDER[t + 1] end
-  if type(t) == "string" then
-    -- UE4SS may stringify an enum as "EnumName::Value".
-    local name = t:match("([^:]+)$")
-    if M.TYPE_NUMBERS[name] then return name end
-  end
-  return nil
-end
 
 -- Returns an integer clamped into [lo, hi], or nil when v is not a usable number.
 local function num(v, lo, hi)
@@ -34,14 +20,14 @@ local function raw(v)
   return v
 end
 
-local function zones(arr, hi)
-  if type(arr) ~= "table" or #arr == 0 then return nil end
+-- FClampedMultiPositionValue holds one int32 for all ten zones. The game's struct may reach
+-- us as the bare number or as { Value = n }.
+local function zones(v, hi)
+  if type(v) == "table" then v = v.Value end
+  local n = num(v, 0, hi)
+  if n == nil then return nil end
   local out = {}
-  for i = 1, 10 do
-    -- Short arrays are padded with 0 (no effect in that zone) rather than rejected.
-    out[i] = num(arr[i] or 0, 0, hi)
-    if not out[i] then return nil end
-  end
+  for i = 1, 10 do out[i] = n end
   return out
 end
 
@@ -95,11 +81,14 @@ end
 function M.to_line(side, p)
   if not SIDES[side] then return nil end
   local off = "trigger " .. side .. " off"
-  if type(p) ~= "table" or p.bEnableTriggers == false then return off end
-  local build = builders[M.type_name(p.AdaptiveTriggerProfile)]
+  if type(p) ~= "table" then return off end
+  local build = builders[modes.profile_type.name(p.ProfileType)]
   if not build then return off end
   local body = build(p)
   return body and ("trigger " .. side .. " " .. body) or off
 end
+
+-- The game's Priority field; unused by the line, kept so a caller can tell two profiles apart.
+function M.priority(p) return type(p) == "table" and raw(p.Priority) or nil end
 
 return M

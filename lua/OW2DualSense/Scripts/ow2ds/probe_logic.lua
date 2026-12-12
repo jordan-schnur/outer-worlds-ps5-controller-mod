@@ -1,19 +1,5 @@
--- Pure helpers for the probe: what to match, where to write, when to stop, when to auto-run.
+-- Pure helpers for the probe and its siblings: report paths, size and time caps, the auto-run timer.
 local M = {}
-
--- Words from the ticket; case-insensitive plain substrings.
-M.GAMEPLAY_WORDS = { "weapon", "equip", "holster", "reload", "ammo", "health", "death", "dead", "gadget", "inventory", "hazard" }
-M.INPUT_WORDS = { "gamepad", "controller", "icon", "glyph", "hotkey", "input" }
-M.ASSET_WORDS = { "SonyControllerIcons", "XboxOneControllerIcons", "GamepadGlyphSet", "GamepadSelector", "ControllerMappings" }
-
-function M.name_matches(name, words)
-  if type(name) ~= "string" then return false end
-  local n = name:lower()
-  for _, w in ipairs(words) do
-    if n:find(w:lower(), 1, true) then return true end
-  end
-  return false
-end
 
 -- Never overwrite an earlier report: base, base_2, base_3 ... (the number goes before the extension).
 function M.next_path(base, exists)

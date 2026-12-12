@@ -4,6 +4,7 @@
 #include "ow2ds/trigger_effects.h"
 
 #include <array>
+#include <cstdio>
 #include <type_traits>
 
 namespace ow2ds {
@@ -15,6 +16,14 @@ constexpr std::size_t kMaxInputReport = 128;
 
 }  // namespace
 
+std::string describe(const ReportInfo& report) {
+    char text[64];
+    std::snprintf(text, sizeof(text), "id 0x%02X, %llu bytes, %s", report.id,
+                  static_cast<unsigned long long>(report.length),
+                  report.parsed ? "parsed" : "not parsed");
+    return text;
+}
+
 Device::Device(const Config& config)
     : config_(config), lightbar_(config.lightbar_color), player_leds_(config.player_leds) {}
 
@@ -22,6 +31,8 @@ void Device::attach(IHidTransport& transport, double) {
     transport_ = &transport;
     connection_ = transport.connection();
     needs_setup_ = true;
+    last_report_.reset();
+    last_failure_.reset();
     has_written_state_ = false;
     has_written_ = false;
     // Buttons held when the old connection dropped must not stay latched.
@@ -45,7 +56,14 @@ bool Device::poll(int timeout_ms) {
     if (result != ReadResult::Data || size > buffer.size()) return false;
     const auto parsed =
         parse_input_report(connection_, std::span<const std::uint8_t>(buffer.data(), size));
-    if (!parsed || *parsed == state_) return false;
+    ++stats_.reports_read;
+    last_report_ = ReportInfo{size > 0 ? buffer[0] : std::uint8_t{0}, size, parsed.has_value()};
+    if (!parsed) {
+        ++stats_.parse_failures;
+        last_failure_ = last_report_;
+        return false;
+    }
+    if (*parsed == state_) return false;
     state_ = *parsed;
     ++packet_;
     return true;
@@ -158,9 +176,11 @@ void Device::shutdown() {
 
 bool Device::write(const std::vector<std::uint8_t>& report, double now) {
     if (!transport_->write(report)) {
+        ++stats_.write_failures;
         detach();
         return false;
     }
+    ++stats_.writes;
     has_written_ = true;
     last_write_time_ = now;
     return true;

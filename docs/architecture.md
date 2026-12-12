@@ -61,7 +61,8 @@ The trigger effects are the six Sony effects (Feedback, Weapon, Vibration, Slope
 
 ## Rules for the DLL
 
-- It runs inside the game process. No exported function may throw, crash or wait on the device.
+- It runs inside the game process. No exported function may throw, crash or wait on the device. The one exception is start-up: the first XInput call waits, at most 200 ms and on an event rather than on device I/O, for the worker's first discovery attempt, so the game's first answer already shows a pad that is present.
+- When the DualSense attaches or detaches, the worker posts `WM_DEVICECHANGE` (`DBT_DEVNODES_CHANGED`) to the process's top-level windows, repeating for up to ten seconds until the game asks again. Unreal refreshes controller connection state on demand rather than every frame (its `XInput.ForceControllerStateUpdate` console variable exists to force the latter), so a pad that arrives after the engine last looked can stay invisible without this.
 - `DllMain` records the module handle on load and starts nothing; start-up happens on the first XInput call. The one exception is process exit, where it makes a single bounded write on the already-open handle to release the triggers and stop rumble, so the pad is not left stiff.
 - All device I/O happens on the mod's own thread. XInput calls only read the latest state and record requests.
 - With no DualSense connected, the DLL is a transparent pass-through to the system XInput.

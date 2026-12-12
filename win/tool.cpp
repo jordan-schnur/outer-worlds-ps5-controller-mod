@@ -7,6 +7,7 @@
 
 #include "ow2ds/command.h"
 #include "ow2ds/device.h"
+#include "ow2ds/rate_limit.h"
 #include "ow2ds/version.h"
 
 #include <cstdio>
@@ -77,24 +78,59 @@ void print_buttons(std::uint32_t b) {
         if (b & n.bit) std::printf(" %s", n.name);
 }
 
+// Mirrors the DLL's worker: the same reads, the same writes (setup report,
+// then the configured state), and the same parse diagnostics, so a pad that
+// misbehaves in the game misbehaves here too.
 int monitor() {
     auto transport = open_or_complain();
     if (!transport) return 1;
-    Device device(Config{});
+    Device device(load_config(module_dir(nullptr)));
     device.attach(*transport, now_seconds());
     int last_battery = -1;
     bool last_charging = false;
+    bool first_report_shown = false;
+    std::uint64_t failures_seen = 0;
+    RateLimit failure_limit(5, 10.0);
+    DeviceStats status_base;
+    double next_status = now_seconds() + 10.0;
     while (device.connected()) {
-        if (!device.poll(100)) continue;
-        const ControllerState& s = device.state();
-        std::printf("#%u  L(%3u,%3u) R(%3u,%3u) L2 %3u R2 %3u ", device.packet(), s.left_x,
-                    s.left_y, s.right_x, s.right_y, s.l2, s.r2);
-        print_buttons(s.buttons);
-        std::printf("\n");
-        if (s.battery_percent != last_battery || s.charging != last_charging) {
-            last_battery = s.battery_percent;
-            last_charging = s.charging;
-            std::printf("battery about %u%%%s\n", s.battery_percent, s.charging ? ", charging" : "");
+        const bool changed = device.poll(20);
+        device.update(now_seconds());
+        const DeviceStats& stats = device.stats();
+        if (!first_report_shown && device.last_report()) {
+            first_report_shown = true;
+            std::printf("first input report: %s\n", describe(*device.last_report()).c_str());
+        }
+        if (stats.parse_failures > failures_seen && device.last_failure()) {
+            failures_seen = stats.parse_failures;
+            std::uint64_t ignored = 0;
+            if (failure_limit.allow(now_seconds(), ignored)) {
+                std::printf("input report not parsed: %s (%llu not parsed in all)\n",
+                            describe(*device.last_failure()).c_str(),
+                            static_cast<unsigned long long>(failures_seen));
+            }
+        }
+        if (now_seconds() >= next_status) {
+            std::printf("status: %llu reports read, %llu not parsed, %llu writes, %llu write failures\n",
+                        static_cast<unsigned long long>(stats.reports_read - status_base.reports_read),
+                        static_cast<unsigned long long>(stats.parse_failures - status_base.parse_failures),
+                        static_cast<unsigned long long>(stats.writes - status_base.writes),
+                        static_cast<unsigned long long>(stats.write_failures - status_base.write_failures));
+            status_base = stats;
+            next_status = now_seconds() + 10.0;
+        }
+        if (changed) {
+            const ControllerState& s = device.state();
+            std::printf("#%u  L(%3u,%3u) R(%3u,%3u) L2 %3u R2 %3u ", device.packet(), s.left_x,
+                        s.left_y, s.right_x, s.right_y, s.l2, s.r2);
+            print_buttons(s.buttons);
+            std::printf("\n");
+            if (s.battery_percent != last_battery || s.charging != last_charging) {
+                last_battery = s.battery_percent;
+                last_charging = s.charging;
+                std::printf("battery about %u%%%s\n", s.battery_percent,
+                            s.charging ? ", charging" : "");
+            }
         }
         std::fflush(stdout);
     }

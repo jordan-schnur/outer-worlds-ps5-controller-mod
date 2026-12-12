@@ -328,7 +328,11 @@ void Runtime::worker_loop() {
 
         now = now_seconds();
         if (drain(device, now)) prepare_exit_report(device, *transport);
-        if (haptics_ != nullptr) haptics_->set_rumble(device.effective_rumble(now));
+        if (haptics_ != nullptr) {
+            haptics_->set_rumble(device.effective_rumble(now));
+            haptics_->paused.store(device.haptics_paused(), std::memory_order_relaxed);
+            haptics_->set_gain(device.haptics_gain_override().value_or(config_.haptics_gain));
+        }
         if (haptics && haptics->failed()) {
             log().write("haptics stream (%s) failed; classic rumble for this connection",
                         haptics->description().c_str());
@@ -365,7 +369,8 @@ std::unique_ptr<HapticsSender> Runtime::start_haptics(Device& device, HidTranspo
     device.set_audio_haptics(true);
     haptics_sent_base_ = haptics_->sent.load();
     haptics_failures_base_ = haptics_->write_failures.load();
-    haptics_underruns_base_ = haptics_->ring.underruns();
+    haptics_->underruns_signal.store(0);
+    haptics_->underruns_silent.store(0);
     return sender;
 }
 
@@ -373,17 +378,23 @@ std::string Runtime::haptics_status() {
     if (haptics_ == nullptr) return {};
     const std::uint64_t sent = haptics_->sent.load();
     const std::uint64_t failures = haptics_->write_failures.load();
-    const std::uint64_t underruns = haptics_->ring.underruns();
-    char text[200];
-    std::snprintf(text, sizeof(text),
-                  "; haptics: %llu sent, %llu underruns, %llu write failures, peak %.3f",
-                  static_cast<unsigned long long>(sent - haptics_sent_base_),
-                  static_cast<unsigned long long>(underruns - haptics_underruns_base_),
-                  static_cast<unsigned long long>(failures - haptics_failures_base_),
-                  static_cast<double>(haptics_->take_peak()));
+    const std::uint64_t open = haptics_->gate_open_frames.exchange(0);
+    const std::uint64_t frames = haptics_->gate_frames.exchange(0);
+    char text[320];
+    std::snprintf(
+        text, sizeof(text),
+        "; haptics: %llu sent, underruns %llu with signal and %llu in silence, %llu write "
+        "failures, peak %.3f, gate open %.0f%%, fatigue gain %.2f%s",
+        static_cast<unsigned long long>(sent - haptics_sent_base_),
+        static_cast<unsigned long long>(haptics_->underruns_signal.exchange(0)),
+        static_cast<unsigned long long>(haptics_->underruns_silent.exchange(0)),
+        static_cast<unsigned long long>(failures - haptics_failures_base_),
+        static_cast<double>(haptics_->take_peak()),
+        frames == 0 ? 0.0 : 100.0 * static_cast<double>(open) / static_cast<double>(frames),
+        static_cast<double>(HapticsShared::load_float(haptics_->fatigue_bits)),
+        haptics_->paused.load() ? ", paused" : "");
     haptics_sent_base_ = sent;
     haptics_failures_base_ = failures;
-    haptics_underruns_base_ = underruns;
     return text;
 }
 

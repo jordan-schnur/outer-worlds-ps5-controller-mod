@@ -29,7 +29,10 @@ namespace ow2ds::win {
 // field is an atomic or the lock-free ring, so no thread waits on another.
 // Allocated once and never freed in the DLL, like the Runtime.
 struct HapticsShared {
-    explicit HapticsShared(const Config& c) : config(c) {}
+    explicit HapticsShared(const Config& c) : config(c) {
+        set_gain(c.haptics_gain);
+        store_float(fatigue_bits, 1.0f);
+    }
 
     const Config config;
     // Audio haptics at kHapticsRate; capture thread in, sender thread out.
@@ -41,10 +44,34 @@ struct HapticsShared {
     std::atomic<bool> muted{false};
     std::atomic<std::uint32_t> rumble{0};  // low | high << 8
 
+    // From the pipe through the worker: `haptics pause` and the live
+    // strength (`haptics gain`, else [haptics] gain).
+    std::atomic<bool> paused{false};
+    std::atomic<std::uint32_t> gain_bits{0};
+
     // For the status line; senders add, the worker takes differences.
     std::atomic<std::uint64_t> sent{0};  // Bluetooth reports or USB buffers
     std::atomic<std::uint64_t> write_failures{0};
     std::atomic<std::uint32_t> peak_bits{0};  // float bits, max since last take
+    // Underruns while the last audio read carried signal, and while it was
+    // silent: only the first kind can be felt.
+    std::atomic<std::uint64_t> underruns_signal{0};
+    std::atomic<std::uint64_t> underruns_silent{0};
+    std::atomic<std::uint32_t> fatigue_bits{0};  // the mixer's current fatigue gain
+    // The capture's gate: levels before and after it, and how long it was
+    // open, since the last take.
+    std::atomic<std::uint32_t> raw_peak_bits{0};
+    std::atomic<std::uint32_t> gated_peak_bits{0};
+    std::atomic<std::uint64_t> gate_open_frames{0};
+    std::atomic<std::uint64_t> gate_frames{0};
+
+    void set_gain(float g) noexcept { store_float(gain_bits, g); }
+    float gain() const noexcept { return load_float(gain_bits); }
+    static void store_float(std::atomic<std::uint32_t>& a, float v) noexcept;
+    static float load_float(const std::atomic<std::uint32_t>& a) noexcept;
+    // Keeps the largest non-negative value since the last take_max.
+    static void note_max(std::atomic<std::uint32_t>& a, float v) noexcept;
+    static float take_max(std::atomic<std::uint32_t>& a) noexcept;
 
     void set_rumble(Rumble r) noexcept {
         rumble.store(static_cast<std::uint32_t>(r.low) | static_cast<std::uint32_t>(r.high) << 8,
@@ -69,6 +96,11 @@ public:
 // The game: captured audio from the ring plus the game's rumble, synthesized
 // and mixed, silent while muted.
 std::unique_ptr<FrameSource> make_game_source(HapticsShared& shared);
+// ow2ds_tool haptics-file: frames already through the capture-side chain,
+// played through the same mixer as the game's (strength, ceiling, fatigue),
+// then silence.
+std::unique_ptr<FrameSource> make_frames_source(std::vector<StereoFrame> frames,
+                                                HapticsShared& shared);
 // ow2ds_tool haptics-test's fixed pattern.
 std::unique_ptr<FrameSource> make_pattern_source();
 

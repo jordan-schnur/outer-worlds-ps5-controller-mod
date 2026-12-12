@@ -24,7 +24,10 @@ core/   portable, unit-tested
   command          one pipe line -> a Command
   lightbar         Solid, TwoStateCycle and Rainbow light bar animation over time
   device           one controller: reads reports, holds the latest ControllerState, sends OutputState changes
-  haptics_dsp      audio to haptics: DC block, low-pass, downmix, decimate to 3 kHz, upsample, soft limit, mix
+  haptics_dsp      filters, downmix, decimate to 3 kHz, upsample, soft limit, mix
+  haptics_gate     the audio-to-haptics processor: onset gate with beat lock, fatigue limiter, ducking, pause fade
+  haptics_tuning   every [haptics] knob of the gate, with its source
+  wav              WAV reader for ow2ds_tool haptics-file
   rumble_synth     XInput motor levels -> continuous waveforms for the actuators
   haptics_ring     lock-free frames from the capture thread to the haptics sender, decaying on underrun
   haptics_pattern  the haptics-test pattern
@@ -60,7 +63,10 @@ The DLL serves the named pipe `\\.\pipe\ow2ds`. A client writes ASCII lines endi
 | `lightbar reset` | Back to the configured default colour. |
 | `playerleds <mask>` | 0-31. |
 | `micled <off|on|pulse>` | |
-| `reset` | Both triggers off, light bar reset. |
+| `haptics pause` | Silences the audio-derived haptics (fade over `pause_fade_ms`), for menus, conversations and loading. The game's own rumble is unaffected. |
+| `haptics resume` | Undoes `haptics pause`. |
+| `haptics gain <percent>` | Strength of the audio-derived haptics, `0`-`400` percent, replacing `[haptics] gain` until the game restarts. For live tuning. |
+| `reset` | Both triggers off, light bar reset, haptics resumed. |
 
 `<side>` is `left`, `right` or `both`.
 
@@ -79,7 +85,25 @@ All of them are the mod's own; none is a game thread.
 
 **Who writes to the device.** Two threads write to the HID handle: the worker (state reports) and, over Bluetooth, the haptics sender (0x32 reports). `HidTransport::write` serializes them with a lock, so one write is in flight at a time with the transport's own OVERLAPPED and event. The worker stops the sender, waiting for its thread, before it closes the transport. The process-exit write in `DllMain` is the only other writer, and only once every other thread is gone.
 
-**Audio haptics.** In audio mode the state report clears the two emulated-rumble flags (valid_flag0 bits 0 and 1) so the actuators play the stream, and the game's `XInputSetState` levels reach the actuators through the rumble synthesizer instead of the motor bytes. If capture cannot start the stream carries rumble only; if the stream itself fails (ten Bluetooth 0x32 writes refused in a row, or the USB endpoint lost or absent), that connection falls back to classic rumble. The Bluetooth 0x32 format is community-documented (SAxense, DualSenseY-v2), not Sony's.
+**The audio-to-haptics chain.** A plain filtered copy of the game's mix is what studios found does not work and what the owner's first run felt as "mostly just music" (`docs/research/haptics.md`, sections 0 and 3.2). So only sudden energy reaches the actuators:
+
+```
+capture (48 kHz) -> high-pass 25 Hz -> low-pass 150 Hz, 4th order -> decimate to 3 kHz
+  -> onset gate: fast envelope (1 ms / 80 ms) against slow (150 ms / 1.2 s);
+     gain = (fast/slow - 1) / onset_range, floored at `sustain` (default 0);
+     level gate at -34 dBFS and -20 dB under the 10 s peak, 6 dB hysteresis, 50 ms hold;
+     beat lock: onsets repeating at a steady musical tempo (0.25-1.5 s apart, three
+     intervals within 15%) are held down until the pattern breaks
+  -> ring -> sender: strength (gain 0.5) under a 0.5 ceiling -> fatigue limiter
+     (10 s RMS over 0.35 lowers it 4 dB) -> pause fade -> ducked 9 dB while the game rumbles
+  -> + synthesized rumble -> limiter -> 0x32 report or USB channels 3-4
+```
+
+`[haptics] gate = off` restores the mirrored chain. Every number is a `[haptics]` key; `core/include/ow2ds/haptics_tuning.h` gives the source of each default. There is no DLL-side detection of menus: without game knowledge, nothing separates a menu from play reliably, so menus are silenced by the Lua mod's `haptics pause`, and when it is not running, by the gate (menu music is steady or beat-locked).
+
+**Audio haptics.** In audio mode the state report clears the two emulated-rumble flags (valid_flag0 bits 0 and 1) so the actuators play the stream, and the game's `XInputSetState` levels reach the actuators through the rumble synthesizer instead of the motor bytes. If capture cannot start the stream carries rumble only; if the stream itself fails (ten Bluetooth 0x32 writes refused in a row, or the USB endpoint lost or absent), that connection falls back to classic rumble. The Bluetooth 0x32 format is community-documented (SAxense, DualSenseY-v2), not Sony's. Confirmed on the owner's DualSense over Bluetooth (2026-12-11, `ow2ds_tool haptics-test`): about 497 reports in the 5.3 s run, no write failures, left, right and both felt distinctly and the sweep smooth. That confirms the layout as sent (sequence nibble 0, counter at byte 10) and the 10.667 ms pacing. Process loopback of the game's own process also works there.
+
+**Rumble carriers.** The heavy and light motors are synthesized at 70 and 180 Hz (`rumble_low_hz`, `rumble_high_hz`). Sources disagree: 34-50 and 85-110 Hz, 80 and 200, 60 and 180, 100 and 230 (research section 4 and 7.1), and none measured which pair feels like a DualShock 4. The research's own starting pair is 45 and 100 (section 6.3). We kept ours until there is evidence.
 
 ## Rules for the DLL
 

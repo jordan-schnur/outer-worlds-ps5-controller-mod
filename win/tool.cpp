@@ -9,13 +9,17 @@
 
 #include "ow2ds/command.h"
 #include "ow2ds/device.h"
+#include "ow2ds/haptics_gate.h"
 #include "ow2ds/haptics_pattern.h"
+#include "ow2ds/wav.h"
 #include "ow2ds/rate_limit.h"
 #include "ow2ds/version.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <optional>
 #include <cstring>
 #include <iostream>
 #include <string>
@@ -37,8 +41,13 @@ int usage() {
                  "  ow2ds_tool pipe             send protocol lines from stdin to a running game\n"
                  "  ow2ds_tool haptics-test     play a 5 s pattern on the actuators: 60 Hz left,\n"
                  "                              right, both, then a 30-300 Hz sweep\n"
-                 "  ow2ds_tool haptics-capture  capture the default output device for 10 s and\n"
-                 "                              print the haptic level it would produce\n",
+                 "  ow2ds_tool haptics-capture [seconds]\n"
+                 "                              capture the default output device (60 s by\n"
+                 "                              default) and print, per second, the level\n"
+                 "                              before and after the gate\n"
+                 "  ow2ds_tool haptics-file <file.wav>\n"
+                 "                              run a recording through the whole chain to\n"
+                 "                              the pad, printing the gate per second first\n",
                  version());
     return 2;
 }
@@ -278,10 +287,22 @@ int haptics_test() {
     return failed || !device.connected() ? 1 : 0;
 }
 
+void print_gate_line(double second, float raw, float gated, double open_fraction) {
+    // A bar per level so a terminal shows the gate working at a glance.
+    const auto bar = [](float level) {
+        const int n = std::clamp(static_cast<int>(level * 20.0f + 0.5f), 0, 20);
+        return std::string(static_cast<std::size_t>(n), '#') + std::string(static_cast<std::size_t>(20 - n), '.');
+    };
+    std::printf("%5.0f s  raw %.3f %s  gated %.3f %s  gate open %3.0f%%\n", second,
+                static_cast<double>(raw), bar(raw).c_str(), static_cast<double>(gated),
+                bar(gated).c_str(), open_fraction * 100.0);
+    std::fflush(stdout);
+}
+
 // The capture half on its own: what the default output device would make the
-// actuators do.
-int haptics_capture() {
-    Config config = load_config(module_dir(nullptr));
+// actuators do, with the gate as configured.
+int haptics_capture(int seconds) {
+    const Config config = load_config(module_dir(nullptr));
     HapticsShared shared(config);
     auto capture = AudioCapture::start(shared, HapticsSource::Endpoint, [](const std::string& text) {
         std::printf("%s\n", text.c_str());
@@ -291,22 +312,109 @@ int haptics_capture() {
         std::fprintf(stderr, "the capture thread did not start\n");
         return 1;
     }
-    std::vector<StereoFrame> frames;
-    for (int tick = 0; tick < 20; ++tick) {
-        Sleep(500);
-        frames.assign(shared.ring.available(), StereoFrame{});
-        shared.ring.read(frames);
-        float left = 0.0f, right = 0.0f;
-        for (const StereoFrame& f : frames) {
-            left = std::max(left, std::fabs(f.left));
-            right = std::max(right, std::fabs(f.right));
-        }
-        std::printf("%5.1f s  %4zu frames  left %.3f  right %.3f%s\n", (tick + 1) * 0.5,
-                    frames.size(), static_cast<double>(left), static_cast<double>(right),
-                    shared.capture_running ? "" : "  (not capturing)");
-        std::fflush(stdout);
+    std::printf("raw: after the filters; gated: what reaches the actuators before strength\n");
+    std::vector<StereoFrame> drain;
+    for (int second = 1; second <= seconds; ++second) {
+        Sleep(1000);
+        drain.assign(shared.ring.available(), StereoFrame{});
+        shared.ring.read(drain);  // keeps the ring from filling; the levels come from the stats
+        const std::uint64_t open = shared.gate_open_frames.exchange(0);
+        const std::uint64_t frames = shared.gate_frames.exchange(0);
+        print_gate_line(second, HapticsShared::take_max(shared.raw_peak_bits),
+                        HapticsShared::take_max(shared.gated_peak_bits),
+                        frames == 0 ? 0.0 : static_cast<double>(open) / static_cast<double>(frames));
+        if (!shared.capture_running) std::printf("        (not capturing)\n");
     }
     return 0;
+}
+
+std::optional<std::vector<std::uint8_t>> read_file(const char* path) {
+    std::FILE* f = std::fopen(path, "rb");
+    if (f == nullptr) return std::nullopt;
+    std::vector<std::uint8_t> bytes;
+    std::uint8_t chunk[65536];
+    std::size_t n = 0;
+    while ((n = std::fread(chunk, 1, sizeof(chunk), f)) > 0) bytes.insert(bytes.end(), chunk, chunk + n);
+    std::fclose(f);
+    return bytes;
+}
+
+// Recorded game audio through the whole chain to the pad: the capture-side
+// filters and gate, then the game's mixer and sender.
+int haptics_file(const char* path) {
+    const auto bytes = read_file(path);
+    if (!bytes) {
+        std::fprintf(stderr, "cannot read %s\n", path);
+        return 1;
+    }
+    const auto wav = parse_wav(*bytes);
+    if (!wav) {
+        std::fprintf(stderr, "not a 16-bit PCM or 32-bit float WAV file\n");
+        return 1;
+    }
+    if (!haptics_input_rate_supported(wav->sample_rate)) {
+        std::fprintf(stderr,
+                     "%u Hz is not a multiple of 3000 Hz; convert it first, for example\n"
+                     "  ffmpeg -i in.wav -ar 48000 out.wav\n",
+                     wav->sample_rate);
+        return 1;
+    }
+    const Config config = load_config(module_dir(nullptr));
+    AudioHapticsProcessor processor(wav->sample_rate, config.haptics_lowpass_hz, config.haptics);
+    std::vector<StereoFrame> haptic;
+    std::vector<StereoFrame> second;
+    const std::size_t per_second = wav->sample_rate;
+    std::printf("%s: %u Hz, %u channels, %.1f s\n", path, wav->sample_rate, wav->channels,
+                static_cast<double>(wav->frames()) / wav->sample_rate);
+    for (std::size_t start = 0; start < wav->frames(); start += per_second) {
+        second.clear();
+        const std::size_t end = std::min(wav->frames(), start + per_second);
+        for (std::size_t i = start; i < end; ++i) {
+            second.push_back(downmix_to_stereo(std::span<const float>(
+                wav->samples.data() + i * wav->channels, wav->channels)));
+        }
+        processor.process(second, haptic);
+        const HapticsGateStats s = processor.take_stats();
+        print_gate_line(static_cast<double>(end) / wav->sample_rate, s.raw_peak, s.gated_peak,
+                        s.frames == 0 ? 0.0 : static_cast<double>(s.open_frames) / s.frames);
+    }
+
+    auto transport = open_or_complain();
+    if (!transport) return 1;
+    HapticsShared shared(config);
+    Device device(config);
+    device.attach(*transport, now_seconds());
+    const double length = static_cast<double>(haptic.size()) / kHapticsRate;
+    std::string why;
+    std::unique_ptr<HapticsSender> sender =
+        transport->connection() == Connection::Bluetooth
+            ? start_bluetooth_sender(*transport, make_frames_source(std::move(haptic), shared), shared, why)
+            : start_usb_sender(transport->info(), make_frames_source(std::move(haptic), shared), shared, why);
+    if (!sender) {
+        std::fprintf(stderr, "haptics did not start: %s\n", why.c_str());
+        return 1;
+    }
+    device.set_audio_haptics(true);
+    std::printf("playing %.1f s through %s\n", length, sender->description().c_str());
+    std::fflush(stdout);
+    const double end = now_seconds() + length + 0.3;
+    while (now_seconds() < end && device.connected() && !sender->failed()) {
+        device.poll(4);
+        device.update(now_seconds());
+    }
+    const bool failed = sender->failed();
+    sender.reset();
+    device.set_audio_haptics(false);
+    const double settle = now_seconds() + 0.1;
+    while (now_seconds() < settle && device.connected()) {
+        device.poll(4);
+        device.update(now_seconds());
+    }
+    std::printf("sent %llu, %llu write failures, peak level %.2f%s\n",
+                static_cast<unsigned long long>(shared.sent.load()),
+                static_cast<unsigned long long>(shared.write_failures.load()),
+                static_cast<double>(shared.take_peak()), failed ? "; the stream gave up" : "");
+    return failed || !device.connected() ? 1 : 0;
 }
 
 int main(int argc, char** argv) {
@@ -319,7 +427,12 @@ int main(int argc, char** argv) {
         if (cmd == "send" && argc == 3 && std::strcmp(argv[2], "--hold") == 0) return send(true);
         if (cmd == "pipe" && argc == 2) return pipe();
         if (cmd == "haptics-test" && argc == 2) return haptics_test();
-        if (cmd == "haptics-capture" && argc == 2) return haptics_capture();
+        if (cmd == "haptics-capture" && argc == 2) return haptics_capture(60);
+        if (cmd == "haptics-capture" && argc == 3) {
+            const int seconds = std::atoi(argv[2]);
+            if (seconds > 0) return haptics_capture(seconds);
+        }
+        if (cmd == "haptics-file" && argc == 3) return haptics_file(argv[2]);
         return usage();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "error: %s\n", e.what());

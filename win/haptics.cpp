@@ -2,6 +2,7 @@
 
 #include "win_util.h"
 
+#include "ow2ds/haptics_gate.h"
 #include "ow2ds/haptics_pattern.h"
 #include "ow2ds/protocol.h"
 
@@ -52,31 +53,84 @@ float peak_of(std::span<const StereoFrame> frames) {
     return p;
 }
 
+// After an underrun, the sender waits for this many frames (21 ms) before
+// reading again, so a capture that delivers in bursts does not underrun on
+// every report. OURS.
+constexpr std::size_t kPrimeFrames = 64;
+// Below this the audio counts as silence for the underrun split. OURS.
+constexpr float kSignalLevel = 1e-3f;
+
 class GameSource final : public FrameSource {
 public:
     explicit GameSource(HapticsShared& s)
         : shared_(s),
-          synth_(kHapticsRate, s.config.haptics_rumble_low_hz, s.config.haptics_rumble_high_hz) {}
+          synth_(kHapticsRate, s.config.haptics_rumble_low_hz, s.config.haptics_rumble_high_hz),
+          mixer_(kHapticsRate, s.config.haptics, s.gain(), s.config.haptics_rumble_mix) {}
 
     void fill(std::span<StereoFrame> out) override {
         audio_.assign(out.size(), StereoFrame{});
         if (shared_.capture_running.load(std::memory_order_relaxed)) {
-            shared_.ring.trim(kMaxBacklog, kKeepFrames);
-            shared_.ring.read(audio_);
+            read_audio();
+        } else {
+            priming_ = true;
         }
-        synth_.set(shared_.current_rumble());
+        const Rumble rumble = shared_.current_rumble();
+        synth_.set(rumble);
+        const bool rumble_active = rumble.low != 0 || rumble.high != 0;
+        mixer_.set_gain(shared_.gain());
+        mixer_.set_paused(shared_.paused.load(std::memory_order_relaxed));
         const bool muted = shared_.muted.load(std::memory_order_relaxed);
-        const float mix = shared_.config.haptics_rumble_mix;
         for (std::size_t i = 0; i < out.size(); ++i) {
-            const StereoFrame f = mix_haptics(audio_[i], synth_.next(), mix);
+            const StereoFrame f = mixer_.process(audio_[i], synth_.next(), rumble_active);
             out[i] = muted ? StereoFrame{} : f;
+        }
+        HapticsShared::store_float(shared_.fatigue_bits, mixer_.fatigue_gain());
+    }
+
+private:
+    void read_audio() {
+        HapticsRing<1024>& ring = shared_.ring;
+        ring.trim(kMaxBacklog, kKeepFrames);
+        if (priming_ && ring.available() < kPrimeFrames) {
+            ring.fade_out(audio_);
+            return;
+        }
+        priming_ = false;
+        const std::uint64_t before = ring.underruns();
+        ring.read(audio_);
+        if (ring.underruns() != before) {
+            priming_ = true;
+            (last_peak_ > kSignalLevel ? shared_.underruns_signal : shared_.underruns_silent)
+                .fetch_add(1, std::memory_order_relaxed);
+        }
+        last_peak_ = peak_of(audio_);
+    }
+
+    HapticsShared& shared_;
+    RumbleSynth synth_;
+    AudioPathMixer mixer_;
+    std::vector<StereoFrame> audio_;
+    bool priming_ = true;
+    float last_peak_ = 0.0f;
+};
+
+class FramesSource final : public FrameSource {
+public:
+    FramesSource(std::vector<StereoFrame> frames, HapticsShared& s)
+        : frames_(std::move(frames)),
+          mixer_(kHapticsRate, s.config.haptics, s.gain(), s.config.haptics_rumble_mix) {}
+
+    void fill(std::span<StereoFrame> out) override {
+        for (StereoFrame& f : out) {
+            const StereoFrame audio = next_ < frames_.size() ? frames_[next_++] : StereoFrame{};
+            f = mixer_.process(audio, {}, false);
         }
     }
 
 private:
-    HapticsShared& shared_;
-    RumbleSynth synth_;
-    std::vector<StereoFrame> audio_;
+    std::vector<StereoFrame> frames_;
+    std::size_t next_ = 0;
+    AudioPathMixer mixer_;
 };
 
 class PatternSource final : public FrameSource {
@@ -524,24 +578,47 @@ private:
 
 }  // namespace
 
-void HapticsShared::note_peak(float level) noexcept {
+void HapticsShared::store_float(std::atomic<std::uint32_t>& a, float v) noexcept {
     std::uint32_t bits = 0;
-    std::memcpy(&bits, &level, sizeof(bits));
+    std::memcpy(&bits, &v, sizeof(bits));
+    a.store(bits, std::memory_order_relaxed);
+}
+
+float HapticsShared::load_float(const std::atomic<std::uint32_t>& a) noexcept {
+    const std::uint32_t bits = a.load(std::memory_order_relaxed);
+    float v = 0.0f;
+    std::memcpy(&v, &bits, sizeof(v));
+    return v;
+}
+
+void HapticsShared::note_max(std::atomic<std::uint32_t>& a, float v) noexcept {
+    if (!(v > 0.0f)) return;
+    std::uint32_t bits = 0;
+    std::memcpy(&bits, &v, sizeof(bits));
     // Non-negative floats order the same as their bit patterns.
-    std::uint32_t seen = peak_bits.load(std::memory_order_relaxed);
-    while (bits > seen && !peak_bits.compare_exchange_weak(seen, bits, std::memory_order_relaxed)) {
+    std::uint32_t seen = a.load(std::memory_order_relaxed);
+    while (bits > seen && !a.compare_exchange_weak(seen, bits, std::memory_order_relaxed)) {
     }
 }
 
-float HapticsShared::take_peak() noexcept {
-    const std::uint32_t bits = peak_bits.exchange(0, std::memory_order_relaxed);
-    float level = 0.0f;
-    std::memcpy(&level, &bits, sizeof(level));
-    return level;
+float HapticsShared::take_max(std::atomic<std::uint32_t>& a) noexcept {
+    const std::uint32_t bits = a.exchange(0, std::memory_order_relaxed);
+    float v = 0.0f;
+    std::memcpy(&v, &bits, sizeof(v));
+    return v;
 }
+
+void HapticsShared::note_peak(float level) noexcept { note_max(peak_bits, level); }
+
+float HapticsShared::take_peak() noexcept { return take_max(peak_bits); }
 
 std::unique_ptr<FrameSource> make_game_source(HapticsShared& shared) {
     return std::make_unique<GameSource>(shared);
+}
+
+std::unique_ptr<FrameSource> make_frames_source(std::vector<StereoFrame> frames,
+                                                HapticsShared& shared) {
+    return std::make_unique<FramesSource>(std::move(frames), shared);
 }
 
 std::unique_ptr<FrameSource> make_pattern_source() { return std::make_unique<PatternSource>(); }

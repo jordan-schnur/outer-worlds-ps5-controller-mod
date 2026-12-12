@@ -89,9 +89,80 @@ std::optional<Rgb> parse_rgb(std::string_view v) {
 }
 
 std::optional<float> parse_float_in(std::string_view v, float min, float max) {
-    const auto f = parse_float(v, max);
-    if (!f || *f < min) return std::nullopt;
-    return f;
+    // A leading '-' is allowed only where the range goes below zero (the dB
+    // keys); parse_float itself takes digits and one point.
+    const bool negative = !v.empty() && v.front() == '-';
+    if (negative) {
+        if (min >= 0.0f) return std::nullopt;
+        v.remove_prefix(1);
+    }
+    const auto f = parse_float(v, negative ? -min : max);
+    if (!f) return std::nullopt;
+    const float value = negative ? -*f : *f;
+    if (value < min || value > max) return std::nullopt;
+    return value;
+}
+
+struct FloatKey {
+    const char* name;
+    float HapticsTuning::*member;
+    float min, max;
+};
+
+// Ranges are ours: wide enough to tune by feel, narrow enough that a typo
+// cannot make a filter unstable or a timer meaningless.
+constexpr FloatKey kTuningFloats[] = {
+    {"highpass_hz", &HapticsTuning::highpass_hz, 0.0f, 200.0f},
+    {"ceiling", &HapticsTuning::ceiling, 0.05f, 1.0f},
+    {"fast_attack_ms", &HapticsTuning::fast_attack_ms, 0.0f, 100.0f},
+    {"fast_release_ms", &HapticsTuning::fast_release_ms, 1.0f, 2000.0f},
+    {"slow_attack_ms", &HapticsTuning::slow_attack_ms, 1.0f, 5000.0f},
+    {"slow_release_ms", &HapticsTuning::slow_release_ms, 1.0f, 20000.0f},
+    {"onset_range", &HapticsTuning::onset_range, 0.1f, 10.0f},
+    {"sustain", &HapticsTuning::sustain, 0.0f, 1.0f},
+    {"gate_open_dbfs", &HapticsTuning::gate_open_dbfs, -80.0f, 0.0f},
+    {"gate_relative_db", &HapticsTuning::gate_relative_db, -60.0f, 0.0f},
+    {"gate_hysteresis_db", &HapticsTuning::gate_hysteresis_db, 0.0f, 24.0f},
+    {"gate_hold_ms", &HapticsTuning::gate_hold_ms, 0.0f, 1000.0f},
+    {"peak_window_s", &HapticsTuning::peak_window_s, 0.5f, 60.0f},
+    // Not 0: an instant gain change is a click.
+    {"gate_attack_ms", &HapticsTuning::gate_attack_ms, 0.1f, 100.0f},
+    {"gate_release_ms", &HapticsTuning::gate_release_ms, 1.0f, 2000.0f},
+    {"beat_min_interval_s", &HapticsTuning::beat_min_interval_s, 0.05f, 5.0f},
+    {"beat_max_interval_s", &HapticsTuning::beat_max_interval_s, 0.05f, 5.0f},
+    {"beat_tolerance", &HapticsTuning::beat_tolerance, 0.01f, 0.5f},
+    {"beat_suppression", &HapticsTuning::beat_suppression, 0.0f, 1.0f},
+    {"fatigue_threshold", &HapticsTuning::fatigue_threshold, 0.0f, 1.0f},
+    {"fatigue_db", &HapticsTuning::fatigue_db, 0.0f, 24.0f},
+    {"fatigue_window_s", &HapticsTuning::fatigue_window_s, 0.5f, 60.0f},
+    {"fatigue_attack_s", &HapticsTuning::fatigue_attack_s, 0.05f, 30.0f},
+    {"fatigue_release_s", &HapticsTuning::fatigue_release_s, 0.05f, 60.0f},
+    {"duck_db", &HapticsTuning::duck_db, 0.0f, 40.0f},
+    {"duck_attack_ms", &HapticsTuning::duck_attack_ms, 0.0f, 1000.0f},
+    {"duck_release_ms", &HapticsTuning::duck_release_ms, 1.0f, 5000.0f},
+    {"pause_fade_ms", &HapticsTuning::pause_fade_ms, 0.0f, 1000.0f},
+};
+
+bool apply_tuning(HapticsTuning& t, std::string_view key, std::string_view value) {
+    for (const FloatKey& k : kTuningFloats) {
+        if (key != k.name) continue;
+        if (auto f = parse_float_in(value, k.min, k.max)) t.*k.member = *f;
+        return true;
+    }
+    if (key == "gate" || key == "beat_lock") {
+        if (auto b = parse_bool(value)) (key == "gate" ? t.gate : t.beat_lock) = *b;
+        return true;
+    }
+    if (key == "lowpass_order") {
+        if (value == "2") t.lowpass_order = 2;
+        else if (value == "4") t.lowpass_order = 4;
+        return true;
+    }
+    if (key == "beat_count") {
+        if (auto n = parse_uint(value, 8); n && *n >= 2) t.beat_count = *n;
+        return true;
+    }
+    return false;
 }
 
 void apply(Config& c, std::string_view section, std::string_view key, std::string_view value) {
@@ -141,6 +212,8 @@ void apply(Config& c, std::string_view section, std::string_view key, std::strin
             if (auto f = parse_float_in(value, 20.0f, 500.0f)) c.haptics_rumble_low_hz = *f;
         } else if (key == "rumble_high_hz") {
             if (auto f = parse_float_in(value, 20.0f, 500.0f)) c.haptics_rumble_high_hz = *f;
+        } else {
+            apply_tuning(c.haptics, key, value);
         }
     } else if (section == "triggers") {
         if (key == "enabled") set_bool(c.triggers_enabled);
@@ -226,14 +299,60 @@ std::string default_config_text() {
         "; back to endpoint when Windows cannot capture one process.\n"
         "source = process\n"
         "; Strength of the sound in the actuators, 0.0 to 4.0.\n"
-        "gain = 1.0\n"
+        "gain = 0.5\n"
         "; Sound above this frequency is not felt, 40 to 1000 Hz.\n"
-        "lowpass_hz = 200\n"
+        "lowpass_hz = 150\n"
         "; Strength of the game's own rumble in the actuators, 0.0 to 2.0.\n"
         "rumble_mix = 1.0\n"
         "; Frequencies that stand in for the heavy and light rumble motors, 20 to 500 Hz.\n"
         "rumble_low_hz = 70\n"
-        "rumble_high_hz = 180\n";
+        "rumble_high_hz = 180\n"
+        ";\n"
+        "; The rest shapes which sounds reach the actuators. Defaults follow the\n"
+        "; research in docs/research/haptics.md; install.md explains each key.\n"
+        "; gate = off sends a filtered copy of everything, as before (mostly music).\n"
+        "gate = on\n"
+        "; Filters: high-pass 0 to 200 Hz (0 = off), low-pass order 2 or 4.\n"
+        "highpass_hz = 25\n"
+        "lowpass_order = 4\n"
+        "; Largest share of full scale the sound may use; the rest is for rumble.\n"
+        "ceiling = 0.5\n"
+        "; Onsets: a fast and a slow level follower; sound passes when the fast one\n"
+        "; jumps above the slow one. sustain (0 to 1) is how much steady sound passes.\n"
+        "fast_attack_ms = 1\n"
+        "fast_release_ms = 80\n"
+        "slow_attack_ms = 150\n"
+        "slow_release_ms = 1200\n"
+        "onset_range = 1\n"
+        "sustain = 0\n"
+        "; Level gate: shut below this level (dBFS) and below this much under the\n"
+        "; recent peak (dB), with hysteresis, hold and smoothing.\n"
+        "gate_open_dbfs = -34\n"
+        "gate_relative_db = -20\n"
+        "gate_hysteresis_db = 6\n"
+        "gate_hold_ms = 50\n"
+        "peak_window_s = 10\n"
+        "gate_attack_ms = 1\n"
+        "gate_release_ms = 80\n"
+        "; Beat lock: onsets at a steady musical tempo (a kick drum) are held down.\n"
+        "beat_lock = on\n"
+        "beat_min_interval_s = 0.25\n"
+        "beat_max_interval_s = 1.5\n"
+        "beat_tolerance = 0.15\n"
+        "beat_count = 3\n"
+        "beat_suppression = 1\n"
+        "; Fatigue: a long strong stretch lowers the sound by fatigue_db.\n"
+        "fatigue_threshold = 0.35\n"
+        "fatigue_db = 4\n"
+        "fatigue_window_s = 10\n"
+        "fatigue_attack_s = 1\n"
+        "fatigue_release_s = 5\n"
+        "; Ducking: the sound drops by duck_db while the game's own rumble plays.\n"
+        "duck_db = 9\n"
+        "duck_attack_ms = 5\n"
+        "duck_release_ms = 150\n"
+        "; Fade used by the pipe's haptics pause and resume.\n"
+        "pause_fade_ms = 50\n";
 }
 
 }  // namespace ow2ds

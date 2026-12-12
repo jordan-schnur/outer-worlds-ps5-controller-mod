@@ -22,6 +22,7 @@ inline constexpr double kHapticsRate = 3000.0;
 class Biquad {
 public:
     static Biquad lowpass(double cutoff_hz, double sample_rate, double q = 0.7071067811865476);
+    static Biquad highpass(double cutoff_hz, double sample_rate, double q = 0.7071067811865476);
     float process(float x);
     void reset();
 
@@ -85,30 +86,12 @@ private:
     StereoFrame previous_{};
 };
 
+// The decimator factor for a capture rate: rate / kHapticsRate, rounded.
+int haptics_decimation_factor(double input_rate);
+
 // True when `rate` is a whole multiple of kHapticsRate, which the decimator
 // needs to keep the haptic stream at exactly 3 kHz.
 bool haptics_input_rate_supported(double rate);
-
-// Captured game audio to the haptic signal at kHapticsRate: DC block,
-// low-pass, decimate, gain. Not limited here; the mixer limits once, after
-// rumble is added.
-class AudioHapticsProcessor {
-public:
-    AudioHapticsProcessor(double input_rate, float gain, float lowpass_hz);
-    // Appends the output frames to `out`. A non-finite input sample counts
-    // as silence, so one bad sample from a driver cannot leave the filters'
-    // state NaN for good.
-    void process(std::span<const StereoFrame> in, std::vector<StereoFrame>& out);
-    double output_rate() const { return output_rate_; }
-
-private:
-    DcBlocker dc_left_, dc_right_;
-    Biquad lp_left_, lp_right_;
-    Decimator decimator_;
-    float gain_;
-    double output_rate_;
-    std::vector<StereoFrame> scratch_;
-};
 
 // Audio haptics plus synthesized rumble, limited.
 StereoFrame mix_haptics(StereoFrame audio, StereoFrame rumble, float rumble_mix);

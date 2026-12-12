@@ -93,7 +93,9 @@ echo trigger right weapon 2 5 8 | ow2ds_tool send
 - `monitor` shows the controller's input as you press buttons and move sticks.
 - `send` reads command lines from standard input and sends them on. The example above gives the right trigger a click. Command lines are described in [architecture.md](architecture.md#the-pipe-protocol).
 - `haptics-test` plays a 5-second pattern on the actuators (60 Hz left, right, both, then a sweep) through the same path the game uses, and reports what it sent.
-- `haptics-capture` captures the default output device for 10 seconds and prints the haptic level it would produce; play some sound while it runs.
+- `haptics-capture [seconds]` captures the default output device (60 seconds by default) and prints, every second, the level before the gate, the level after it and how long the gate was open. Play a video or the game while it runs to tune the `[haptics]` keys.
+- `haptics-file <file.wav>` runs a recording (16-bit or float, 48 kHz or another multiple of 3 kHz) through the whole chain to the controller, printing the gate per second first.
+- While the game runs, `echo haptics gain 80 | ow2ds_tool pipe` changes the strength live; `haptics pause` and `haptics resume` silence and restore the sound-derived part.
 - `pipe` is another subcommand; run `ow2ds_tool` with no arguments for its usage.
 
 If `list` shows nothing, fix that before starting the game (see Troubleshooting).
@@ -117,13 +119,43 @@ If `list` shows nothing, fix that before starting the game (see Troubleshooting)
 | `[triggers]` | `strength_scale` | `1.0` | Multiplier on trigger effect strength, `0.0` to `1.0`. |
 | `[haptics]` | `mode` | `audio` | `audio`: the controller's actuators play the game's low-frequency sound plus its rumble, as DSX's audio-to-haptics does. `classic`: emulated rumble motors only. `off`: no rumble at all. |
 | `[haptics]` | `source` | `process` | Where the sound comes from in audio mode: `process` (this game only; needs Windows 10 build 20348 or later, and falls back to `endpoint` by itself), `endpoint` (everything playing on the default output device), or `none` (rumble only). |
-| `[haptics]` | `gain` | `1.0` | Strength of the sound in the actuators, `0.0` to `4.0`. |
-| `[haptics]` | `lowpass_hz` | `200` | Sound above this frequency is not felt, `40` to `1000`. |
+| `[haptics]` | `gain` | `0.5` | Strength of the sound in the actuators, `0.0` to `4.0`. |
+| `[haptics]` | `lowpass_hz` | `150` | Sound above this frequency is not felt, `40` to `1000`. |
 | `[haptics]` | `rumble_mix` | `1.0` | Strength of the game's own rumble in the actuators in audio mode, `0.0` to `2.0`. |
 | `[haptics]` | `rumble_low_hz` | `70` | Frequency standing in for the heavy rumble motor in audio mode, `20` to `500`. |
 | `[haptics]` | `rumble_high_hz` | `180` | Frequency standing in for the light rumble motor in audio mode, `20` to `500`. |
 
-Audio haptics over Bluetooth use a report format documented by the community (the SAxense and DualSenseY-v2 projects), not by Sony. It may not work on every controller firmware. If the stream fails, the DLL falls back to classic rumble and says so in `ow2ds.log`; set `mode = classic` to skip it. Over USB, the haptics play through the controller's own audio device (its speaker and headphone channels stay silent).
+The keys below decide which sounds reach the actuators. The defaults let through sudden hits and hold down steady sound (music, ambience, speech) and steady beats; raise `sustain` to feel steady sound such as engines, or set `gate = off` to feel everything as before.
+
+| Section | Key | Default | Meaning |
+|---|---|---|---|
+| `[haptics]` | `gate` | `on` | `off` sends a filtered copy of all sound, without the onset gate, beat lock, fatigue limit or ducking. |
+| `[haptics]` | `highpass_hz` | `25` | Removes sub-audible thump below this, `0` to `200` (`0`: off). |
+| `[haptics]` | `lowpass_order` | `4` | Steepness of the low-pass: `2` or `4`. |
+| `[haptics]` | `ceiling` | `0.5` | Largest share of full strength the sound may use, `0.05` to `1`; the rest is kept for the game's rumble. Not applied with `gate = off`. |
+| `[haptics]` | `sustain` | `0` | How much steady sound passes, `0` to `1`. |
+| `[haptics]` | `onset_range` | `1` | How sharp a jump must be to pass in full, `0.1` to `10`: larger needs a bigger jump. |
+| `[haptics]` | `fast_attack_ms`, `fast_release_ms` | `1`, `80` | The fast level follower. |
+| `[haptics]` | `slow_attack_ms`, `slow_release_ms` | `150`, `1200` | The slow level follower that steady sound is measured against. |
+| `[haptics]` | `gate_open_dbfs` | `-34` | Quieter sound never passes, `-80` to `0`. |
+| `[haptics]` | `gate_relative_db` | `-20` | Sound this far under the recent peak never passes, `-60` to `0`. |
+| `[haptics]` | `gate_hysteresis_db`, `gate_hold_ms` | `6`, `50` | How far under the threshold the gate shuts, and how long it holds first. |
+| `[haptics]` | `peak_window_s` | `10` | How slowly the recent peak used by `gate_relative_db` falls (a time constant in seconds), `0.5` to `60`. |
+| `[haptics]` | `gate_attack_ms`, `gate_release_ms` | `1`, `80` | Smoothing of the gate's gain, so it never clicks. |
+| `[haptics]` | `beat_lock` | `on` | Holds down hits that repeat at a steady musical tempo, such as a kick drum. |
+| `[haptics]` | `beat_min_interval_s`, `beat_max_interval_s` | `0.25`, `1.5` | The tempo range treated as music (240 to 40 beats a minute). Faster repeats, such as automatic fire, pass. |
+| `[haptics]` | `beat_tolerance`, `beat_count` | `0.15`, `3` | How regular, and for how many intervals, before a beat is locked. |
+| `[haptics]` | `beat_suppression` | `1` | How much of a locked beat is removed, `0` to `1`. |
+| `[haptics]` | `fatigue_threshold`, `fatigue_db` | `0.35`, `4` | After a long strong stretch (10 s average above this share of `ceiling`) the sound drops by this many dB. |
+| `[haptics]` | `fatigue_window_s`, `fatigue_attack_s`, `fatigue_release_s` | `10`, `1`, `5` | The fatigue limiter's timing. |
+| `[haptics]` | `duck_db`, `duck_attack_ms`, `duck_release_ms` | `9`, `5`, `150` | While the game's own rumble plays, the sound drops by this much. |
+| `[haptics]` | `pause_fade_ms` | `50` | Fade for the pipe's `haptics pause` and `haptics resume`. |
+
+To get the T14 behaviour back: `gate = off`, `highpass_hz = 0`, `lowpass_order = 2`, `lowpass_hz = 200`, `gain = 1.0`.
+
+The rumble carriers (`rumble_low_hz`, `rumble_high_hz`) are our choice; published suggestions disagree and none was measured (see architecture.md).
+
+Audio haptics over Bluetooth use a report format documented by the community (the SAxense and DualSenseY-v2 projects), not by Sony. It has worked on the owner's controller; it may not work on every controller firmware. If the stream fails, the DLL falls back to classic rumble and says so in `ow2ds.log`; set `mode = classic` to skip it. Over USB, the haptics play through the controller's own audio device (its speaker and headphone channels stay silent).
 
 The game has its own settings for adaptive triggers, light bar and rumble (`bControllerAdaptiveTriggersEnabled`, `bControllerLightBarEnabled`, `bControllerRumbleEnabled` in its `GameUserSettings.ini`). If a feature does nothing, check those too.
 

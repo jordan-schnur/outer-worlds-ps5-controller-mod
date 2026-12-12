@@ -9,12 +9,12 @@ namespace {
 constexpr double kPi = 3.14159265358979323846;
 constexpr float kKnee = 0.5f;
 
-int decimation_factor(double input_rate) {
+}  // namespace
+
+int haptics_decimation_factor(double input_rate) {
     const long f = std::lround(input_rate / kHapticsRate);
     return f < 1 ? 1 : static_cast<int>(f);
 }
-
-}  // namespace
 
 Biquad Biquad::lowpass(double cutoff_hz, double sample_rate, double q) {
     Biquad b;
@@ -37,6 +37,20 @@ float Biquad::process(float x) {
     y2_ = y1_;
     y1_ = y;
     return static_cast<float>(y);
+}
+
+Biquad Biquad::highpass(double cutoff_hz, double sample_rate, double q) {
+    Biquad b;
+    const double w0 = 2.0 * kPi * cutoff_hz / sample_rate;
+    const double cw = std::cos(w0);
+    const double alpha = std::sin(w0) / (2.0 * q);
+    const double a0 = 1.0 + alpha;
+    b.b0_ = (1.0 + cw) / 2.0 / a0;
+    b.b1_ = -(1.0 + cw) / a0;
+    b.b2_ = b.b0_;
+    b.a1_ = -2.0 * cw / a0;
+    b.a2_ = (1.0 - alpha) / a0;
+    return b;
 }
 
 void Biquad::reset() { x1_ = x2_ = y1_ = y2_ = 0.0; }
@@ -127,33 +141,6 @@ bool haptics_input_rate_supported(double rate) {
     if (!(rate >= kHapticsRate)) return false;
     const double factor = rate / kHapticsRate;
     return factor == std::floor(factor);
-}
-
-AudioHapticsProcessor::AudioHapticsProcessor(double input_rate, float gain, float lowpass_hz)
-    : dc_left_(input_rate),
-      dc_right_(input_rate),
-      lp_left_(Biquad::lowpass(lowpass_hz, input_rate)),
-      lp_right_(Biquad::lowpass(lowpass_hz, input_rate)),
-      decimator_(decimation_factor(input_rate)),
-      gain_(gain),
-      output_rate_(input_rate / decimation_factor(input_rate)) {}
-
-void AudioHapticsProcessor::process(std::span<const StereoFrame> in,
-                                    std::vector<StereoFrame>& out) {
-    scratch_.clear();
-    scratch_.reserve(in.size());
-    for (const StereoFrame& f : in) {
-        const float l = std::isfinite(f.left) ? f.left : 0.0f;
-        const float r = std::isfinite(f.right) ? f.right : 0.0f;
-        scratch_.push_back({lp_left_.process(dc_left_.process(l)),
-                            lp_right_.process(dc_right_.process(r))});
-    }
-    const std::size_t first = out.size();
-    decimator_.process(scratch_, out);
-    for (std::size_t i = first; i < out.size(); ++i) {
-        out[i].left *= gain_;
-        out[i].right *= gain_;
-    }
 }
 
 StereoFrame mix_haptics(StereoFrame audio, StereoFrame rumble, float rumble_mix) {

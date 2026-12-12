@@ -2,6 +2,8 @@
 
 #include "win_util.h"
 
+#include "ow2ds/haptics_gate.h"
+
 #include <objbase.h>
 #include <audioclient.h>
 #include <mmdeviceapi.h>
@@ -386,8 +388,8 @@ void AudioCapture::capture(CaptureStream& s, const char* name, bool verbose) {
                   s.is_float ? "float" : "16-bit", s.event != nullptr ? "" : ", polled");
     if (verbose) report_(text);
 
-    AudioHapticsProcessor processor(f.nSamplesPerSec, shared_.config.haptics_gain,
-                                    shared_.config.haptics_lowpass_hz);
+    AudioHapticsProcessor processor(f.nSamplesPerSec, shared_.config.haptics_lowpass_hz,
+                                    shared_.config.haptics);
     std::vector<StereoFrame> in;
     std::vector<StereoFrame> out;
     std::vector<float> channel_values(f.nChannels);
@@ -431,6 +433,11 @@ void AudioCapture::capture(CaptureStream& s, const char* name, bool verbose) {
             out.clear();
             processor.process(in, out);
             shared_.ring.push(out);
+            const HapticsGateStats stats = processor.take_stats();
+            HapticsShared::note_max(shared_.raw_peak_bits, stats.raw_peak);
+            HapticsShared::note_max(shared_.gated_peak_bits, stats.gated_peak);
+            shared_.gate_open_frames.fetch_add(stats.open_frames, std::memory_order_relaxed);
+            shared_.gate_frames.fetch_add(stats.frames, std::memory_order_relaxed);
             hr = s.capture->GetNextPacketSize(&packet);
         }
         if (FAILED(hr)) {

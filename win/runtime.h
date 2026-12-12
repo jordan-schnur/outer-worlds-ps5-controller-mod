@@ -136,7 +136,6 @@ private:
     // Worker only: bases for the status line's differences.
     std::uint64_t haptics_sent_base_ = 0;
     std::uint64_t haptics_failures_base_ = 0;
-    std::uint64_t haptics_underruns_base_ = 0;
 };
 
 }  // namespace ow2ds::win

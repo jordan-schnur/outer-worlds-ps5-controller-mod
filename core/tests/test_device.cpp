@@ -517,3 +517,31 @@ TEST_CASE("device: the final report restores classic rumble flags") {
     OutputState want = default_output(test_config());
     CHECK(d.final_report() == build_output_report(Connection::Usb, want, 0));
 }
+
+TEST_CASE("device: haptics pause, resume, gain, and reset resumes") {
+    Device d(test_config());
+    CHECK_FALSE(d.haptics_paused());
+    CHECK_FALSE(d.haptics_gain_override());
+    d.apply(HapticsPauseCommand{true}, 0.0);
+    CHECK(d.haptics_paused());
+    d.apply(HapticsPauseCommand{false}, 0.0);
+    CHECK_FALSE(d.haptics_paused());
+
+    d.apply(HapticsGainCommand{150}, 0.0);
+    REQUIRE(d.haptics_gain_override());
+    CHECK(*d.haptics_gain_override() == doctest::Approx(1.5f));
+
+    d.apply(HapticsPauseCommand{true}, 0.0);
+    d.apply(ResetCommand{}, 1.0);
+    CHECK_FALSE(d.haptics_paused());
+    CHECK(*d.haptics_gain_override() == doctest::Approx(1.5f));  // reset leaves tuning alone
+
+    d.apply(HapticsPauseCommand{true}, 2.0);
+    d.client_disconnected(3.0);
+    CHECK_FALSE(d.haptics_paused());  // a client that left cannot keep haptics paused
+
+    // Pausing the audio path never touches the game's rumble.
+    d.apply(HapticsPauseCommand{true}, 4.0);
+    d.set_rumble(Rumble{10, 20}, 4.0);
+    CHECK(d.effective_rumble(4.0).low == 10);
+}

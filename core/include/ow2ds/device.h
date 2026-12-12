@@ -88,6 +88,11 @@ public:
     // stream runs and clears it when the stream stops.
     void set_audio_haptics(bool on) noexcept { audio_haptics_ = on; }
     bool audio_haptics() const noexcept { return audio_haptics_; }
+    // From the pipe: whether the audio-derived haptics are paused, and the
+    // live strength that replaces [haptics] gain once one has been sent.
+    bool haptics_paused() const noexcept { return haptics_paused_; }
+    std::optional<float> haptics_gain_override() const noexcept { return haptics_gain_; }
+
     // The game's rumble after the timeout, whichever way it is delivered.
     Rumble effective_rumble(double now) const;
 
@@ -129,6 +134,8 @@ private:
     std::uint8_t player_leds_;
     MicLed mic_led_ = MicLed::Off;
     bool audio_haptics_ = false;
+    bool haptics_paused_ = false;
+    std::optional<float> haptics_gain_;
     Rumble rumble_{0, 0};
     double rumble_time_ = 0.0;
 

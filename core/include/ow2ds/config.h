@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ow2ds/haptics_tuning.h"
 #include "ow2ds/output_state.h"
 
 #include <cstdint>
@@ -24,12 +25,17 @@ struct Config {
     bool triggers_enabled = true;         // [triggers] enabled
     float trigger_strength_scale = 1.0f;  // [triggers] strength_scale, 0.0-1.0
     HapticsMode haptics_mode = HapticsMode::Audio;        // [haptics] mode
-    float haptics_gain = 1.0f;                            // [haptics] gain, 0.0-4.0
-    float haptics_lowpass_hz = 200.0f;                    // [haptics] lowpass_hz, 40-1000
+    // Strength of the audio path. Research 6.2 [8] starts at 0.7; 0.5 is
+    // ours, after the owner found the audio path too prominent.
+    float haptics_gain = 0.5f;                            // [haptics] gain, 0.0-4.0
+    // Research 6.2 [4]: 150 Hz keeps weapon and impact energy in the
+    // 40-100 Hz band that is felt, not heard.
+    float haptics_lowpass_hz = 150.0f;                    // [haptics] lowpass_hz, 40-1000
     float haptics_rumble_mix = 1.0f;                      // [haptics] rumble_mix, 0.0-2.0
     HapticsSource haptics_source = HapticsSource::Process;  // [haptics] source
     float haptics_rumble_low_hz = 70.0f;                  // [haptics] rumble_low_hz, 20-500
     float haptics_rumble_high_hz = 180.0f;                // [haptics] rumble_high_hz, 20-500
+    HapticsTuning haptics;                                // [haptics] the gate and the rest
 
     bool operator==(const Config&) const = default;
 };

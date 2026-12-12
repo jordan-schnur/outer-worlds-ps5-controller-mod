@@ -88,7 +88,7 @@ void serve(Runtime& runtime) {
             const DWORD error = GetLastError();
             if (!reported_failure) {
                 if (error == ERROR_ACCESS_DENIED) {
-                    log().write("pipe name already taken by another process; retrying every %lu s",
+                    log().write("pipe name in use (another process, or a client still closing); retrying every %lu s",
                                 kRetryMs / 1000);
                 } else {
                     log().write("cannot create the pipe (error %lu); retrying every %lu s", error,

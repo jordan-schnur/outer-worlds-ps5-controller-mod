@@ -43,7 +43,7 @@ local function melee_cls()
   local mm = F.class("Class /Script/Arkansas.MeleeMode", {}, wm)
   return F.class("BlueprintGeneratedClass /Game/Blueprints/WEAP/WeaponModes/MeleeMode_Light.MeleeMode_Light_C", {}, mm)
 end
-local weapon_cls = F.class("Class /Script/Arkansas.Weapon", { { "Name", "StructProperty" }, { "PrimaryMode", "ObjectProperty" } }, nil, { "IsReloading", "IsHolstered" })
+local weapon_cls = F.class("Class /Script/Arkansas.Weapon", { { "Name", "StructProperty" }, { "PrimaryMode", "ObjectProperty" } }, nil, { "IsReloading", "IsHolstered", "IsEmptyAndNeedsReload" })
 local equip_cls = F.class("Class /Script/Arkansas.EquipmentComponent", { { "EquippedWeapon", "ObjectProperty" }, { "EquippedGadget", "ObjectProperty" } }, nil, { "IsUsingNRayScanner", "IsGadgetActivated" })
 local health_cls = F.class("Class /Script/Arkansas.HealthComponent", {}, nil, { "GetStateOfBeing" })
 local ttd_cls = F.class("Class /Script/Arkansas.TacticalTimeDilationComponent", {}, nil, { "IsTTDActive" })
@@ -62,11 +62,12 @@ local NULL = F.object({}, { path = "None", cls = pc_cls, invalid = true })  -- a
 
 local function world(over)
   over = over or {}
-  local w = { reloading = false, holstered = false, state = 0, ttd = false, nray = false, gadget_active = false, paused = false, fire_mode = 4 }
+  local w = { reloading = false, holstered = false, empty = false, state = 0, ttd = false, nray = false, gadget_active = false, paused = false, fire_mode = 4 }
   w.weapon = obj("Weapon_PI_Standard_C /Game/Maps/L.L:PersistentLevel.Pawn.Inventory.Weapon_PI_Standard_C_0", weapon_cls, {
     Name = { StringTableID = 7, StringID = 99, StringTableName = "Items" },
     PrimaryMode = obj("FireMode_Handgun_C /Game/.../FireMode_Hndgn_C_0", over.mode_cls or mode_cls("FireMode_Handgun_C"), { FireMode = over.fire_mode or 4 }),
     IsReloading = function() return w.reloading end, IsHolstered = function() return w.holstered end,
+    IsEmptyAndNeedsReload = function() return w.empty end,
   })
   w.equip = obj("PlayerEquipmentComponent /Game/.../PlayerEquipment", equip_cls, {
     EquippedWeapon = (not over.no_weapon) and w.weapon or nil,
@@ -111,27 +112,37 @@ local function with_data(g, d) local data = g.data(); for k, v in pairs(d) do da
 do
   local w = world()
   local g = make(w)
-  local s = g.group_release()
-  H.eq(s.reloading, false, "not reloading"); H.eq(s.holstered, false, "not holstered"); H.eq(s.dead, false, "healthy"); H.eq(s.paused, false, "not paused (PauserPlayerState null)")
-  w.reloading, w.holstered, w.state = true, true, 4
-  w.ws = obj("IndianaWorldSettings /x", ws_cls, { PauserPlayerState = obj("PlayerState /x", F.class("Class /Script/Engine.PlayerState", {}), {}) })
-  w.ue.FindAllOf = function(c) if c == "IndianaWorldSettings" then return { w.ws } end return {} end
-  s = g.group_release()
-  H.eq(s.reloading, true, "reloading"); H.eq(s.holstered, true, "holstered"); H.eq(s.dead, true, "Dead"); H.eq(s.paused, true, "a pauser means paused")
-  w.state = 2; H.eq(g.group_release().dead, true, "Downed counts as dead"); w.state = 1; H.eq(g.group_release().dead, false, "GoingDown does not")
+  local s = g.group_release((g.controller()))
+  H.eq(s.reloading, false, "not reloading"); H.eq(s.holstered, false, "not holstered"); H.eq(s.dead, false, "healthy"); H.eq(s.empty, false, "magazine not empty"); H.eq(s.paused, nil, "pause is not read")
+  w.reloading, w.holstered, w.state, w.empty = true, true, 4, true
+  s = g.group_release((g.controller()))
+  H.eq(s.reloading, true, "reloading"); H.eq(s.holstered, true, "holstered"); H.eq(s.dead, true, "Dead"); H.eq(s.empty, true, "IsEmptyAndNeedsReload")
+  w.state = 2; H.eq(g.group_release((g.controller())).dead, true, "Downed counts as dead"); w.state = 1; H.eq(g.group_release((g.controller())).dead, false, "GoingDown does not")
   local ids = crumb_ids()
   local seen = {}; for _, id in ipairs(ids) do seen[id] = true end
-  for _, id in ipairs{ "release.world", "release.pauser", "player.pc", "player.pawn", "player.equip", "player.weapon", "release.reloading", "release.holstered", "release.health", "release.state" } do
+  for _, id in ipairs{ "release.empty", "player.pcname", "player.pc", "player.pawn", "player.equip", "player.weapon", "release.reloading", "release.holstered", "release.health", "release.state" } do
     H.truthy(seen[id], "breadcrumb written before step " .. id)
   end
+  -- the world settings are never looked up: FindAllOf on a world-owned class crashed a level load
+  local asked_for_world_settings = false
+  local wq = world(); local old = wq.ue.FindAllOf
+  wq.ue.FindAllOf = function(c) if c == "IndianaWorldSettings" then asked_for_world_settings = true end return old(c) end
+  local gq = make(wq); gq.group_release((gq.controller())); gq.group_weapon((gq.controller())); gq.group_lightbar((gq.controller()))
+  H.eq(asked_for_world_settings, false, "no FindAllOf of the world settings class")
+  local ids_q = {}; for _, id in ipairs(crumb_ids()) do ids_q[id] = true end
+  H.eq(ids_q["release.pauser"], nil, "no pause step exists")
+  -- the controller: its full name is its identity, found once and handed to the groups
+  local pcx, idx = gq.controller()
+  H.eq(pcx, wq.pc, "controller found"); H.truthy(idx and idx:find("IndianaPlayerController_BP_C", 1, true), "identity is its full name")
+  H.eq(select("#", make(world{ no_pc = true }).controller()), 1, "no controller: nil")
   -- no player: nothing held
   local w2 = world{ no_pc = true }
   local g2 = make(w2)
-  local s2 = g2.group_release()
+  local s2 = g2.group_release((g2.controller()))
   H.eq(s2.reloading, false, "no player: not reloading"); H.eq(s2.dead, false, "no player: not dead")
   -- no weapon: not reloading, not holstered
   local w3 = world{ no_weapon = true }
-  local s3 = make(w3).group_release()
+  local s3 = (function() local gg = make(w3); return gg.group_release((gg.controller())) end)()
   H.eq(s3.reloading, false, "no weapon: not reloading"); H.eq(s3.holstered, false, "no weapon: not holstered")
 end
 
@@ -139,32 +150,32 @@ end
 do
   local w = world()
   local g = make(w)
-  local s = g.group_weapon()
+  local s = g.group_weapon((g.controller()))
   H.eq(s.weapon_known, true, "known"); H.eq(s.weapon.fire, nil, "no data loaded: no profile")
   H.truthy(logged("waiting on data"), "logs that triggers wait on data")
   with_data(g, { triggers = trig })
   w.weapon_name = nil
   -- the weapon's Name is a custom key in this fixture, so it wins
-  s = g.group_weapon()
+  s = g.group_weapon((g.controller()))
   H.eq(s.weapon.fire, P_CUSTOM, "custom entry by FLocString wins")
   -- a weapon without a custom entry: EFireMode.SemiAutomatic (4) -> SemiAutomatic -> common[5]
   local w2 = world(); w2.weapon = obj("Weapon_X_C /x", weapon_cls, { Name = { StringTableID = 1, StringID = 1, StringTableName = "Other" }, PrimaryMode = obj("m", mode_cls("FireMode_LongGun_C"), { FireMode = 4 }) })
   w2.equip = obj("PlayerEquipmentComponent /x", equip_cls, { EquippedWeapon = w2.weapon })
   w2.pawn = obj("Pawn /x", pawn_cls, { EquipmentComponent = w2.equip }); w2.pc = obj("PC /x", pc_cls, { Pawn = w2.pawn })
   local g2 = make(w2); with_data(g2, { triggers = trig })
-  s = g2.group_weapon()
+  s = g2.group_weapon((g2.controller()))
   H.eq(s.weapon.fire, P_SEMI, "SemiAutomatic main profile for the right trigger"); H.eq(s.weapon.aim, P_AIM, "alternative profile for the left trigger")
   H.eq(s.weapon.id, "Weapon_X_C /x", "weapon id is its full name")
   -- melee
   local w3 = world(); w3.weapon = obj("Weapon_Blade_C /x", weapon_cls, { Name = { StringTableID = 2, StringID = 2, StringTableName = "Other" }, PrimaryMode = obj("m", melee_cls(), {}) })
   w3.equip = obj("E /x", equip_cls, { EquippedWeapon = w3.weapon }); w3.pawn = obj("Pawn /x", pawn_cls, { EquipmentComponent = w3.equip }); w3.pc = obj("PC /x", pc_cls, { Pawn = w3.pawn })
   local g3 = make(w3); with_data(g3, { triggers = trig })
-  s = g3.group_weapon()
+  s = g3.group_weapon((g3.controller()))
   H.eq(s.weapon.fire, P_AIM, "a melee mode object maps to the Melee entry (common[1])")
   -- no weapon: known, nothing equipped
-  s = make(world{ no_weapon = true }).group_weapon()
+  s = (function() local gg = make(world{ no_weapon = true }); return gg.group_weapon((gg.controller())) end)()
   H.eq(s.weapon_known, true, "no weapon is a known state"); H.eq(s.weapon, nil, "nothing equipped")
-  s = make(world{ no_pc = true }).group_weapon()
+  s = (function() local gg = make(world{ no_pc = true }); return gg.group_weapon((gg.controller())) end)()
   H.eq(s.weapon, nil, "no player controller: nothing equipped")
   local seen = {}; for _, id in ipairs(crumb_ids()) do seen[id] = true end
 end
@@ -175,13 +186,13 @@ do
   local g = make(w)
   local states = { TacticleTimeDilation = { PresentationEffect = 1 }, NRayScanner = { PresentationEffect = 0 }, ShieldProjector = { PresentationEffect = 0 } }
   with_data(g, { lightbar = { states = states, damage = {} } })
-  H.eq(next(g.group_lightbar().bars), nil, "nothing active")
-  w.ttd = true; H.eq(g.group_lightbar().bars.TacticleTimeDilation, states.TacticleTimeDilation, "time dilation")
-  w.ttd, w.nray, w.gadget_active = false, true, true; local b = g.group_lightbar().bars
+  H.eq(next(g.group_lightbar((g.controller())).bars), nil, "nothing active")
+  w.ttd = true; H.eq(g.group_lightbar((g.controller())).bars.TacticleTimeDilation, states.TacticleTimeDilation, "time dilation")
+  w.ttd, w.nray, w.gadget_active = false, true, true; local b = g.group_lightbar((g.controller())).bars
   H.eq(b.NRayScanner, states.NRayScanner, "N-ray scanner"); H.eq(b.ShieldProjector, nil, "not the shield while the scanner is active")
-  w.nray = false; H.eq(g.group_lightbar().bars.ShieldProjector, states.ShieldProjector, "an active gadget whose class is the shield gadget")
-  w.gadget_active = false; H.eq(next(g.group_lightbar().bars), nil, "inactive again")
-  H.eq(next(make(world{ no_pc = true }).group_lightbar().bars), nil, "no player")
+  w.nray = false; H.eq(g.group_lightbar((g.controller())).bars.ShieldProjector, states.ShieldProjector, "an active gadget whose class is the shield gadget")
+  w.gadget_active = false; H.eq(next(g.group_lightbar((g.controller())).bars), nil, "inactive again")
+  H.eq(next((function() local gg = make(world{ no_pc = true }); return gg.group_lightbar((gg.controller())) end)().bars), nil, "no player")
 end
 
 -- 4. denylist: a step that killed a previous run is skipped and nothing else is -------------------------------
@@ -192,11 +203,11 @@ do
   local w2 = world(); w2.weapon = obj("Weapon_X_C /x", weapon_cls, { Name = { StringTableID = 1, StringID = 1, StringTableName = "Other" }, PrimaryMode = obj("m", mode_cls("FireMode_LongGun_C"), { FireMode = 4 }) })
   w2.equip = obj("E /x", equip_cls, { EquippedWeapon = w2.weapon }); w2.pawn = obj("Pawn /x", pawn_cls, { EquipmentComponent = w2.equip }); w2.pc = obj("PC /x", pc_cls, { Pawn = w2.pawn })
   local g2 = make(w2, "weapon.firemode\n"); with_data(g2, { triggers = trig })
-  local s = g2.group_weapon()
+  local s = g2.group_weapon((g2.controller()))
   H.eq(s.weapon.fire, nil, "FireMode is never read when its step is denied, so no profile")
   H.truthy(s.weapon.id ~= nil, "the other steps still ran")
   local w3 = world(); local g3 = make(w3, "release.reloading\n")
-  local r = g3.group_release()
+  local r = g3.group_release((g3.controller()))
   H.eq(r.reloading, nil, "a denied step reports nothing"); H.eq(r.holstered, false, "its neighbours still run")
 end
 
@@ -229,7 +240,7 @@ do
   local function counting(o) return setmetatable({}, { __index = function(_, k) reads = reads + 1; return o[k] end }) end
   local struct = function(t) return t end
   local function map(entries) return { ForEach = function(self, cb) for _, e in ipairs(entries) do if cb(e[1], e[2]) then return end end end } end
-  local weapon_profiles = { MainFireProfile = { ProfileType = 4, WeaponStartPos = 3, WeaponEndPos = 5, WeaponStrength = 4, Priority = 1, MultiPosFBStrengths = { Value = 2 } }, AlternativeFireProfile = { ProfileType = 2, FeedbackPosition = 3, FeedbackStrength = 1 } }
+  local weapon_profiles = { MainFireProfile = { ProfileType = 4, WeaponStartPos = 3, WeaponEndPos = 5, WeaponStrength = 4, Priority = 1 }, AlternativeFireProfile = { ProfileType = 2, FeedbackPosition = 3, FeedbackStrength = 1 } }
   local asset_cls = F.class("Class /Script/ArkansasAdaptiveTriggers.AdaptiveTriggerDataAsset", { { "CommonWeaponTriggerProfiles", "MapProperty" }, { "CustomWeaponTriggerProfiles", "MapProperty" } })
   local asset = F.object({
     CommonWeaponTriggerProfiles = map{ { { get = function() return 5 end }, { get = function() return weapon_profiles end } } },
@@ -264,13 +275,13 @@ do
   H.list_eq(loads, { "/Game/Data/Profiles.Profiles", "/Game/Data/LB.LB" }, "LoadAsset called with the soft paths from the settings default objects")
   H.eq(#fresh, 2, "both loaded")
   H.eq(data.triggers.common.SemiAutomatic.main.WeaponStartPos, 3, "numeric key 5 is SemiAutomatic; profile fields converted")
-  H.eq(data.triggers.common.SemiAutomatic.main.MultiPosFBStrengths.Value, 2, "nested multi-position struct")
+  H.eq(data.triggers.common.SemiAutomatic.main.Priority, 1, "Priority converted")
   H.eq(data.triggers.common.SemiAutomatic.alt.FeedbackPosition, 3, "alternative profile")
-  H.truthy(data.triggers.custom["Items/7:99"], "custom entry keyed by the FLocString")
+  H.truthy(data.triggers.custom["7:99"], "custom entry keyed by the FLocString")
   H.eq(data.lightbar.default[2], 6, "default colour"); H.eq(data.lightbar.states.MedKit.BaseColour.G, 255, "state 1 is MedKit"); H.eq(data.lightbar.damage[3][1], 255, "damage colour")
   local after_load = reads
   H.truthy(after_load > 0, "the assets were read during the load")
-  for _ = 1, 5 do g.load_data(); g.group_weapon(); g.group_lightbar() end
+  for _ = 1, 5 do g.load_data(); g.group_weapon((g.controller())); g.group_lightbar((g.controller())) end
   H.eq(reads, after_load, "the asset objects are never touched again after the load")
   local convert_crumbs = 0
   for _, id in ipairs(crumb_ids()) do if id:find("data.triggers.convert", 1, true) then convert_crumbs = convert_crumbs + 1 end end
@@ -295,20 +306,47 @@ end
 -- 7. no handle survives a poll: a new weapon is picked up from scratch -------------------------------------------------
 do
   local w = world(); local g = make(w); with_data(g, { triggers = trig })
-  local first = g.group_weapon().weapon.id
+  local first = g.group_weapon((g.controller())).weapon.id
   w.equip = obj("PlayerEquipmentComponent /y", equip_cls, { EquippedWeapon = obj("Weapon_Other_C /y", weapon_cls, { Name = { StringTableID = 3, StringID = 3, StringTableName = "Items" }, PrimaryMode = obj("m", mode_cls("FireMode_HeavyWeapon_C"), { FireMode = 1 }) }) })
   w.pawn = obj("Pawn /y", pawn_cls, { EquipmentComponent = w.equip }); w.pc = obj("PC /y", pc_cls, { Pawn = w.pawn })
-  local second = g.group_weapon().weapon.id
+  local second = g.group_weapon((g.controller())).weapon.id
   H.truthy(first ~= second, "the new weapon is read on the next poll, not a cached one")
+end
+
+-- 7b. the load is logged whichever way it goes; a path that resolves is used even if the class search misses it
+do
+  local asset_cls = F.class("Class /Script/ArkansasAdaptiveTriggers.AdaptiveTriggerDataAsset", { { "CommonWeaponTriggerProfiles", "MapProperty" } })
+  local asset = F.object({ CommonWeaponTriggerProfiles = { ForEach = function(self, cb) cb({ get = function() return 5 end }, { get = function() return { MainFireProfile = { ProfileType = 4 } } end }) end } },
+    { path = "AdaptiveTriggerDataAsset /Game/Blueprints/Player/ForceFeedback/AdaptiveTriggers/AdaptiveTriggerProfiles.AdaptiveTriggerProfiles", cls = asset_cls })
+  local ASSET = "/Game/Blueprints/Player/ForceFeedback/AdaptiveTriggers/AdaptiveTriggerProfiles.AdaptiveTriggerProfiles"
+  local loaded = false
+  local ue = {
+    StaticFindObject = function(p) if p == ASSET and loaded then return asset end end,
+    LoadAsset = function() loaded = true end,
+    FindAllOf = function() return {} end,   -- the class search does not see it
+  }
+  local g = make({ ue = ue })
+  local _, fresh = g.load_data()
+  H.eq(fresh[1], "triggers", "loaded through the object the exact path returned")
+  H.truthy(logged("sees 0 object(s)") and logged("StaticFindObject(path) found it"), "class count and path lookup logged after the load")
+  H.truthy(logged("using the object StaticFindObject returned"), "and which object was used")
+  -- nothing found at all: logged as such
+  local g2 = make({ ue = { StaticFindObject = function() end, LoadAsset = function() end, FindAllOf = function() return {} end } })
+  g2.load_data()
+  H.truthy(logged("sees 0 object(s)") and logged("returned nothing"), "a load that did nothing is logged")
+  -- weapon change: why no profiles
+  local w = world(); local g3 = make(w); with_data(g3, { triggers = datatables.triggers{ common = {}, custom = {} } })
+  g3.group_weapon((g3.controller()))
+  H.truthy(logged("no profiles: custom table (0 entries) has no key 7:99") and logged("common table (0 entries) has no entry for mode SemiAutomatic"), "the log says exactly why nothing matched")
 end
 
 -- 8. the same access has the same step id in every group, so one crash denies it everywhere -------------------------------
 do
   local w = world(); local g = make(w, "player.pawn\n"); with_data(g, { triggers = trig, lightbar = { states = { TacticleTimeDilation = {} }, damage = {} } })
   w.ttd = true
-  H.eq(g.group_weapon().weapon, nil, "weapon group: no pawn read")
-  H.eq(next(g.group_lightbar().bars), nil, "light bar group: no pawn read")
-  H.eq(g.group_release().reloading, false, "release group: no pawn read, so it assumes nothing is happening")
+  H.eq(g.group_weapon((g.controller())).weapon, nil, "weapon group: no pawn read")
+  H.eq(next(g.group_lightbar((g.controller())).bars), nil, "light bar group: no pawn read")
+  H.eq(g.group_release((g.controller())).reloading, false, "release group: no pawn read, so it assumes nothing is happening")
 end
 
 -- 9. load attempts are capped per asset ----------------------------------------------------

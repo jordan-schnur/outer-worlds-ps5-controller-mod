@@ -1,5 +1,5 @@
 -- Turns the game's FAdaptiveTriggerProfile (already copied into a plain Lua table) into one
--- protocol line. Fields and ranges: D11AdaptiveTriggers.hpp. Pure: no UE4SS calls.
+-- protocol line. Fields and ranges: D11AdaptiveTriggers.hpp and the extracted asset. Pure: no UE4SS calls.
 local modes = require("ow2ds.modes")
 
 local M = {}
@@ -20,14 +20,19 @@ local function raw(v)
   return v
 end
 
--- FClampedMultiPositionValue holds one int32 for all ten zones. The game's struct may reach
--- us as the bare number or as { Value = n }.
+-- MultiPosFBStrengths and MultiPosVibeAmplitudes are fixed arrays of ten FClampedMultiPositionValue
+-- (the extracted asset has indices 0 to 9, each { Value = n }): one value per zone, in order. A list
+-- of ten numbers is expected, each either a number or { Value = n }; anything else is no effect.
+-- (How UE4SS would expose such a fixed-size array property in game is unknown, and not guessed here.)
 local function zones(v, hi)
-  if type(v) == "table" then v = v.Value end
-  local n = num(v, 0, hi)
-  if n == nil then return nil end
+  if type(v) ~= "table" then return nil end
   local out = {}
-  for i = 1, 10 do out[i] = n end
+  for i = 1, 10 do
+    local e = v[i]
+    if type(e) == "table" then e = e.Value end
+    out[i] = num(e, 0, hi)
+    if out[i] == nil then return nil end
+  end
   return out
 end
 

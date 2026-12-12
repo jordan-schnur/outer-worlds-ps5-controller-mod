@@ -68,7 +68,10 @@ run({ FindFirstOf = function() return nil end, FindAllOf = function() return nil
 H.eq(env.raised, nil, "loads with nothing found"); H.truthy(env.loop, "registers the poll loop")
 H.truthy(pcall(ticks, 200), "ticks without raising")
 H.eq(#lines(), 0, "no lines written when nothing is found")
-for _, s in ipairs(env.printed) do H.eq(s:find("warn:") or s:find("error:"), nil, "quiet: " .. s) end
+for _, s in ipairs(env.printed) do
+  -- the one deliberate warning: there is no data file and in-game loading is off
+  if not s:find("no data source", 1, true) then H.eq(s:find("warn:") or s:find("error:"), nil, "quiet: " .. s) end
+end
 H.eq(crumb(), "idle", "the breadcrumb ends idle")
 
 -- 2. bare stubs, then every function raising ---------------------------------------------------------------------------------
@@ -88,64 +91,65 @@ do
   H.eq(env.files[report_dir .. "ow2ds_denylist.txt"], "weapon.firemode\n", "and the step is on the persisted denylist")
 end
 
--- 4. a world with a player, a weapon and data ------------------------------------------------------------------------------------
+-- 4. a world with a player, a weapon, and data from the local file ---------------------------------------------------------------
+local DATA_FILE = [[
+return { format = 1,
+  triggers = { common = { [5] = { MainFireProfile = { ProfileType = 4, WeaponStartPos = 4, WeaponEndPos = 6, WeaponStrength = 6 },
+                                  AlternativeFireProfile = { ProfileType = 2, FeedbackPosition = 3, FeedbackStrength = 2 } } }, custom = {} },
+  lightbar = { DefaultColour = { R = 9, G = 8, B = 7 }, LightBarStates = {} } }
+]]
 local function world()
-  local w = { reloading = false, paused = false }
+  local w = { reloading = false, empty = false }
   local wm = F.class("Class /Script/Arkansas.WeaponMode", {})
   local fm = F.class("Class /Script/Arkansas.FireMode", { { "FireMode", "EnumProperty" } }, F.class("Class /Script/Arkansas.RangedMode", {}, wm))
   local mode_cls = F.class("BlueprintGeneratedClass /Game/FireMode_Handgun.FireMode_Handgun_C", {}, fm)
-  local weapon_cls = F.class("Class /Script/Arkansas.Weapon", { { "Name", "StructProperty" }, { "PrimaryMode", "ObjectProperty" } }, nil, { "IsReloading", "IsHolstered" })
+  local weapon_cls = F.class("Class /Script/Arkansas.Weapon", { { "Name", "StructProperty" }, { "PrimaryMode", "ObjectProperty" } }, nil, { "IsReloading", "IsHolstered", "IsEmptyAndNeedsReload" })
   local equip_cls = F.class("Class /Script/Arkansas.EquipmentComponent", { { "EquippedWeapon", "ObjectProperty" } }, nil, { "IsUsingNRayScanner", "IsGadgetActivated" })
   local pawn_cls = F.class("Class /Game/Pawn.Pawn_C", { { "EquipmentComponent", "ObjectProperty" } })
   local pc_cls = F.class("Class /Game/PC.PC_C", { { "Pawn", "ObjectProperty" } })
-  local ws_cls = F.class("Class /Script/Arkansas.IndianaWorldSettings", { { "PauserPlayerState", "ObjectProperty" } })
-  local null = F.object({}, { path = "None", cls = pc_cls, invalid = true })
-  w.weapon = F.object({ Name = { StringTableID = 1, StringID = 1, StringTableName = "x" }, PrimaryMode = F.object({ FireMode = 4 }, { path = "FireMode_Handgun_C /m", cls = mode_cls }),
-    IsReloading = function() return w.reloading end, IsHolstered = function() return false end }, { path = "Weapon_PI_C /w", cls = weapon_cls })
-  w.pc = F.object({ Pawn = F.object({ EquipmentComponent = F.object({ EquippedWeapon = w.weapon }, { path = "Eq /e", cls = equip_cls }) }, { path = "Pawn /p", cls = pawn_cls }) }, { path = "PC /pc", cls = pc_cls })
-  w.pauser = F.object({}, { path = "PlayerState /ps", cls = F.class("Class /Script/Engine.PlayerState", {}) })
-  w.ws = F.object({ PauserPlayerState = null }, { path = "IndianaWorldSettings /ws", cls = ws_cls })
-  -- the trigger asset, loaded by LoadAsset from the soft path on the settings default object
-  local map = function(entries) return { ForEach = function(self, cb) for _, e in ipairs(entries) do if cb(e[1], e[2]) then return end end end } end
-  local profiles = { MainFireProfile = { ProfileType = 4, WeaponStartPos = 4, WeaponEndPos = 6, WeaponStrength = 6 }, AlternativeFireProfile = { ProfileType = 2, FeedbackPosition = 3, FeedbackStrength = 2 } }
-  local asset_cls = F.class("Class /Script/ArkansasAdaptiveTriggers.AdaptiveTriggerDataAsset", { { "CommonWeaponTriggerProfiles", "MapProperty" }, { "CustomWeaponTriggerProfiles", "MapProperty" } })
-  local asset = F.object({ CommonWeaponTriggerProfiles = map{ { { get = function() return 5 end }, { get = function() return profiles end } } }, CustomWeaponTriggerProfiles = map{} }, { path = "AdaptiveTriggerDataAsset /Game/D/P.P", cls = asset_cls })
-  local settings = F.object({ AdaptiveTriggerData = { ToString = function() return "/Game/D/P.P" end, IsValid = function() return false end } }, { path = "s", cls = F.class("Class /x", { { "AdaptiveTriggerData", "SoftObjectProperty" } }) })
-  local loaded = false
-  w.loads = 0
+  w.weapon = F.object({ Name = { StringTableID = 1, StringID = 1, StringTableName = "None" }, PrimaryMode = F.object({ FireMode = 4 }, { path = "FireMode_Handgun_C /m", cls = mode_cls }),
+    IsReloading = function() return w.reloading end, IsHolstered = function() return false end, IsEmptyAndNeedsReload = function() return w.empty end },
+    { path = "Weapon_PI_C /w", cls = weapon_cls })
+  w.new_pc = function(name)
+    return F.object({ Pawn = F.object({ EquipmentComponent = F.object({ EquippedWeapon = w.weapon }, { path = "Eq /e", cls = equip_cls }) }, { path = "Pawn /p", cls = pawn_cls }) }, { path = name, cls = pc_cls })
+  end
+  w.pc = w.new_pc("IndianaPlayerController_BP_C /Game/Maps/L.L:PersistentLevel.PC_1")
+  w.pc_present = true
+  w.loads, w.find_all_calls, w.touched_world_settings = 0, 0, false
   w.ue = {
-    FindFirstOf = function(c) if c == "IndianaPlayerController" then return w.pc end end,
+    FindFirstOf = function(c) if c == "IndianaPlayerController" and w.pc_present then return w.pc end end,
     FindAllOf = function(c)
-      if c == "IndianaWorldSettings" then return { w.ws } end
-      if c == "AdaptiveTriggerDataAsset" and loaded then return { asset } end
+      w.find_all_calls = w.find_all_calls + 1
+      if c == "IndianaWorldSettings" then w.touched_world_settings = true end
       return {}
     end,
-    StaticFindObject = function(p) if p:find("Default__AdaptiveTriggerSettings", 1, true) then return settings end end,
-    LoadAsset = function(p) w.loads = w.loads + 1; loaded = true end,
+    StaticFindObject = function() end,
+    LoadAsset = function(p) w.loads = w.loads + 1 end,
   }
-  w.set_paused = function(v) w.ws = F.object({ PauserPlayerState = v and w.pauser or null }, { path = "IndianaWorldSettings /ws", cls = ws_cls }) end
   return w
 end
+local DATA_PATH_KEY = (arg[0]:match("^(.*)[/\\]") or ".") .. "/../OW2DualSense/Scripts/ow2ds_data.lua"
 
 do
   clock_now = 1000
   local w = world()
-  run(w.ue, { config = { probe = false, glyphs = false } })
+  run(w.ue, { config = { probe = false, glyphs = false }, files = { [DATA_PATH_KEY] = DATA_FILE } })
   H.eq(env.raised, nil, "loads with a fake world")
   ticks(8, 0.25)       -- t = 1002: no stage is active yet
-  H.eq(#lines(), 0, "nothing is sent before the first stage activates"); H.eq(w.loads, 0, "no LoadAsset before the data stage")
-  ticks(16, 0.25)      -- t = 1006: the data stage (5 s) is active, triggers (10 s) is not
-  H.eq(w.loads, 2, "the data stage loads each asset once: triggers from its settings pointer, the light bar from its known path")
-  H.truthy(next(env.files) ~= nil, "and writes a data report")
+  H.eq(#lines(), 0, "nothing is sent before the first stage activates")
+  ticks(16, 0.25)      -- t = 1006: the data stage (5 s) is active
   local data_report = false
   for p, content in pairs(env.files) do if p:find("ow2ds_data_1.txt", 1, true) and content:find("SemiAutomatic", 1, true) then data_report = true end end
-  H.truthy(data_report, "the data report holds the converted profiles")
+  H.truthy(data_report, "the data stage read the local file and wrote a data report")
+  local from_file = false
+  for _, m in ipairs(env.printed) do if m:find("loaded from", 1, true) and m:find("1 common and 0 custom", 1, true) then from_file = true end end
+  H.truthy(from_file, "and logged what it found")
+  H.eq(w.loads, 0, "the game was never asked to load an asset: the file is the first source")
   H.eq(#lines(), 0, "triggers are not active yet")
-  ticks(24, 0.25)      -- t = 1012: triggers active (10 s); one group per tick, so give it a few ticks
+  ticks(24, 0.25)      -- t = 1012: triggers active (10 s); the world settled at 5 s
   local joined = table.concat(env.written)
   H.truthy(joined:find("trigger right weapon 4 6 6\n", 1, true), "main fire profile reaches the right trigger")
   H.truthy(joined:find("trigger left feedback 3 2\n", 1, true), "alternative profile reaches the left trigger")
-  H.truthy(joined:find("hello 1\n", 1, true), "hello on connect")
   for line in joined:gmatch("[^\n]+") do H.truthy(H.valid_line(line), "valid: " .. line) end
   local n = #env.written
   ticks(8, 0.25)
@@ -160,29 +164,91 @@ do
   w.reloading = false; ticks(8, 0.25)
   H.truthy(table.concat(env.written, "", n + 1):find("trigger right weapon 4 6 6\n", 1, true), "and it comes back when the reload ends")
   n = #env.written
-  w.set_paused(true); w.ue.FindAllOf = (function(old) return function(c) if c == "IndianaWorldSettings" then return { w.ws } end return old(c) end end)(w.ue.FindAllOf)
-  ticks(8, 0.25)
-  H.truthy(table.concat(env.written, "", n + 1):find("trigger right off\n", 1, true), "pause releases the triggers")
+  w.empty = true; ticks(8, 0.25)
+  local after = table.concat(env.written, "", n + 1)
+  H.truthy(after:find("trigger right off\n", 1, true), "an empty magazine releases the fire trigger"); H.eq(after:find("trigger left off", 1, true), nil, "but not the aim trigger")
+  w.empty = false; ticks(8, 0.25)
+  H.eq(w.touched_world_settings, false, "the world settings are never looked up (pause is not read)")
+  -- a level load: the controller is a different object. Nothing but finding it is read for the settle period, and the triggers are released.
+  n = #env.written
+  local old_find_all = w.find_all_calls
+  w.pc = w.new_pc("IndianaPlayerController_BP_C /Game/Maps/L2.L2:PersistentLevel.PC_2")
+  local reads = 0
+  local reads_obj = w.pc
+  ticks(4, 0.25)       -- 1 s after the change
+  H.truthy(table.concat(env.written, "", n + 1):find("trigger right off\n", 1, true), "released while the world settles")
+  n = #env.written
+  ticks(24, 0.25)      -- 6 s later
+  H.truthy(table.concat(env.written, "", n + 1):find("trigger right weapon 4 6 6\n", 1, true), "and restored once the controller has been stable for the settle period")
+  -- the controller disappears (a loading screen)
+  n = #env.written
+  w.pc_present = false; ticks(8, 0.25)
+  H.truthy(table.concat(env.written, "", n + 1):find("trigger right off\n", 1, true), "released when there is no controller")
+  w.pc_present = true; ticks(40, 0.25)
+  H.truthy(table.concat(env.written, "", n + 1):find("trigger right weapon 4 6 6\n", 1, true), "back after it returns and settles")
   local stages = {}
-  for _, m in ipairs(env.printed) do local s = m:match("stage active: (%w+)"); if s then stages[#stages + 1] = s end end
-  ticks(8, 0.25)
-  stages = {}
   for _, m in ipairs(env.printed) do local s = m:match("stage active: (%w+)"); if s then stages[#stages + 1] = s end end
   H.list_eq(stages, { "data", "triggers", "release", "lightbar" }, "enabled stages activate in order (glyphs is off in this config)")
   H.eq(crumb(), "idle", "breadcrumb idle between polls")
 end
 
--- 5. a stage's flag switches it off and the others still run -------------------------------------------------------------------
+-- 4b. while the world settles, no object below the controller is touched
 do
   clock_now = 1000
   local w = world()
-  run(w.ue, { config = { probe = false, glyphs = false, triggers = false } })
-  ticks(120, 0.25)
-  H.eq(#env.written > 0 and table.concat(env.written):find("trigger right weapon", 1, true) or nil, nil, "triggers off: no weapon profile is sent")
-  H.eq(w.loads, 2, "but the data stage still ran, loading both assets")
+  local touched = {}
+  local real_pawn_cls = w.pc
+  -- a controller whose members record every index
+  local base_pc = w.pc
+  w.pc = setmetatable({}, { __index = function(_, k) touched[#touched + 1] = k; return base_pc[k] end })
+  run(w.ue, { config = { probe = false, glyphs = false, settle_seconds = 5 }, files = { [DATA_PATH_KEY] = DATA_FILE } })
+  ticks(36, 0.25)      -- t = 1009; stages are active from 1010 so nothing reads below the controller yet
+  local before = #touched
+  local others = {}
+  for _, k in ipairs(touched) do if k ~= "IsValid" and k ~= "GetFullName" then others[#others + 1] = k end end
+  H.list_eq(others, {}, "while settling, only the controller's validity and name are read")
 end
 
--- 6. order of a run: probe report closed first, the swap a few seconds later, F7 restores -----------------------------------------
+-- 5. a stage's flag switches it off and the others still run; in-game loading is off unless asked for ------------------------------
+do
+  clock_now = 1000
+  local w = world()
+  run(w.ue, { config = { probe = false, glyphs = false, triggers = false }, files = { [DATA_PATH_KEY] = DATA_FILE } })
+  ticks(120, 0.25)
+  H.eq(#lines() > 0 and table.concat(env.written):find("trigger right weapon", 1, true) or nil, nil, "triggers off: no weapon profile is sent")
+  -- no file and the flag off: a clear warning, no LoadAsset
+  clock_now = 1000
+  w = world()
+  run(w.ue, { config = { probe = false, glyphs = false } })
+  ticks(60, 0.25)
+  H.eq(w.loads, 0, "no file and load_assets_in_game off: LoadAsset is never called")
+  local warned = false
+  for _, m in ipairs(env.printed) do if m:find("no data source", 1, true) then warned = true end end
+  H.truthy(warned, "and the log says there is no data source")
+  -- an invalid file is reported with the path of the field, and not used
+  clock_now = 1000
+  w = world()
+  run(w.ue, { config = { probe = false, glyphs = false }, files = { [DATA_PATH_KEY] = "return { format = 1, triggers = { common = { [5] = { MainFireProfile = { ProfileType = 99 } } } } }" } })
+  ticks(60, 0.25)
+  local bad = false
+  for _, m in ipairs(env.printed) do if m:find("triggers.common[5].MainFireProfile.ProfileType", 1, true) then bad = true end end
+  H.truthy(bad, "an invalid data file is not used and the log names the field")
+  H.eq(#lines(), 0, "nothing sent from invalid data")
+  -- the flag on and no file: the game is asked
+  clock_now = 1000
+  w = world()
+  run(w.ue, { config = { probe = false, glyphs = false, load_assets_in_game = true } })
+  ticks(60, 0.25)
+  H.truthy(w.loads >= 1, "load_assets_in_game on and no file: LoadAsset is called")
+  -- a valid file wins over the flag
+  clock_now = 1000
+  w = world()
+  run(w.ue, { config = { probe = false, glyphs = false, load_assets_in_game = true }, files = { [DATA_PATH_KEY] = DATA_FILE } })
+  ticks(60, 0.25)
+  H.eq(w.loads, 0, "a valid file means LoadAsset is never called, even with the flag on")
+end
+
+-- 6. order of a run: the swap at the first poll, the probe 20 s after the settled player, F7 restores -----------------------------------------
 do
   clock_now = 1000
   local events = {}
@@ -205,7 +271,7 @@ do
     Key = { F7 = 118, F8 = 119 },
     RegisterKeyBind = function(key, cb) binds[key] = cb end,
   }
-  run(ue, { config = { probe = true, glyphs = true, probe_path = "R/ow2ds_probe.txt" } })
+  run(ue, { config = { probe = true, glyphs = true, probe_path = "R/ow2ds_probe.txt" }, files = { [DATA_PATH_KEY] = DATA_FILE } })
   H.eq(env.raised, nil, "loads with probe and glyphs on")
   H.truthy(binds[118] and binds[119], "F7 and F8 are bound")
   local function pump(n, step)
@@ -213,21 +279,27 @@ do
     ticks(n, step)
     for i = before + 1, #env.events do events[#events + 1] = env.events[i] end
   end
-  pump(40, 1)          -- 40 s in the menu: nothing
-  H.eq(holder.XboxControllerData, xbox, "icons untouched in the menu"); H.eq(#events, 0, "no write and no report in the menu")
+  -- The swap no longer waits for the player, the probe or a stage delay: it runs at the first poll.
+  pump(2, 0.25)
+  H.eq(holder.XboxControllerData, sony, "swapped within the first polls, in the menu")
+  H.truthy(env.files["R/ow2ds_glyphs_1.txt"], "glyph report written beside the probe report")
+  H.eq(env.files["R/ow2ds_probe.txt"], nil, "no probe report in the menu")
+  local writes = 0; for _, e in ipairs(events) do if e:find("WRITE", 1, true) then writes = writes + 1 end end
+  H.truthy(#env.printed > 0, "logged")
+  local timed = false; for _, m in ipairs(env.printed) do if m:find("swap in place", 1, true) then timed = true end end
+  H.truthy(timed, "time from mod start to the swap is logged")
+  pump(40, 1)          -- 40 s in the menu: only read-only checks
+  H.eq(holder.XboxControllerData, sony, "still swapped")
+  holder.XboxControllerData = xbox   -- the game puts the Xbox data back on the level change
   pc_present = true
-  pump(10, 1)          -- gameplay starts; the 20 s timer runs
-  H.eq(holder.XboxControllerData, xbox, "nothing 10 s after the controller appeared")
-  pump(11, 1)          -- 21 s: probe report written and closed
+  pump(2, 0.25)    -- the change is seen in the first tick, the check runs at the start of the next
+  H.eq(holder.XboxControllerData, sony, "re-applied at once on the level change, without waiting for the settle period")
+  pump(10, 1)          -- gameplay: the world settles for 5 s, then the 20 s timer runs
+  pump(14, 1)          -- still inside settle + 20 s
+  H.eq(env.files["R/ow2ds_probe.txt"], nil, "the probe timer starts when the world has settled, not when the controller appears")
+  pump(3, 1)           -- probe report written and closed
   local function pos(name) for i, e in ipairs(events) do if e:find(name, 1, true) then return i end end end
   H.truthy(env.files["R/ow2ds_probe.txt"], "the probe report was written"); H.truthy(pos("CLOSE R/ow2ds_probe.txt"), "and closed")
-  H.eq(pos("WRITE"), nil, "no write in the tick of the probe")
-  pump(3, 1)
-  H.eq(pos("WRITE"), nil, "no write 3 s after the probe")
-  pump(4, 1)
-  H.truthy(pos("WRITE"), "the swap runs a few seconds after the probe report")
-  H.eq(holder.XboxControllerData, sony, "swapped")
-  H.truthy(env.files["R/ow2ds_glyphs_1.txt"], "glyph report written beside the probe report")
   H.truthy(env.files["R/ow2ds_probe.txt"]:find("reason: automatic", 1, true), "the probe says it was automatic")
   binds[118](); H.eq(holder.XboxControllerData, xbox, "F7 restores")
   binds[118](); H.eq(holder.XboxControllerData, sony, "F7 again swaps")

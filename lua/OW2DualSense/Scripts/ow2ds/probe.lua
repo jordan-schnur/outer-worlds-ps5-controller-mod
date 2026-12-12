@@ -42,7 +42,8 @@ function M.new(env)
       out(0, "OW2DualSense probe report v3 (header-defined members only)")
       out(0, "reason: " .. tostring(reason))
       out(0, "time: " .. os.date("%Y-%m-%d %H:%M:%S"))
-      out(0, "controller class: " .. tostring(g.controller_class()))
+      local pc, pc_id = g.controller()
+      out(0, "player controller: " .. tostring(pc_id))
       if bc and bc.died then out(0, "previous run died during: " .. tostring(bc.died.raw)) end
       out(0, "")
 
@@ -83,7 +84,7 @@ function M.new(env)
       g.set_trace(trace)
       for _, grp in ipairs{ { "release", g.group_release }, { "weapon", g.group_weapon }, { "lightbar", g.group_lightbar } } do
         trace[#trace + 1] = { id = "-- group", detail = grp[1], result = "" }
-        local gok, snap = pcall(grp[2])
+        local gok, snap = pcall(grp[2], pc)
         if bc then bc:idle() end
         if not gok then trace[#trace + 1] = { id = "raised", detail = grp[1], result = tostring(snap) } end
       end

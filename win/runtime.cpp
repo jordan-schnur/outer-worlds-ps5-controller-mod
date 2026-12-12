@@ -417,6 +417,8 @@ bool Runtime::drain(Device& device, double now) {
     const std::optional<RumbleRequest> rumble = rumble_.take();
     ReleaseSRWLockExclusive(&lock_);
 
+    const ActuationPoints left_before = device.left_points();
+    const ActuationPoints right_before = device.right_points();
     for (const auto& e : events) {
         if (e) {
             device.apply(*e, now);
@@ -426,6 +428,19 @@ bool Runtime::drain(Device& device, double now) {
         }
     }
     if (rumble) device.set_rumble(rumble->rumble, rumble->time);
+    // Once per effect change, so the log shows where the game is told the
+    // trigger is pressed (calibration, docs/install.md).
+    const auto log_points = [](const char* side, const ActuationPoints& before,
+                               const ActuationPoints& after) {
+        if (before == after) return;
+        if (after.active)
+            log().write("%s trigger actuation: press at raw %d, release below raw %d", side,
+                        after.press, after.release);
+        else
+            log().write("%s trigger actuation: raw value passes through", side);
+    };
+    log_points("left", left_before, device.left_points());
+    log_points("right", right_before, device.right_points());
     return !events.empty();
 }
 

@@ -23,6 +23,7 @@ function M.new() return setmetatable({ prev = { bars = {} } }, Poller) end
 local FLAGS = {
   { "reloading", "reload_start", "reload_end" },
   { "holstered", "holster", "unholster" },
+  { "empty", "empty_start", "empty_end" },
   { "paused", "pause", "unpause" },
   { "dead", "death", "revive" },
   { "loading", "level_change", "level_entered" },

@@ -16,6 +16,7 @@
 #include "ow2ds/version.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -39,6 +40,11 @@ int usage() {
                  "  ow2ds_tool monitor          print input changes and battery (Ctrl+C stops)\n"
                  "  ow2ds_tool send [--hold]    apply protocol lines from stdin to the pad\n"
                  "  ow2ds_tool pipe             send protocol lines from stdin to a running game\n"
+                 "  ow2ds_tool trigger-cal [left|right] <effect>\n"
+                 "                              apply a trigger effect (as on the pipe, for\n"
+                 "                              example: trigger-cal right weapon 4 6 4) and\n"
+                 "                              print the raw trigger live with the press and\n"
+                 "                              release points marked (Ctrl+C stops)\n"
                  "  ow2ds_tool haptics-test     play a 5 s pattern on the actuators: 60 Hz left,\n"
                  "                              right, both, then a 30-300 Hz sweep\n"
                  "  ow2ds_tool haptics-capture [seconds]\n"
@@ -138,7 +144,7 @@ int monitor() {
             next_status = now_seconds() + 10.0;
         }
         if (changed) {
-            const ControllerState& s = device.state();
+            const ControllerState& s = device.raw_state();
             std::printf("#%u  L(%3u,%3u) R(%3u,%3u) L2 %3u R2 %3u ", device.packet(), s.left_x,
                         s.left_y, s.right_x, s.right_y, s.l2, s.r2);
             print_buttons(s.buttons);
@@ -199,6 +205,70 @@ int send(bool hold) {
         return 1;
     }
     return 0;
+}
+
+std::atomic<bool> g_stop{false};
+
+BOOL WINAPI on_ctrl(DWORD) {
+    g_stop.store(true);
+    return TRUE;  // handled: the tool releases the trigger before it exits
+}
+
+// `trigger-cal [left|right] <effect args>`: the IC pulls slowly, notes the raw
+// value where the click lets go, and compares it with the marked points.
+int trigger_cal(int argc, char** argv) {
+    int i = 2;
+    std::string side = "right";
+    if (i < argc && (std::strcmp(argv[i], "left") == 0 || std::strcmp(argv[i], "right") == 0))
+        side = argv[i++];
+    std::string line = "trigger " + side;
+    for (; i < argc; ++i) line += std::string(" ") + argv[i];
+    const auto command = parse_command(line);
+    if (!command) {
+        std::fprintf(stderr, "rejected: %s\n", line.c_str());
+        return 2;
+    }
+    auto transport = open_or_complain();
+    if (!transport) return 1;
+    SetConsoleCtrlHandler(on_ctrl, TRUE);
+    Device device(load_config(module_dir(nullptr)));
+    device.attach(*transport, now_seconds());
+    pump(device, 0.05);
+    device.apply(*command, now_seconds());
+    pump(device, 0.05);
+
+    const bool left = side == "left";
+    const ActuationPoints pts = left ? device.left_points() : device.right_points();
+    if (pts.active)
+        std::printf("%s: press at raw %d, release below raw %d. Pull slowly and note the raw value\n"
+                    "where the click lets go.\n",
+                    line.c_str(), pts.press, pts.release);
+    else
+        std::printf("%s: this effect has no break, so the raw value passes through.\n", line.c_str());
+    std::fflush(stdout);
+
+    int shown = -1000;
+    while (device.connected() && !g_stop.load()) {
+        device.poll(4);
+        device.update(now_seconds());
+        const ControllerState& raw = device.raw_state();
+        const ControllerState& game = device.state();
+        const int value = left ? raw.l2 : raw.r2;
+        const int reported = left ? game.l2 : game.r2;
+        // One line per few units, so a slow pull stays readable.
+        if (std::abs(value - shown) < 3 && !(value == 0 && shown != 0)) continue;
+        shown = value;
+        const char* mark = "";
+        if (pts.active) mark = value >= pts.press ? " <= press point reached"
+                              : value < pts.release ? " (below release point)" : "";
+        std::printf("raw %3d  game sees %3d%s\n", value, reported, mark);
+        std::fflush(stdout);
+    }
+    std::printf("releasing the trigger\n");
+    device.apply(ResetCommand{}, now_seconds());
+    pump(device, 0.2);
+    device.shutdown();
+    return device.connected() ? 1 : 0;
 }
 
 int pipe() {
@@ -432,6 +502,7 @@ int main(int argc, char** argv) {
         if (cmd == "send" && argc == 2) return send(false);
         if (cmd == "send" && argc == 3 && std::strcmp(argv[2], "--hold") == 0) return send(true);
         if (cmd == "pipe" && argc == 2) return pipe();
+        if (cmd == "trigger-cal" && argc >= 3) return trigger_cal(argc, argv);
         if (cmd == "haptics-test" && argc == 2) return haptics_test();
         if (cmd == "haptics-capture" && argc == 2) return haptics_capture(60);
         if (cmd == "haptics-capture" && argc == 3) {

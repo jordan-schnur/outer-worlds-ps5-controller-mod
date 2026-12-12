@@ -117,6 +117,13 @@ If `list` shows nothing, fix that before starting the game (see Troubleshooting)
 | `[lightbar]` | `player_leds` | `0` | Player indicator LEDs as a bit mask, `0` to `31`. |
 | `[triggers]` | `enabled` | `yes` | Enable adaptive trigger effects. |
 | `[triggers]` | `strength_scale` | `1.0` | Multiplier on trigger effect strength, `0.0` to `1.0`. |
+| `[triggers]` | `fire_at_break` | `yes` | Tell the game the trigger is pressed only where the adaptive trigger's click lets go, so the shot lines up with the click. `no`: the game sees the raw trigger and fires well before the click. |
+| `[triggers]` | `zone_width` | `25.5` | Raw trigger units (0-255) per adaptive trigger zone, `1` to `128`. The pad has ten zones; an even split is our default, not a measurement. |
+| `[triggers]` | `zone_offset` | `0` | Raw value of the start of zone 0, `-128` to `128`. A zone starts at `zone_offset + zone * zone_width`. |
+| `[triggers]` | `feedback_offset` | `13` | Steady-resistance effects (melee) report pressed this many raw units past their zone, `0` to `100`. |
+| `[triggers]` | `pressed_value` | `scaled` | `scaled`: once pressed, the game sees `min_pressed` rising to 255 over the rest of the pull. `full`: always 255. |
+| `[triggers]` | `min_pressed` | `64` | The smallest value the game sees while pressed, `1` to `255`. Keep it above the game's own threshold (XInput's conventional one is 30). |
+| `[triggers]` | `max_press_point` | `235` | No press point is set above this raw value, so a full pull always fires. |
 | `[haptics]` | `mode` | `audio` | `audio`: the controller's actuators play the game's low-frequency sound plus its rumble, as DSX's audio-to-haptics does. `classic`: emulated rumble motors only. `off`: no rumble at all. |
 | `[haptics]` | `source` | `process` | Where the sound comes from in audio mode: `process` (this game only; needs Windows 10 build 20348 or later, and falls back to `endpoint` by itself), `endpoint` (everything playing on the default output device), or `none` (rumble only). |
 | `[haptics]` | `gain` | `0.5` | Strength of the sound in the actuators, `0.0` to `4.0`. |
@@ -158,6 +165,16 @@ To get the T14 behaviour back: `gate = off`, `highpass_hz = 0`, `lowpass_order =
 The rumble carriers (`rumble_low_hz`, `rumble_high_hz`) are our choice; published suggestions disagree and none was measured (see architecture.md).
 
 Audio haptics over Bluetooth use a report format documented by the community (the SAxense and DualSenseY-v2 projects), not by Sony. It has worked on the owner's controller; it may not work on every controller firmware. If the stream fails, the DLL falls back to classic rumble and says so in `ow2ds.log`; set `mode = classic` to skip it. Over USB, the haptics play through the controller's own audio device (its speaker and headphone channels stay silent).
+
+### Calibrating the trigger break
+
+The game fires as soon as the trigger passes its own small threshold, long before the click of a weapon's adaptive trigger lets go, so with `fire_at_break = yes` the DLL reports the trigger as released until the physical trigger passes the point where the effect releases, then reports it pressed. Where that point sits in the 0-255 travel is our estimate (`zone_width`, `zone_offset`). To check it, close the game and run, with the pad connected:
+
+```
+ow2ds_tool trigger-cal right weapon 4 6 4
+```
+
+That applies the effect (the same arguments as on the pipe; `left` works too) and prints the raw trigger as you pull, one line per few units, with the computed press and release points marked. Pull slowly and note the raw value where the click lets go. If it is not near the press point, change `zone_width` and `zone_offset` in `ow2ds.ini` (the tool reads the same file) and tell us the numbers. Ctrl+C releases the trigger. `ow2ds.log` also records the computed points once per effect change.
 
 The game has its own settings for adaptive triggers, light bar and rumble (`bControllerAdaptiveTriggersEnabled`, `bControllerLightBarEnabled`, `bControllerRumbleEnabled` in its `GameUserSettings.ini`). If a feature does nothing, check those too.
 

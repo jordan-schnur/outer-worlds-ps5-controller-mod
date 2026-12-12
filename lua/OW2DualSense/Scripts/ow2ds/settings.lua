@@ -3,7 +3,7 @@ local M = {}
 
 -- One flag per stage, so a failure in one cannot stop the others; all on by default.
 M.DEFAULTS = {
-  data = true,      -- (a) load the two data assets into plain tables and write a data report
+  data = true,      -- (a) read the trigger and light bar data (ow2ds_data.lua) into plain tables and write a data report
   triggers = true,  -- (b) follow the equipped weapon and send trigger lines
   release = true,   -- (c) release the triggers when paused, reloading, holstered or dead
   lightbar = true,  -- (d) light bar default colour and states
@@ -13,6 +13,11 @@ M.DEFAULTS = {
   log_level = "info",
   poll_ms = 250,
   default_lightbar = nil,
+  -- Seconds after the player controller appears or changes during which nothing below it is read.
+  settle_seconds = 5,
+  -- LoadAsset of the two data assets from the running game. Off: it has not worked (run 7), and the
+  -- data comes from ow2ds_data.lua instead.
+  load_assets_in_game = false,
 }
 
 local LEVELS = { debug = true, info = true, warn = true, error = true, off = true }
@@ -24,13 +29,16 @@ function M.resolve(user)
   for k, v in pairs(M.DEFAULTS) do s[k] = v end
   if type(user) ~= "table" then return s end
 
-  for _, k in ipairs{ "data", "triggers", "release", "lightbar", "glyphs", "probe" } do
+  for _, k in ipairs{ "data", "triggers", "release", "lightbar", "glyphs", "probe", "load_assets_in_game" } do
     if type(user[k]) == "boolean" then s[k] = user[k] end
   end
   if type(user.probe_path) == "string" and user.probe_path ~= "" then s.probe_path = user.probe_path end
   if LEVELS[user.log_level] then s.log_level = user.log_level end
   if type(user.poll_ms) == "number" and user.poll_ms == user.poll_ms then
     s.poll_ms = clamp(math.floor(user.poll_ms), 50, 5000)
+  end
+  if type(user.settle_seconds) == "number" and user.settle_seconds == user.settle_seconds then
+    s.settle_seconds = clamp(user.settle_seconds, 0, 60)
   end
   local c = user.default_lightbar
   if type(c) == "table" and type(c[1]) == "number" and type(c[2]) == "number" and type(c[3]) == "number" then

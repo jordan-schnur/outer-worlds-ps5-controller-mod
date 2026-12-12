@@ -236,3 +236,33 @@ TEST_CASE("config: the default text lists every haptics tuning key at its defaul
     }
     CHECK(parse_config(text) == Config{});
 }
+
+TEST_CASE("config: actuation keys and defaults") {
+    const Config d = parse_config("");
+    CHECK(d.actuation == ActuationConfig{});
+    CHECK(d.actuation.enabled);
+    CHECK(d.actuation.min_pressed == 64);
+    CHECK(d.actuation.max_press_point == 235);
+    const Config c = parse_config(
+        "[triggers]\nfire_at_break = no\nzone_width = 20\nzone_offset = -5.5\n"
+        "feedback_offset = 9\nmin_pressed = 40\npressed_value = FULL\nmax_press_point = 200\n");
+    CHECK_FALSE(c.actuation.enabled);
+    CHECK(c.actuation.zone_width == doctest::Approx(20.0f));
+    CHECK(c.actuation.zone_offset == doctest::Approx(-5.5f));
+    CHECK(c.actuation.feedback_offset == 9);
+    CHECK(c.actuation.min_pressed == 40);
+    CHECK(c.actuation.pressed_full);
+    CHECK(c.actuation.max_press_point == 200);
+}
+
+TEST_CASE("config: bad actuation values keep the defaults") {
+    const Config c = parse_config(
+        "[triggers]\nzone_width = 0\nzone_offset = 9999\nmin_pressed = 300\n"
+        "pressed_value = maybe\nmax_press_point = -4\nfeedback_offset = x\n");
+    CHECK(c.actuation == ActuationConfig{});
+}
+
+TEST_CASE("config: default_config_text round-trips the actuation defaults") {
+    CHECK(parse_config(default_config_text()).actuation == ActuationConfig{});
+    CHECK(default_config_text().find("fire_at_break = yes") != std::string::npos);
+}

@@ -42,6 +42,8 @@ std::size_t g_selected_slots[kMaxDriveBuses] = {};
 std::size_t g_selected_count = 0;
 std::atomic<bool> g_drive_ready{false};
 std::size_t g_ui_slot = 0;
+// QPC ticks of the master bus's latest callback, for the latency line.
+std::atomic<std::int64_t> g_master_qpc{0};
 std::atomic<bool> g_ui_ready{false};
 bool g_log_levels = true;
 
@@ -60,6 +62,11 @@ void meter(AkBusMeteringCallbackInfo* info) {
         return;
     }
     BusMeter& m = g_meters[slot - 1];
+    if (g_drive_ready.load(std::memory_order_acquire) && slot - 1 == g_master_slot) {
+        LARGE_INTEGER c{};
+        QueryPerformanceCounter(&c);
+        g_master_qpc.store(c.QuadPart, std::memory_order_relaxed);
+    }
     unsigned channels = info->channelConfig & 0xFFu;
     void* metering = info->pMetering;
     if (metering == nullptr || channels == 0 || channels > kMaxMeterChannels) {
@@ -352,6 +359,19 @@ bool read_bus_drive(BusShareReading& out) noexcept {
         out.selected[i] = m.latest_rms();
     }
     return true;
+}
+
+double bus_level_age() noexcept {
+    const std::int64_t at = g_master_qpc.load(std::memory_order_relaxed);
+    if (at == 0) return -1.0;
+    static const double frequency = [] {
+        LARGE_INTEGER f{};
+        QueryPerformanceFrequency(&f);
+        return static_cast<double>(f.QuadPart);
+    }();
+    LARGE_INTEGER c{};
+    QueryPerformanceCounter(&c);
+    return static_cast<double>(c.QuadPart - at) / frequency;
 }
 
 bool read_ui_bus(float& peak, std::uint32_t& ui_frames, std::uint32_t& master_frames) noexcept {

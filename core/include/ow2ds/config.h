@@ -4,6 +4,7 @@
 #include "ow2ds/bus_drive.h"
 #include "ow2ds/haptics_tuning.h"
 #include "ow2ds/output_state.h"
+#include "ow2ds/shot_kick.h"
 #include "ow2ds/ui_ticks.h"
 #include "ow2ds/wwise_probe.h"
 
@@ -74,6 +75,7 @@ struct Config {
     std::vector<std::string> haptics_drive_buses = {"SFX", "Impacts"};  // [haptics] drive_buses
     BusDriveTuning haptics_bus_drive;                     // [haptics] drive_share_floor and the rest
     UiTickTuning haptics_ui_ticks;                        // [haptics] ui_ticks and the rest
+    ShotKickTuning haptics_shot_kick;                     // [haptics] shot_kick and the rest
 
     // The game's own toggles as the Lua mod last mirrored them (design guide
     // O6: either one off means off). Runtime only: never read from or saved

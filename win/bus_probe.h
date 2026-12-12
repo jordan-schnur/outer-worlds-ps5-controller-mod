@@ -29,6 +29,9 @@ void start_bus_probe(const Config& config) noexcept;
 // as a lost feed. Lock-free; never blocks.
 bool read_bus_drive(BusShareReading& out) noexcept;
 
+// Seconds since the master bus last called back, or -1 before it has.
+double bus_level_age() noexcept;
+
 // The UI bus's latest peak and frame count, and the master's frame count,
 // for the UI ticks. False unless drive = buses with ui_ticks.
 bool read_ui_bus(float& peak, std::uint32_t& ui_frames, std::uint32_t& master_frames) noexcept;

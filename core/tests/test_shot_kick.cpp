@@ -1,0 +1,420 @@
+#include "doctest.h"
+
+#include <cmath>
+#include <atomic>
+#include <limits>
+#include <thread>
+
+#include "ow2ds/config.h"
+#include "ow2ds/settings.h"
+#include "ow2ds/shot_kick.h"
+#include "ow2ds/trigger_feel_tuning.h"
+#include "ow2ds/trigger_program.h"
+
+using namespace ow2ds;
+
+namespace {
+
+FeelSpec spec(FeelMode m, int interval = 0, int count = 0) {
+    FeelSpec s;
+    s.mode = m;
+    s.shot_interval_ms = static_cast<std::uint16_t>(interval);
+    s.burst_count = static_cast<std::uint8_t>(count);
+    return s;
+}
+
+// Peak of the train's signal over [from, to) seconds.
+float peak(const ShotTrain& t, double from, double to) {
+    float p = 0.0f;
+    for (double s = from; s < to; s += 1.0 / 3000.0) p = std::max(p, std::fabs(shot_kick_sample(t, s)));
+    return p;
+}
+
+ShotInputs inputs(const FeelSpec& s) {
+    ShotInputs in;
+    in.feel = s;
+    in.has_feel = true;
+    in.allowed = true;
+    return in;
+}
+
+int kicks_between(const ShotTrain& t, double from, double to) {
+    int n = 0;
+    int last = -1;
+    for (double s = from; s < to; s += 1.0 / 3000.0) {
+        const int k = kick_index_at(t, s);
+        if (k >= 0 && k != last) ++n;
+        if (k >= 0) last = k;
+    }
+    return n;
+}
+
+}  // namespace
+
+TEST_CASE("shot kick: semi-automatic kicks once at the press") {
+    const auto t = shot_train(spec(FeelMode::SemiAutomatic), ShotEdge::Press, 10.0, ShotKickTuning{});
+    REQUIRE(t.has_value());
+    CHECK(t->start == 10.0);
+    CHECK(shot_kick_sample(*t, 9.999) == 0.0f);
+    CHECK(peak(*t, 10.0, 10.04) > 0.1f);  // felt from the press
+    CHECK(peak(*t, 10.0, 10.0015) > 0.0f);  // within a couple of ms: no slow attack
+    CHECK(kicks_between(*t, 10.0, 11.0) == 1);
+    CHECK(peak(*t, 10.1, 11.0) == 0.0f);
+}
+
+TEST_CASE("shot kick: automatic kicks per round while held, stops at release") {
+    auto t = shot_train(spec(FeelMode::Automatic, 100), ShotEdge::Press, 0.0, ShotKickTuning{});
+    REQUIRE(t.has_value());
+    CHECK(t->count < 0);
+    CHECK(kicks_between(*t, 0.0, 0.95) == 10);
+    t->stop = 0.35;  // released
+    CHECK(kicks_between(*t, 0.0, 2.0) == 4);  // 0, 100, 200, 300 ms
+}
+
+TEST_CASE("shot kick: a kick that started before the release plays out") {
+    auto t = shot_train(spec(FeelMode::Automatic, 100), ShotEdge::Press, 0.0, ShotKickTuning{});
+    REQUIRE(t.has_value());
+    t->stop = 0.005;
+    CHECK(peak(*t, 0.01, 0.03) > 0.0f);
+}
+
+TEST_CASE("shot kick: automatic without an interval uses the program's default") {
+    const auto t = shot_train(spec(FeelMode::Automatic), ShotEdge::Press, 0.0, ShotKickTuning{});
+    REQUIRE(t.has_value());
+    CHECK(t->interval_ms == feel::kDefaultAutoIntervalMs);
+}
+
+TEST_CASE("shot kick: a held automatic stops kicking after the program's 5 s") {
+    const auto t = shot_train(spec(FeelMode::Automatic, 100), ShotEdge::Press, 0.0, ShotKickTuning{});
+    REQUIRE(t.has_value());
+    CHECK(peak(*t, 4.9, 4.94) > 0.0f);  // still kicking just before
+    CHECK(peak(*t, 5.0, 7.0) == 0.0f);
+}
+
+TEST_CASE("shot kick: burst plays its rounds even if released early") {
+    ShotTracker tr(ShotKickTuning{.enabled = true});
+    ShotInputs in = inputs(spec(FeelMode::Burst, 80, 3));
+    tr.update(in);  // baseline
+    in.presses = 1;
+    in.pressed_at = 1.0;
+    in.firing = true;
+    const auto t = tr.update(in);
+    REQUIRE(t.has_value());
+    CHECK(t->count == 3);
+    in.releases = 1;  // let go after 30 ms, inside the burst
+    in.released_at = 1.03;
+    in.firing = false;
+    in.now = 1.03;
+    CHECK_FALSE(tr.update(in).has_value());  // the train is left as it was
+    CHECK(kicks_between(*t, 1.0, 2.0) == 3);
+}
+
+TEST_CASE("shot kick: charge kicks at the release, not the press") {
+    const ShotKickTuning k;
+    CHECK_FALSE(shot_train(spec(FeelMode::Charge), ShotEdge::Press, 0.0, k).has_value());
+    const auto t = shot_train(spec(FeelMode::Charge), ShotEdge::Release, 2.0, k);
+    REQUIRE(t.has_value());
+    CHECK(kicks_between(*t, 0.0, 3.0) == 1);
+    CHECK(t->start == 2.0);
+    const auto b = shot_train(spec(FeelMode::BurstCharge, 80, 3), ShotEdge::Release, 0.0, k);
+    REQUIRE(b.has_value());
+    CHECK(kicks_between(*b, 0.0, 1.0) == 3);
+}
+
+TEST_CASE("shot kick: melee and the release of a gun do not kick") {
+    const ShotKickTuning k;
+    CHECK_FALSE(shot_train(spec(FeelMode::Melee), ShotEdge::Press, 0.0, k).has_value());
+    CHECK_FALSE(shot_train(spec(FeelMode::SemiAutomatic), ShotEdge::Release, 0.0, k).has_value());
+    CHECK_FALSE(shot_train(spec(FeelMode::Automatic), ShotEdge::Release, 0.0, k).has_value());
+}
+
+TEST_CASE("shot kick: strength, frequency and length from the weapon") {
+    ShotKickTuning k;
+    k.gain = 0.6f;
+    FeelSpec s = spec(FeelMode::SemiAutomatic);
+    s.kick_amplitude = 8;
+    s.kick_frequency = 60;
+    s.kick_ms = 50;
+    const auto strong = shot_train(s, ShotEdge::Press, 0.0, k);
+    s.kick_amplitude = 2;
+    const auto weak = shot_train(s, ShotEdge::Press, 0.0, k);
+    REQUIRE(strong.has_value());
+    REQUIRE(weak.has_value());
+    CHECK(strong->amplitude == doctest::Approx(0.6f));
+    CHECK(weak->amplitude == doctest::Approx(0.15f));
+    CHECK(strong->hz == doctest::Approx(60.0f));
+    CHECK(strong->length_ms == doctest::Approx(50.0f));
+    CHECK(peak(*strong, 0.0, 0.1) <= 0.6f + 1e-6f);
+    CHECK(peak(*strong, 0.051, 0.1) == 0.0f);
+    // Defaults when the line has no per-weapon numbers: the program's kick.
+    const auto d = shot_train(spec(FeelMode::SemiAutomatic), ShotEdge::Press, 0.0, k);
+    REQUIRE(d.has_value());
+    CHECK(d->amplitude == doctest::Approx(0.6f * feel::kKickAmplitude / 8.0f));
+    CHECK(d->hz == doctest::Approx(static_cast<float>(feel::kKickFrequency)));
+    CHECK(d->length_ms == doctest::Approx(static_cast<float>(feel::kKickMs)));
+}
+
+TEST_CASE("shot kick: a kick is never longer than most of the round interval") {
+    FeelSpec s = spec(FeelMode::Automatic, 50);
+    s.kick_ms = 80;
+    const auto t = shot_train(s, ShotEdge::Press, 0.0, ShotKickTuning{});
+    REQUIRE(t.has_value());
+    CHECK(t->length_ms <= 40.0f);
+    CHECK(kicks_between(*t, 0.0, 0.49) == 10);
+}
+
+TEST_CASE("shot kick: the duck window covers the kicks and a tail for the late sound") {
+    ShotKickTuning k;
+    k.duck_tail_ms = 150.0f;
+    auto t = shot_train(spec(FeelMode::SemiAutomatic), ShotEdge::Press, 1.0, k);
+    REQUIRE(t.has_value());
+    CHECK_FALSE(shot_duck_window(*t, 0.99));
+    CHECK(shot_duck_window(*t, 1.0));
+    CHECK(shot_duck_window(*t, 1.0 + 0.035 + 0.14));
+    CHECK_FALSE(shot_duck_window(*t, 1.0 + 0.035 + 0.16));
+    auto a = shot_train(spec(FeelMode::Automatic, 100), ShotEdge::Press, 0.0, k);
+    REQUIRE(a.has_value());
+    CHECK(shot_duck_window(*a, 3.0));  // still held
+    a->stop = 0.35;
+    CHECK(shot_duck_window(*a, 0.3 + 0.035 + 0.1));
+    CHECK_FALSE(shot_duck_window(*a, 0.6));
+}
+
+TEST_CASE("shot kick: an empty train is silent") {
+    const ShotTrain t;
+    CHECK(shot_kick_sample(t, 0.0) == 0.0f);
+    CHECK(shot_kick_sample(t, 100.0) == 0.0f);
+    CHECK_FALSE(shot_duck_window(t, 0.0));
+}
+
+TEST_CASE("shot kick: the shared box never hands a torn train across threads") {
+    ShotTrainBox box;
+    std::atomic<bool> done{false};
+    std::thread writer([&] {
+        for (std::uint32_t i = 1; i <= 200000; ++i) {
+            ShotTrain t;
+            t.id = i;
+            t.count = static_cast<std::int32_t>(i);
+            t.start = i;
+            t.stop = i * 2.0;
+            t.interval_ms = static_cast<std::int32_t>(i);
+            t.hz = static_cast<float>(i % 1000);
+            t.amplitude = static_cast<float>(i % 1000);
+            t.length_ms = static_cast<float>(i % 1000);
+            t.duck_tail_ms = static_cast<float>(i % 1000);
+            box.store(t);
+        }
+        done = true;
+    });
+    int torn = 0;
+    int reads = 0;
+    while (!done) {
+        ShotTrain t;
+        if (!box.load(t) || t.id == 0) continue;
+        ++reads;
+        const auto i = t.id;
+        const bool whole = t.count == static_cast<std::int32_t>(i) && t.start == i &&
+                           t.stop == i * 2.0 && t.interval_ms == static_cast<std::int32_t>(i) &&
+                           t.hz == static_cast<float>(i % 1000) &&
+                           t.duck_tail_ms == static_cast<float>(i % 1000);
+        torn += whole ? 0 : 1;
+    }
+    writer.join();
+    CHECK(torn == 0);
+    CHECK(reads >= 0);
+}
+
+TEST_CASE("shot kick: the shared box hands a train across whole") {
+    ShotTrainBox box;
+    ShotTrain t;
+    CHECK(box.load(t));  // an empty box reads the empty train
+    CHECK(t.id == 0);
+    ShotTrain w = *shot_train(spec(FeelMode::Burst, 80, 3), ShotEdge::Press, 4.5, ShotKickTuning{});
+    w.id = 7;
+    box.store(w);
+    REQUIRE(box.load(t));
+    CHECK(t == w);
+}
+
+TEST_CASE("shot kick: latency statistics") {
+    LatencyStat s;
+    CHECK(s.take().count == 0);
+    s.add(0.004);
+    s.add(0.010);
+    s.add(-1.0);  // a clock that went backwards is not a latency
+    s.add(std::numeric_limits<double>::quiet_NaN());
+    const LatencyStat::Summary r = s.take();
+    CHECK(r.count == 2);
+    CHECK(r.mean_ms == doctest::Approx(7.0));
+    CHECK(r.max_ms == doctest::Approx(10.0));
+    CHECK(s.take().count == 0);
+}
+
+TEST_CASE("shot kick: the trigger program counts fire and release edges") {
+    TriggerProgram p;
+    p.set_base(TriggerWeapon{4, 6, 4}, false);
+    p.set_feel(spec(FeelMode::Charge), 1.0f, false);
+    CHECK(p.presses() == 0);
+    p.on_report(true, 1.0);
+    CHECK(p.presses() == 1);
+    CHECK(p.pressed_at() == 1.0);
+    p.on_report(false, 1.5);
+    CHECK(p.releases() == 1);
+    CHECK(p.released_at() == 1.5);
+    // With the base Off (empty, reload, holstered, paused) presses do not count.
+    p.set_base(TriggerOff{}, false);
+    p.on_report(true, 2.0);
+    CHECK(p.presses() == 1);
+}
+
+TEST_CASE("shot kick: settings") {
+    const Config d;
+    CHECK_FALSE(d.haptics_shot_kick.enabled);
+    Config c;
+    CHECK(assign_setting(c, "haptics.shot_kick", "on"));
+    CHECK(c.haptics_shot_kick.enabled);
+    CHECK(assign_setting(c, "haptics.shot_kick_gain", "0.8"));
+    CHECK(c.haptics_shot_kick.gain == doctest::Approx(0.8f));
+    CHECK(assign_setting(c, "haptics.shot_kick_duck_ms", "200"));
+    CHECK(c.haptics_shot_kick.duck_tail_ms == doctest::Approx(200.0f));
+    CHECK_FALSE(assign_setting(c, "haptics.shot_kick_gain", "5"));
+}
+
+TEST_CASE("shot kick: the tracker starts trains on new edges only") {
+    ShotTracker tr(ShotKickTuning{.enabled = true});
+    ShotInputs in = inputs(spec(FeelMode::SemiAutomatic));
+    // Edges counted before the tracker first looked (an earlier connection)
+    // are history, not presses.
+    in.presses = 5;
+    in.releases = 5;
+    CHECK_FALSE(tr.update(in).has_value());
+    in.presses = 6;
+    in.pressed_at = 2.0;
+    in.firing = true;
+    in.now = 2.002;
+    const auto t = tr.update(in);
+    REQUIRE(t.has_value());
+    CHECK(t->start == 2.0);
+    CHECK(t->id == 1);
+    CHECK_FALSE(tr.update(in).has_value());  // nothing new
+}
+
+TEST_CASE("shot kick: the tracker stops an automatic at the release or when firing ends") {
+    ShotTracker tr(ShotKickTuning{.enabled = true});
+    ShotInputs in = inputs(spec(FeelMode::Automatic, 100));
+    tr.update(in);
+    in.presses = 1;
+    in.pressed_at = 1.0;
+    in.firing = true;
+    REQUIRE(tr.update(in).has_value());
+    in.releases = 1;
+    in.released_at = 1.25;
+    in.firing = false;
+    const auto stopped = tr.update(in);
+    REQUIRE(stopped.has_value());
+    CHECK(stopped->stop == 1.25);
+    CHECK(stopped->id == 1);
+    // Firing ends without a release: the base went Off (the magazine ran dry).
+    in.presses = 2;
+    in.pressed_at = 3.0;
+    in.firing = true;
+    REQUIRE(tr.update(in).has_value());
+    in.firing = false;
+    in.now = 3.4;
+    const auto off = tr.update(in);
+    REQUIRE(off.has_value());
+    CHECK(off->stop == 3.4);
+}
+
+TEST_CASE("shot kick: a press and its release in one tick give one kick of an automatic") {
+    ShotTracker tr(ShotKickTuning{.enabled = true});
+    ShotInputs in = inputs(spec(FeelMode::Automatic, 100));
+    tr.update(in);
+    in.presses = 1;
+    in.pressed_at = 1.0;
+    in.releases = 1;
+    in.released_at = 1.002;
+    const auto t = tr.update(in);
+    REQUIRE(t.has_value());
+    CHECK(t->stop == 1.002);
+    CHECK(kicks_between(*t, 1.0, 2.0) == 1);
+}
+
+TEST_CASE("shot kick: nothing starts when not allowed, and a running train stops") {
+    ShotTracker tr(ShotKickTuning{.enabled = true});
+    ShotInputs in = inputs(spec(FeelMode::Automatic, 100));
+    tr.update(in);
+    in.allowed = false;  // paused, effects off or the game's vibration off
+    in.presses = 1;
+    in.pressed_at = 1.0;
+    in.firing = true;
+    CHECK_FALSE(tr.update(in).has_value());
+    in.allowed = true;
+    in.presses = 2;
+    in.pressed_at = 2.0;
+    REQUIRE(tr.update(in).has_value());
+    in.allowed = false;  // a menu opens while the trigger is held
+    in.now = 2.3;
+    const auto t = tr.update(in);
+    REQUIRE(t.has_value());
+    CHECK(t->stop == 2.3);
+    CHECK(peak(*t, 2.4, 5.0) == 0.0f);
+}
+
+TEST_CASE("shot kick: off, or no triggerfeel line, never kicks") {
+    ShotTracker off(ShotKickTuning{});
+    ShotInputs in = inputs(spec(FeelMode::SemiAutomatic));
+    off.update(in);
+    in.presses = 1;
+    CHECK_FALSE(off.update(in).has_value());
+    ShotTracker tr(ShotKickTuning{.enabled = true});
+    in = inputs(spec(FeelMode::SemiAutomatic));
+    in.has_feel = false;
+    tr.update(in);
+    in.presses = 1;
+    CHECK_FALSE(tr.update(in).has_value());
+}
+
+TEST_CASE("shot kick: the player plays a new train from its start, whole") {
+    ShotPlayer p;
+    ShotTrain t = *shot_train(spec(FeelMode::SemiAutomatic), ShotEdge::Press, 1.0, ShotKickTuning{});
+    t.id = 1;
+    // Seen 6 ms after the press: the delay is reported and the kick shifted.
+    CHECK(p.offer(t, 1.006) == doctest::Approx(0.006));
+    CHECK(p.sample(1.006) == 0.0f);  // its first sample is 0 by the sine
+    CHECK(std::fabs(p.sample(1.006 + 0.006)) > 0.05f);
+    CHECK(p.duck(1.006));
+    CHECK(p.offer(t, 1.02) < 0.0);  // the same train again: nothing new
+}
+
+TEST_CASE("shot kick: a new train waits for the playing kick to end") {
+    ShotPlayer p;
+    FeelSpec s = spec(FeelMode::SemiAutomatic);
+    ShotTrain a = *shot_train(s, ShotEdge::Press, 1.0, ShotKickTuning{});
+    a.id = 1;
+    p.offer(a, 1.0);
+    ShotTrain b = *shot_train(s, ShotEdge::Press, 1.01, ShotKickTuning{});
+    b.id = 2;
+    CHECK(p.offer(b, 1.01) < 0.0);  // a is mid-kick
+    CHECK(p.train().id == 1);
+    CHECK(p.offer(b, 1.04) == doctest::Approx(0.03));  // a has ended
+    CHECK(p.train().id == 2);
+}
+
+TEST_CASE("shot kick: a stale train is not replayed or timed") {
+    ShotPlayer p;
+    ShotTrain t = *shot_train(spec(FeelMode::SemiAutomatic), ShotEdge::Press, 1.0, ShotKickTuning{});
+    t.id = 1;
+    CHECK(p.offer(t, 9.0) < 0.0);  // a new sender finds an old train in the box
+    for (double s = 9.0; s < 9.2; s += 0.001) CHECK(p.sample(s) == 0.0f);
+}
+
+TEST_CASE("shot kick: an update of the same train applies at once") {
+    ShotPlayer p;
+    ShotTrain t = *shot_train(spec(FeelMode::Automatic, 100), ShotEdge::Press, 1.0, ShotKickTuning{});
+    t.id = 1;
+    p.offer(t, 1.0);
+    t.stop = 1.15;
+    CHECK(p.offer(t, 1.15) < 0.0);
+    CHECK(p.train().stop == 1.15);
+}

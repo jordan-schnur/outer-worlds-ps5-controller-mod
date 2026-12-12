@@ -110,6 +110,8 @@ private:
     // for it; on success the state report stops asserting emulated rumble.
     std::unique_ptr<HapticsSender> start_haptics(Device& device, HidTransport& transport);
     std::string haptics_status();
+    void publish_shot(const Device& device, ShotTracker& tracker);
+    void log_latency();
     // Re-reads ow2ds.ini into the settings; the replies for the pipe.
     std::vector<std::string> reload_settings(const char* why);
     // Worker: about once a second, reloads ow2ds.ini if it changed on disk.
@@ -177,6 +179,7 @@ private:
     // Audio haptics; null unless [haptics] mode = audio. Created before the
     // threads start and never freed.
     HapticsShared* haptics_ = nullptr;
+    Rumble last_requested_{0, 0};  // under lock_
     // Worker only: the actuation method last written to the log, [left, right].
     ActuationMethod logged_method_[2]{};
     // Worker only: bases for the status line's differences.

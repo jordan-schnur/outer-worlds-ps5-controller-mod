@@ -1,5 +1,8 @@
 #include "runtime.h"
 
+#include <cmath>
+#include <cstring>
+
 #include "audio_capture.h"
 #include "bus_probe.h"
 #include "haptics.h"
@@ -237,9 +240,17 @@ PadSnapshot Runtime::snapshot() const noexcept {
 void Runtime::set_rumble(const XInputVibration& vibration) noexcept {
     const double now = now_seconds();
     AcquireSRWLockExclusive(&lock_);
+    const Rumble before = last_requested_;
     last_vibration_ = vibration;
-    rumble_.request(game_rumble(vibration), now);
+    last_requested_ = game_rumble(vibration);
+    rumble_.request(last_requested_, now);
+    const Rumble requested = last_requested_;
     ReleaseSRWLockExclusive(&lock_);
+    // For the latency line: when the game asked for a new level, so the
+    // sender can time the report that first carries it. Games repeat the
+    // same request every frame; only a change counts.
+    if (haptics_ != nullptr && (requested.low != before.low || requested.high != before.high))
+        haptics_->note_rumble_request(requested, now);
 }
 
 Rumble Runtime::game_rumble(const XInputVibration& vibration) const noexcept {
@@ -423,6 +434,7 @@ void Runtime::worker_loop() {
     // After transport, so it is destroyed (and its thread stopped) before the
     // transport it writes through.
     std::unique_ptr<HapticsSender> haptics;
+    ShotTracker shot(start_config_.haptics_shot_kick);
     std::unique_ptr<AudioCapture> capture;
     if (haptics_ != nullptr) {
         capture = AudioCapture::start(*haptics_, start_config_.haptics_source,
@@ -544,6 +556,7 @@ void Runtime::worker_loop() {
 
         now = now_seconds();
         if (drain(device, now)) prepare_exit_report(device, *transport);
+        if (haptics_ != nullptr && haptics) publish_shot(device, shot);
         if (haptics_ != nullptr) {
             haptics_->set_rumble(device.effective_rumble(now));
             haptics_->paused.store(device.haptics_silenced(), std::memory_order_relaxed);
@@ -563,6 +576,7 @@ void Runtime::worker_loop() {
         if (now >= next_status) {
             const std::uint64_t calls = answers_for(true);
             log_status(device.stats(), status_base, calls - status_calls_base, haptics_status());
+            log_latency();
             status_base = device.stats();
             status_calls_base = calls;
             next_status = now + kStatusInterval;
@@ -589,6 +603,42 @@ std::unique_ptr<HapticsSender> Runtime::start_haptics(Device& device, HidTranspo
     haptics_->underruns_signal.store(0);
     haptics_->underruns_silent.store(0);
     return sender;
+}
+
+void Runtime::publish_shot(const Device& device, ShotTracker& tracker) {
+    // The fire trigger is R2.
+    const TriggerProgram& p = device.program(false);
+    ShotInputs in;
+    in.presses = p.presses();
+    in.releases = p.releases();
+    in.pressed_at = p.pressed_at();
+    in.released_at = p.released_at();
+    in.firing = p.phase() == TriggerProgram::Phase::Firing;
+    in.feel = p.feel();
+    in.has_feel = p.has_feel();
+    // Empty, reloading, rechambering and holstered arrive as an Off base,
+    // under which the program never fires; these cover the rest.
+    in.allowed = !device.haptics_paused() && device.ui_ticks_allowed();
+    in.now = now_seconds();
+    if (const auto train = tracker.update(in)) haptics_->shot.store(*train);
+}
+
+void Runtime::log_latency() {
+    if (haptics_ == nullptr) return;
+    const LatencyStat::Summary c = haptics_->capture_age.take();
+    const LatencyStat::Summary r = haptics_->ring_wait.take();
+    const LatencyStat::Summary b = haptics_->bus_age.take();
+    const LatencyStat::Summary g = haptics_->rumble_delay.take();
+    const LatencyStat::Summary k = haptics_->kick_delay.take();
+    if (c.count + r.count + b.count + g.count + k.count == 0) return;
+    log().write("latency ms (mean/max, count): capture %.1f/%.1f %llu, ring %.1f/%.1f %llu, "
+                "bus levels %.1f/%.1f %llu, rumble request to report %.1f/%.1f %llu, "
+                "fire press to report %.1f/%.1f %llu",
+                c.mean_ms, c.max_ms, static_cast<unsigned long long>(c.count), r.mean_ms, r.max_ms,
+                static_cast<unsigned long long>(r.count), b.mean_ms, b.max_ms,
+                static_cast<unsigned long long>(b.count), g.mean_ms, g.max_ms,
+                static_cast<unsigned long long>(g.count), k.mean_ms, k.max_ms,
+                static_cast<unsigned long long>(k.count));
 }
 
 std::string Runtime::haptics_status() {

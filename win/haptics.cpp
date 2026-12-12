@@ -5,6 +5,7 @@
 
 #include "ow2ds/haptics_gate.h"
 #include "ow2ds/haptics_pattern.h"
+#include "ow2ds/shot_kick.h"
 #include "ow2ds/ui_ticks.h"
 #include "ow2ds/protocol.h"
 
@@ -80,9 +81,24 @@ public:
         } else {
             priming_ = true;
         }
+        const double now = now_seconds();
         const Rumble rumble = shared_.current_rumble();
+        if (rumble.low != last_rumble_.low || rumble.high != last_rumble_.high) {
+            last_rumble_ = rumble;
+            const std::uint64_t level = static_cast<std::uint64_t>(rumble.low) |
+                                        static_cast<std::uint64_t>(rumble.high) << 8;
+            const std::uint64_t req = shared_.rumble_request.load(std::memory_order_relaxed);
+            // Only a change the game asked for, to exactly this level: changes
+            // the worker makes itself (timeout, effects off) are not timed.
+            // The 48-bit microsecond clock wraps after about 9 years.
+            if (req != 0 && req >> 48 == level) {
+                const double requested = static_cast<double>(req & ((1ull << 48) - 1)) / 1e6;
+                shared_.rumble_delay.add(now - requested);
+            }
+        }
         synth_.set(rumble);
         const bool rumble_active = rumble.low != 0 || rumble.high != 0;
+        poll_shot(now);
         mixer_.set_gain(shared_.gain());
         mixer_.set_paused(shared_.paused.load(std::memory_order_relaxed));
         const bool muted = shared_.muted.load(std::memory_order_relaxed);
@@ -91,10 +107,23 @@ public:
         // effects switch, the game's own vibration setting and XInputEnable
         // still do.
         const bool ticks_allowed = shared_.ui_ticks_allowed.load(std::memory_order_relaxed);
+        const bool kicks_allowed = ticks_allowed && !shared_.paused.load(std::memory_order_relaxed);
         for (std::size_t i = 0; i < out.size(); ++i) {
-            StereoFrame f = mixer_.process(audio_[i], synth_.next(), rumble_active);
-            const float t = tick_.next();
-            if (t != 0.0f && ticks_allowed) f = {soft_limit(f.left + t), soft_limit(f.right + t)};
+            // The kick goes in with the game's rumble: synthesized, mixed on
+            // top of the sound, not paused by the pause fade (a press only
+            // starts a train when nothing is paused), and it ducks the sound
+            // so the same shot's sound is not felt again a little later.
+            const double t = now + static_cast<double>(i) / kHapticsRate;
+            // Pause and the switches stop a kick at once, not at the worker's
+            // next tick.
+            const float k = kicks_allowed ? shot_.sample(t) : 0.0f;
+            StereoFrame r = synth_.next();
+            r = {r.left + k, r.right + k};
+            const bool duck = rumble_active || shot_.duck(t);
+            StereoFrame f = mixer_.process(audio_[i], r, duck);
+            const float tick = tick_.next();
+            if (tick != 0.0f && ticks_allowed)
+                f = {soft_limit(f.left + tick), soft_limit(f.right + tick)};
             out[i] = muted ? StereoFrame{} : f;
         }
         HapticsShared::store_float(shared_.fatigue_bits, mixer_.fatigue_gain());
@@ -114,6 +143,13 @@ private:
         }
     }
 
+    void poll_shot(double now) {
+        ShotTrain t;
+        if (!shared_.shot.load(t)) return;
+        const double delay = shot_.offer(t, now);
+        if (delay >= 0.0) shared_.kick_delay.add(delay);
+    }
+
     void read_audio() {
         HapticsRing<1024>& ring = shared_.ring;
         ring.trim(kMaxBacklog, kKeepFrames);
@@ -122,6 +158,7 @@ private:
             return;
         }
         priming_ = false;
+        shared_.ring_wait.add(static_cast<double>(ring.available()) / kHapticsRate);
         const std::uint64_t before = ring.underruns();
         ring.read(audio_);
         if (ring.underruns() != before) {
@@ -142,6 +179,8 @@ private:
     UiTickDetector detector_;
     TickSynth tick_;
     std::uint32_t ui_frames_ = 0;
+    ShotPlayer shot_;
+    Rumble last_rumble_{0, 0};
 };
 
 class FramesSource final : public FrameSource {
@@ -636,6 +675,12 @@ float HapticsShared::take_max(std::atomic<std::uint32_t>& a) noexcept {
     float v = 0.0f;
     std::memcpy(&v, &bits, sizeof(v));
     return v;
+}
+
+void HapticsShared::note_rumble_request(Rumble r, double at) noexcept {
+    const auto us = static_cast<std::uint64_t>(std::max(0.0, at) * 1e6) & ((1ull << 48) - 1);
+    const std::uint64_t level = static_cast<std::uint64_t>(r.low) | static_cast<std::uint64_t>(r.high) << 8;
+    rumble_request.store(us | level << 48, std::memory_order_relaxed);
 }
 
 void HapticsShared::note_peak(float level) noexcept { note_max(peak_bits, level); }

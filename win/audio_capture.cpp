@@ -413,8 +413,13 @@ void AudioCapture::capture(CaptureStream& s, const char* name, bool verbose) {
             BYTE* data = nullptr;
             UINT32 frames = 0;
             DWORD flags = 0;
-            hr = s.capture->GetBuffer(&data, &frames, &flags, nullptr, nullptr);
+            UINT64 qpc_position = 0;
+            hr = s.capture->GetBuffer(&data, &frames, &flags, nullptr, &qpc_position);
             if (FAILED(hr)) break;
+            // QPC in 100 ns units when the engine recorded the packet's first
+            // frame: how old the sound is when we first see it.
+            if (qpc_position != 0)
+                shared_.capture_age.add(now_seconds() - static_cast<double>(qpc_position) * 1e-7);
             in.clear();
             const bool silent = (flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0;
             for (UINT32 i = 0; i < frames; ++i) {
@@ -458,7 +463,11 @@ void AudioCapture::capture(CaptureStream& s, const char* name, bool verbose) {
 
 void AudioCapture::apply_drive(BusShareGain& gain, bool& was_live, std::span<StereoFrame> out) {
     BusShareReading reading;
-    if (read_bus_drive(reading)) gain.update(reading);
+    if (read_bus_drive(reading)) {
+        gain.update(reading);
+        const double age = bus_level_age();
+        if (age >= 0.0) shared_.bus_age.add(age);
+    }
     gain.process(out);
     // Per block (about 10 ms), which is fine for a percentage in the status line.
     if (gain.gain() > 0.5f) shared_.drive_open_frames.fetch_add(out.size(), std::memory_order_relaxed);

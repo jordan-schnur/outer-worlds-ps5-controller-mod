@@ -14,6 +14,7 @@
 #include "ow2ds/haptics_dsp.h"
 #include "ow2ds/haptics_ring.h"
 #include "ow2ds/rumble_synth.h"
+#include "ow2ds/shot_kick.h"
 #include "ow2ds/xinput_map.h"
 
 #include <atomic>
@@ -71,6 +72,24 @@ struct HapticsShared {
     // effects switch and the game's vibration setting, not the pause.
     std::atomic<std::uint64_t> ui_ticks{0};
     std::atomic<bool> ui_ticks_allowed{true};
+
+    // [haptics] shot_kick: the current train of kicks, worker in, sender out.
+    ShotTrainBox shot;
+
+    // The log's latency line (T21): each stage's delay, any thread in, the
+    // worker takes them every status interval. Seconds on now_seconds().
+    LatencyStat capture_age;     // a captured packet's first frame, from the audio engine to our read
+    LatencyStat ring_wait;       // frames waiting in the ring when the sender reads
+    LatencyStat bus_age;         // the bus levels' age when the capture applies them
+    LatencyStat rumble_delay;    // the game's XInputSetState to the first report carrying it
+    LatencyStat kick_delay;      // the fire press to the first report carrying its kick
+    // The latest change the game asked for and when (double bits); the
+    // sender times only a change to exactly this level, so changes the
+    // worker makes itself (timeout, effects off) are not counted.
+    // One word, so the level and its time are read together: microseconds
+    // on now_seconds() in the low 48 bits, low | high << 8 above.
+    std::atomic<std::uint64_t> rumble_request{0};
+    void note_rumble_request(Rumble r, double at) noexcept;
 
     void set_gain(float g) noexcept { store_float(gain_bits, g); }
     float gain() const noexcept { return load_float(gain_bits); }

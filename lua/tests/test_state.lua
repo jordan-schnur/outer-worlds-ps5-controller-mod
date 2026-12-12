@@ -125,6 +125,25 @@ do
   H.list_eq(feed(R, { type = "equip", fire = semi, aim = aim }), { L_AIM }, "a cycle in progress at equip keeps the fire trigger off")
 end
 
+-- blocking with a melee weapon: light left-trigger resistance, only when the option is on
+do
+  local BLOCK_L = "trigger left feedback 2 2"
+  local melee_fire = { ProfileType = 2, FeedbackPosition = 3, FeedbackStrength = 2 }
+  local K = state.new{ block_feel = true }
+  H.list_eq(feed(K, { type = "equip", fire = melee_fire, melee = true }), { "trigger right feedback 3 2" }, "melee equipped: the game's profile, the left trigger off")
+  H.list_eq(feed(K, { type = "block_start" }), { BLOCK_L }, "blocking gives the left trigger light resistance")
+  H.list_eq(feed(K, { type = "block_start" }), {}, "once")
+  H.list_eq(feed(K, { type = "reload_start" }), sorted("trigger right off", L_OFF), "a release hold wins over the block")
+  H.list_eq(feed(K, { type = "reload_end" }), sorted("trigger right feedback 3 2", BLOCK_L), "and the block returns with the trigger")
+  H.list_eq(feed(K, { type = "block_end" }), { L_OFF }, "the block ends")
+  H.list_eq(feed(K, { type = "block_start" }), { BLOCK_L }, "again")
+  H.list_eq(feed(K, { type = "equip", fire = semi, aim = aim, melee = false }), sorted(L_AIM, R_SEMI), "a ranged weapon uses its own aim profile, not the block")
+  H.list_eq(feed(K, { type = "equip", fire = melee_fire, melee = true }), sorted(BLOCK_L, "trigger right feedback 3 2"), "back to melee: the block applies at once")
+  local N = state.new()
+  feed(N, { type = "equip", fire = melee_fire, melee = true })
+  H.list_eq(feed(N, { type = "block_start" }), {}, "option off: nothing is sent")
+end
+
 -- pause (menu, conversation, cutscene): triggers released, haptics paused, light bar held steady
 do
   local P2 = state.new()

@@ -74,6 +74,10 @@ M.props = {
   -- Gap 11 (poisoning, med kit). Arkansas.hpp:9994 AIndianaPlayerCharacter::MedKitComponent
   -- (UMedKitComponent*; dump 61140; the live one is at dump 471620's neighbours).
   MedKitComponent = "Arkansas.hpp:9994 AIndianaPlayerCharacter (UMedKitComponent*)",
+  -- Gap 5a (blocking). Arkansas.hpp:9722 AIndianaCharacter::BlockComponent (dump 57720; the live one is
+  -- at dump 471620) and Arkansas.hpp:16883 UBlockComponent::bBlocking (dump 48376).
+  BlockComponent = "Arkansas.hpp:9722 AIndianaCharacter (UBlockComponent*)",
+  bBlocking = "Arkansas.hpp:16883 UBlockComponent (bool)",
   XboxControllerData = "Arkansas.hpp UGlobalUIData (UIndianaUIControllerIconsData*)",
   SonyControllerData = "Arkansas.hpp UGlobalUIData (UIndianaUIControllerIconsData*)",
   PCMouseData = "Arkansas.hpp UGlobalUIData (UIndianaUIControllerIconsData*)",

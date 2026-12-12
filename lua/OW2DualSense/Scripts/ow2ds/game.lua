@@ -553,7 +553,7 @@ function M.new(env)
     end
     log.once("info", ("weapon %s: fire mode %s, trigger mode %s, name key %s -> %s"):format(
       tostring(id), tostring(fire_mode), tostring(mode_name), tostring(datatables.loc_key(loc)), why))
-    snap.weapon = { id = id or "?", fire = sel and sel.fire, aim = sel and sel.aim, disabled = sel and sel.disabled }
+    snap.weapon = { id = id or "?", fire = sel and sel.fire, aim = sel and sel.aim, disabled = sel and sel.disabled, melee = melee }
     if follow_rechamber and fire_mode ~= nil then
       -- The same fire mode object, same poll, through the same reflection-checked read; a member that cannot be read leaves the weapon alone.
       local info = {
@@ -591,6 +591,19 @@ function M.new(env)
       snap.weapon.feel = feel.apply(feel.describe(mode_name, fm), entry, game_profile)
       log.once("info", ("weapon %s: trigger feel %s"):format(tostring(id), tostring(feel.line("right", snap.weapon.feel))))
     end
+    return snap
+  end
+
+  -- Melee blocking (flag block_feel, off by default). Whether the equipped weapon is melee comes from the
+  -- weapon group; the state machine applies the resistance only then.
+  function self.group_block(pc)
+    local snap = {}
+    local _, pawn = player(pc)
+    if not pawn then return snap end
+    local comp = self.read("block.comp", pawn, "BlockComponent")
+    if not comp then return snap end
+    local b = self.read("block.flag", comp, "bBlocking")
+    if type(b) == "boolean" then snap.blocking = b end
     return snap
   end
 

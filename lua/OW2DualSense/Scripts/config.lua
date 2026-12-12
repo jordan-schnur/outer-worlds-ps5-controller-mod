@@ -8,6 +8,7 @@ return {
   release = true,     -- (c) release the triggers when paused, reloading, holstered or dead
   trigger_feel = false, -- (b) also: weapons feel different by how they fire (a kick per round on automatics, a ramp on charge weapons); needs triggers
   lightbar = true,    -- (d) light bar default colour and states
+  block_feel = false, -- (i) light left-trigger resistance while blocking with a melee weapon (untested; the design guide keeps the left trigger light)
   lightbar_poison = true, -- (d) within lightbar: radiation exposure shows the zyranium poisoning state (a guess that they are the same quantity)
   lightbar_medkit = true, -- (d) within lightbar: a med kit dose shows the med kit state for a few seconds
   pause = true,       -- (g) conversations and cutscenes: release the triggers, pause the audio haptics, hold the light bar steady

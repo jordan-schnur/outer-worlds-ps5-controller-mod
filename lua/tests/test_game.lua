@@ -50,7 +50,8 @@ local health_cls = F.class("Class /Script/Arkansas.HealthComponent", {}, nil, { 
 local medkit_cls = F.class("Class /Script/Arkansas.MedKitComponent", {}, nil, { "GetCurrentToxicity" })
 local ttd_cls = F.class("Class /Script/Arkansas.TacticalTimeDilationComponent", {}, nil, { "IsTTDActive" })
 local pawn_cls = F.class("BlueprintGeneratedClass /Game/IndianaPlayerCharacter_BP.IndianaPlayerCharacter_BP_C", { { "EquipmentComponent", "ObjectProperty" }, { "HealthComponent", "ObjectProperty" }, { "TacticalTimeDilationComponent", "ObjectProperty" },
-  { "FPVMesh", "ObjectProperty" }, { "Mesh", "ObjectProperty" }, { "MedKitComponent", "ObjectProperty" } })
+  { "FPVMesh", "ObjectProperty" }, { "Mesh", "ObjectProperty" }, { "MedKitComponent", "ObjectProperty" }, { "BlockComponent", "ObjectProperty" } })
+local block_cls = F.class("Class /Script/Arkansas.BlockComponent", { { "bBlocking", "BoolProperty" } })
 local skel_cls = F.class("Class /Script/Engine.SkeletalMeshComponent", { { "AnimScriptInstance", "ObjectProperty" } })
 -- ARK_P1P_AnimBP_C derives from /Script/Arkansas.FPVAnimInstance (dump: sps of the blueprint class)
 local fpv_anim_cls = F.class("BlueprintGeneratedClass /Game/Blueprints/Player/Animation/ARK_P1P_AnimBP.ARK_P1P_AnimBP_C", {},
@@ -86,6 +87,8 @@ local function world(over)
   })
   w.rad, w.tox, w.now = 0, 10, 0
   w.health = obj("HealthComponent /Game/.../Health", health_cls, { GetStateOfBeing = function() return w.state end, GetNormalizedRadToxicity = function() return w.rad end })
+  w.blocking = false
+  w.block = obj("BlockComponent /Game/.../Block", block_cls, setmetatable({}, { __index = function(_, k) if k == "bBlocking" then return w.blocking end end }))
   w.medkit = obj("MedKitComponent /Game/.../MedKit", medkit_cls, { GetCurrentToxicity = function() return w.tox end })
   w.ttdc = obj("TacticalTimeDilationComponent /Game/.../TTD", ttd_cls, { IsTTDActive = function() return w.ttd end })
   w.conv, w.pconv, w.tconv, w.cine = false, false, false, false
@@ -96,7 +99,7 @@ local function world(over)
   w.tpv_live = setmetatable({}, { __index = function(_, k) if k == "bIsInCinematicMode" then return w.cine end return nil end })
   w.fpv_obj = obj("FPVMesh /Game/.../FPVMesh", skel_cls, { AnimScriptInstance = over.no_fpv_anim and NULL or obj("ARK_P1P_AnimBP_C /Game/.../FPVMesh.ARK_P1P_AnimBP_C_0", fpv_anim_cls, setmetatable({}, { __index = function(_, k) return fpv_live[k] end })) })
   w.tpv_obj = obj("CharacterMesh0 /Game/.../CharacterMesh0", skel_cls, { AnimScriptInstance = obj("ARK_PlayerCharacterTPV_AnimBP_C /Game/.../CharacterMesh0.ARK_PlayerCharacterTPV_AnimBP_C_0", tpv_anim_cls, setmetatable({}, { __index = function(_, k) return w.tpv_live[k] end })) })
-  w.pawn = obj("IndianaPlayerCharacter_BP_C /Game/Maps/L.L:PersistentLevel.Pawn", pawn_cls, { EquipmentComponent = w.equip, HealthComponent = w.health, TacticalTimeDilationComponent = w.ttdc, FPVMesh = w.fpv_obj, Mesh = w.tpv_obj, MedKitComponent = w.medkit })
+  w.pawn = obj("IndianaPlayerCharacter_BP_C /Game/Maps/L.L:PersistentLevel.Pawn", pawn_cls, { EquipmentComponent = w.equip, HealthComponent = w.health, TacticalTimeDilationComponent = w.ttdc, FPVMesh = w.fpv_obj, Mesh = w.tpv_obj, MedKitComponent = w.medkit, BlockComponent = w.block })
   w.pc = obj("IndianaPlayerController_BP_C /Game/Maps/L.L:PersistentLevel.PC", pc_cls, { Pawn = w.pawn })
   w.ws = obj("IndianaWorldSettings /Game/Maps/L.L:PersistentLevel.IndianaWorldSettings", ws_cls, { PauserPlayerState = NULL })
   w.ue = {
@@ -299,6 +302,24 @@ do
   local wn = world(); wn.rad = 0.9
   local gn = make(wn, nil, { lightbar_poison = true }); with_data(gn, { lightbar = { states = {}, damage = {} } })
   H.eq(next(gn.group_lightbar((gn.controller())).bars), nil, "no data for the state: no bar")
+end
+
+-- 1e. blocking: UBlockComponent.bBlocking ------------------------------------------------------------------------
+do
+  local w = world()
+  local g = make(w)
+  H.eq(g.group_block((g.controller())).blocking, false, "not blocking")
+  w.blocking = true; H.eq(g.group_block((g.controller())).blocking, true, "bBlocking")
+  local seen = {}; for _, id in ipairs(crumb_ids()) do seen[id] = true end
+  for _, id in ipairs{ "block.comp", "block.flag" } do H.truthy(seen[id], "breadcrumb written before step " .. id) end
+  local g2 = make(world{ no_pc = true }); H.eq(g2.group_block((g2.controller())).blocking, nil, "no controller: nothing")
+  local w3 = world(); w3.blocking = true
+  local g3 = make(w3, "block.flag\n"); H.eq(g3.group_block((g3.controller())).blocking, nil, "a denied step reads as unknown")
+  local wm = world{ mode_cls = (function() local wmc = F.class("Class /Script/Arkansas.WeaponMode", {}); local mm = F.class("Class /Script/Arkansas.MeleeMode", {}, wmc); return F.class("BlueprintGeneratedClass /Game/MeleeMode_Light.MeleeMode_Light_C", {}, mm) end)() }
+  local gm = make(wm)
+  H.eq(gm.group_weapon((gm.controller())).weapon.melee, true, "a melee mode marks the weapon melee")
+  local gr = make(world())
+  H.eq(gr.group_weapon((gr.controller())).weapon.melee, false, "a ranged weapon is not melee")
 end
 
 -- 2. weapon group: fire mode to profiles, custom by name, melee ---------------------------------------------

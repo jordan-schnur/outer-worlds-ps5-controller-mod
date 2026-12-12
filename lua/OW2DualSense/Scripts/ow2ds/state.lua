@@ -27,6 +27,7 @@ local HOLD_EVENTS = {
   -- A weapon cycling its action after each shot cannot fire, so its fire trigger goes slack until it is
   -- ready, the same cue as an empty magazine (design guide T2; docs/lua-mod.md, "Rechamber").
   rechamber_start = { "rechamber", true }, rechamber_end = { "rechamber", false },
+  block_start = { "block", true }, block_end = { "block", false },
 }
 
 -- When light bar states overlap, the higher one shows. The order is the design guide's section 4c
@@ -53,10 +54,16 @@ function State:_held()
   return h.paused or h.reload or h.holster or h.dead or h.level or self.weapon == nil
 end
 
+-- Light resistance on the left trigger while blocking with a melee weapon (optional, off by default:
+-- the guide says to keep the left trigger light, T10, and the IC has not asked for it). Feedback from
+-- zone 2 at strength 2 of 8, the strength the guide gives melee (T9: community mods use 2 to 3).
+local BLOCK_LINE = "trigger left feedback 2 2"
+
 function State:_trigger_line(side)
   local off = "trigger " .. side .. " off"
   local w = self.weapon
   if self:_held() or not w or w.disabled then return off end
+  if side == "left" and w.melee and self.holds.block and self.opts.block_feel then return BLOCK_LINE end
   if side == "right" and (self.holds.empty or self.holds.rechamber) then return off end
   return profile.to_line(side, side == "right" and w.fire or w.aim)
 end
@@ -120,7 +127,7 @@ function State:handle(ev)
   if hold then
     self.holds[hold[1]] = hold[2]
   elseif t == "equip" then
-    self.weapon = { fire = ev.fire, aim = ev.aim, disabled = ev.disabled, feel = ev.feel }
+    self.weapon = { fire = ev.fire, aim = ev.aim, disabled = ev.disabled, feel = ev.feel, melee = ev.melee }
   elseif t == "unequip" then
     self.weapon = nil
   elseif t == "lightbar_enter" then

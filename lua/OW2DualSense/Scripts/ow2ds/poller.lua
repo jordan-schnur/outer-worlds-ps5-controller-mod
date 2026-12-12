@@ -25,12 +25,13 @@ local FLAGS = {
   { "holstered", "holster", "unholster" },
   { "empty", "empty_start", "empty_end" },
   { "rechambering", "rechamber_start", "rechamber_end" },
+  { "blocking", "block_start", "block_end" },
   { "paused", "pause", "unpause" },
   { "dead", "death", "revive" },
   { "loading", "level_change", "level_entered" },
 }
 
--- snapshot: { weapon = { id, fire, aim, disabled, feel }|nil, reloading, holstered, empty, rechambering, paused, dead, loading,
+-- snapshot: { weapon = { id, fire, aim, disabled, feel, melee }|nil, reloading, holstered, empty, rechambering, blocking, paused, dead, loading,
 --             bars = { name = data }|nil, default = rgb|nil, weapon_known = bool }
 -- weapon_known false means the weapon lookup itself failed this poll (kept distinct from "no weapon").
 function Poller:events(snap)
@@ -39,12 +40,12 @@ function Poller:events(snap)
 
   if snap.weapon_known ~= false then
     local w = snap.weapon
-    local wkey = w and (tostring(w.id) .. key(w.fire) .. key(w.aim) .. tostring(w.disabled) .. key(w.feel)) or nil
+    local wkey = w and (tostring(w.id) .. key(w.fire) .. key(w.aim) .. tostring(w.disabled) .. tostring(w.melee) .. key(w.feel)) or nil
     -- One failed lookup must not flicker the triggers, so an unequip needs two polls in a row.
     prev.missing = (wkey == nil) and ((prev.missing or 0) + 1) or 0
     if wkey == nil and prev.wkey ~= nil and prev.missing < 2 then wkey = prev.wkey end
     if wkey ~= prev.wkey then
-      if w then add({ type = "equip", fire = w.fire, aim = w.aim, disabled = w.disabled, feel = w.feel }) else add({ type = "unequip" }) end
+      if w then add({ type = "equip", fire = w.fire, aim = w.aim, disabled = w.disabled, feel = w.feel, melee = w.melee }) else add({ type = "unequip" }) end
       prev.wkey = wkey
     end
   end

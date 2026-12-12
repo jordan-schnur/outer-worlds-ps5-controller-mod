@@ -37,7 +37,7 @@ local function start()
   local bc = require("ow2ds.breadcrumb").new{ dir = report_dir, log = L }
   bc:start()
 
-  local state = require("ow2ds.state").new{ default_lightbar = cfg.default_lightbar }
+  local state = require("ow2ds.state").new{ default_lightbar = cfg.default_lightbar, block_feel = cfg.block_feel }
   local mirror = require("ow2ds.game_settings").new()
   local poller = require("ow2ds.poller").new()
   local game = require("ow2ds.game").new{ ue = ue, log = L, bc = bc, clock = os.clock, trigger_feel = cfg.trigger_feel, rechamber = cfg.rechamber,
@@ -67,6 +67,7 @@ local function start()
     { id = "game_settings", enabled = cfg.game_settings, after = 25 },
     { id = "pause", enabled = cfg.pause, after = 30 },
     { id = "rechamber", enabled = cfg.rechamber, after = 35 },
+    { id = "block", enabled = cfg.block_feel, after = 40 },
     -- No delay: the swap must beat the menus (see glyph_auto.lua).
     { id = "glyphs", enabled = cfg.glyphs, after = 0 },
   }, start_time)
@@ -186,6 +187,7 @@ local function start()
 
   -- Pause is read as often as release: a conversation or cutscene should free the triggers quickly.
   local ROTATION = { "release", "pause", "weapon", "release", "lightbar" }
+  if cfg.block_feel then ROTATION[#ROTATION + 1] = "block" end
   local tick_n = 0
   local last_keepalive = os.clock()
   local KEEPALIVE_SECONDS = 2
@@ -210,7 +212,7 @@ local function start()
       -- world has settled. While it has not, the triggers are held released (the game's level-transition reason).
       -- The controller is watched from the time the data stage would start (5 s), so that the world has
       -- settled by the time the first stage that reads below it activates.
-      local needs_world = now - start_time >= 5 and (cfg.release or cfg.triggers or cfg.lightbar or cfg.game_settings or cfg.pause or (watch and not watch.fired))
+      local needs_world = now - start_time >= 5 and (cfg.release or cfg.triggers or cfg.lightbar or cfg.game_settings or cfg.pause or cfg.block_feel or (watch and not watch.fired))
       local pc, pc_id
       if needs_world then pc, pc_id = game.controller() end
       world_ready = needs_world and settle:observe(now, pc_id) or false
@@ -231,6 +233,7 @@ local function start()
         if group == "release" and stager:active("release", now) then run_stage("release", function() merge(snap, game.group_release(pc)) end)
         elseif group == "weapon" and stager:active("triggers", now) then run_stage("triggers", function() merge(snap, game.group_weapon(pc)) end)
         elseif group == "pause" and stager:active("pause", now) then run_stage("pause", function() merge(snap, game.group_pause(pc, { cinematic = cfg.pause_cinematic })) end)
+        elseif group == "block" and stager:active("block", now) then run_stage("block", function() merge(snap, game.group_block(pc)) end)
         elseif group == "lightbar" and stager:active("lightbar", now) then run_stage("lightbar", function() merge(snap, game.group_lightbar(pc)) end) end
       end
       -- A weapon that cycles its action after each shot is followed every tick, not once a rotation.
@@ -305,8 +308,8 @@ local function start()
   end
   if cfg.glyphs and glyphs then bind_key("F7", "glyphs: press F7 to restore the Xbox icons (again to swap)", function() glyphs.toggle(report_dir) end) end
 
-  L.info(("started (data=%s triggers=%s trigger_feel=%s release=%s lightbar=%s pause=%s rechamber=%s glyphs=%s game_settings=%s probe=%s); stages activate 5 s apart; the glyph swap starts at once"):format(
-    tostring(cfg.data), tostring(cfg.triggers), tostring(cfg.trigger_feel), tostring(cfg.release), tostring(cfg.lightbar), tostring(cfg.pause), tostring(cfg.rechamber), tostring(cfg.glyphs), tostring(cfg.game_settings), tostring(cfg.probe)))
+  L.info(("started (data=%s triggers=%s trigger_feel=%s release=%s lightbar=%s pause=%s rechamber=%s block_feel=%s glyphs=%s game_settings=%s probe=%s); stages activate 5 s apart; the glyph swap starts at once"):format(
+    tostring(cfg.data), tostring(cfg.triggers), tostring(cfg.trigger_feel), tostring(cfg.release), tostring(cfg.lightbar), tostring(cfg.pause), tostring(cfg.rechamber), tostring(cfg.block_feel), tostring(cfg.glyphs), tostring(cfg.game_settings), tostring(cfg.probe)))
 end
 
 local ok, err = pcall(start)

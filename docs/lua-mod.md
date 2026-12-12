@@ -217,13 +217,13 @@ One launch should answer as many questions as possible, so the mod can record ev
 
 | Kind | Fields | Meaning |
 |---|---|---|
-| `V` | step id, member, old value (`-` the first time), new value | A read whose result changed. Numbers, bools and text as read; a failed read as `nil (absent)` and so on; an object as its class and short name, with nothing behind it read; a struct as its fields; a step the denylist blocks as `DENIED`. |
+| `V` | step id, member, old value (`-` the first time), new value | A read whose result changed. Numbers, bools and text as read; a failed read as `nil (absent)` and so on; an object as its class and short name (only after the same validity check every read makes; nothing behind it is read), a list of objects only counted; a struct as its fields; a step the denylist blocks as `DENIED`. |
 | `MARK` | number | The marker key was pressed. |
 | `WOULD` | `observe`, message | What a feature in observe mode would have done (below). |
-| `DROPPED` | count, why | Lines over the cap of 200 a second were dropped. A dropped change is written the next time the value is read. |
-| `STOP` | why | The file reached 8 MB. Nothing more is written this launch. |
+| `DROPPED` | count, why | Lines over the cap of 200 a second were dropped. A dropped change is written the next time the value is read. A burst at the very end of a launch is not reported. |
+| `STOP` | why | The file reached about 8 MB (the count ignores Windows line endings, so the file can be a little larger). Nothing more is written this launch. |
 
-The file is written a line at a time. If a write fails, the trace turns itself off for the rest of the launch and logs nothing.
+Text is cut at 600 characters, and numbers keep nine significant digits. The file is written a line at a time. If a write fails, the trace turns itself off for the rest of the launch and logs nothing.
 
 **Marking a moment.** With the trace on, press F6 (`trace_mark_key`; F7, F8, U and J are taken) to write `MARK 1`, `MARK 2` and so on, for example as a conversation starts. The key only counts the press; the next poll writes the line, and the log says `trace: MARK <n>`.
 
@@ -237,7 +237,7 @@ cd lua && lua tests/replay.lua /path/to/ow2ds_trace_1.txt
 
 The replay feeds the recorded pause flags, rechamber state, radiation and med kit readings through the mod's own decision code: `game.pause_decision`, `signals.lua`, the poller and the state machine. It prints each hold, light bar state and line that would have been sent, with its wall time, plus the marks and the recorded `WOULD` lines. Add `--cinematic` to count the cutscene flag, as `pause_cinematic` does. Add `--data <ow2ds_data.lua>` for the real light bar colours.
 
-The weapon is a stand-in: any recorded weapon arms `weapon 4 6 6`. The med kit hold is checked only when a line arrives, so with no lines its end shows late. Pause reads that fail several times in a row are not replayed. The game's own decision of what to read, such as the weapon group choosing to follow a rechamber, is in the trace only as the reads it made.
+The weapon is a stand-in: any recorded weapon arms `weapon 4 6 6`. The med kit hold is checked only when a line arrives, so with no lines its end shows late. Where the live mod lets a pause go after a few unreadable polls, or at once when the player is gone, the replay lets it go at the first such read. A poisoning reading that stays unreadable is not replayed, and light bar cycles are not stretched to the flash-rate limit. The game's own decision of what to read, such as the weapon group choosing to follow a rechamber, is in the trace only as the reads it made.
 
 ## Run the tests
 

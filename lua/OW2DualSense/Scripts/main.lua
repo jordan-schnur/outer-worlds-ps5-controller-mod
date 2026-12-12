@@ -270,7 +270,8 @@ local function start()
 
       if marks_pending > 0 then
         for _ = 1, marks_pending do
-          local n = signal and signal:mark()
+          local mok, n = pcall(function() return signal and signal:mark() end)
+          if not mok then n = nil end
           if n then L.info("trace: MARK " .. n) end
         end
         marks_pending = 0
@@ -281,9 +282,12 @@ local function start()
         if hold then L[level](hold) end
         for _, line in ipairs(state:handle(ev)) do pipe:send(line) end
       end
-      for _, m in ipairs(observer:step(snap, state)) do
+      -- Observe only reports; an error in it must not stop the poll.
+      local ook, said = pcall(observer.step, observer, snap, state)
+      if not ook then L.once("error", "observe: " .. tostring(said)); said = {} end
+      for _, m in ipairs(said) do
         L.info("observe: " .. m)
-        if signal then signal:note("WOULD", "observe", m) end
+        if signal then pcall(signal.note, signal, "WOULD", "observe", m) end
       end
 
       if watch and not watch.fired then

@@ -71,6 +71,13 @@ function M.run(text, opts)
         local id, member, new = f[4], f[5], f[7]
         if id == "weapon.id" then
           weapon = (new ~= nil and new ~= "" and not new:find("^nil")) and new or nil
+        elseif id == "player.pawn" and (new == nil or new:find("^nil")) then
+          -- No player: live sets paused false at once.
+          paused, values = false, {}
+        elseif (id == "pause.fpvmesh" or id == "pause.fpvanim") and (new == nil or new:find("^nil")) then
+          -- The flags cannot be read: live lets the pause go after a few polls; here at once.
+          values = {}
+          paused = false
         elseif id and id:find("^pause%.") then
           values[member] = bool(new)
           local known, any = game.pause_decision(values, opts.cinematic)

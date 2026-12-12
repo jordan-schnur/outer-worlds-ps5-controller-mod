@@ -42,6 +42,14 @@ H.truthy(has(out, "12:00:09.800 light bar state enters: ZyraniumPoisoning"), "ra
 H.truthy(has(out, "lightbar reset") or has(out, "light bar state leaves: MedKit"), "the med kit state ends after its hold")
 H.truthy(out[1]:find("stand-in", 1, true), "the first line says the weapon and colours are stand-ins")
 
+-- the player gone, or the flags unreadable, lets the pause go as live does
+local gone = rec{ V(1, "weapon.id", "GetFullName", "-", "W /w"), V(2, "pause.pconv", "bIsInPlayerConversation", "-", "true"),
+  V(3, "pause.fpvanim", "AnimScriptInstance", "X /x", "nil (null)") }
+H.truthy(has(replay.run(gone), "12:00:03.000 hold ends: pause"), "unreadable flags end the pause")
+local dead = rec{ V(1, "weapon.id", "GetFullName", "-", "W /w"), V(2, "pause.pconv", "bIsInPlayerConversation", "-", "true"),
+  V(3, "player.pawn", "Pawn", "P /p", "nil (null)") }
+H.truthy(has(replay.run(dead), "12:00:03.000 hold ends: pause"), "no player ends the pause")
+
 -- the cinematic flag counts only with --cinematic, as pause_cinematic in the mod
 local cine = rec{ V(1, "weapon.id", "GetFullName", "-", "W /w"), V(2, "pause.cine", "bIsInCinematicMode", "-", "true") }
 H.eq(has(replay.run(cine), "hold starts: pause"), false, "cinematic ignored by default")

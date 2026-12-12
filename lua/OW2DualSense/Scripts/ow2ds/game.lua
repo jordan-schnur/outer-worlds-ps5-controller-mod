@@ -72,18 +72,25 @@ local function reads(v) return v == true or v == "observe" end
 -- How a read's result appears in the signal trace. Objects by class and short name only: the two
 -- name lookups are the only calls made on them, and nothing behind them is read. Plain tables (struct
 -- fields, class chains, lists) are spelled out, short.
-local MAX_TRACE_TEXT = 200
+-- Long enough for a weapon mode's class chain, so the recording can carry the melee/ranged decision.
+local MAX_TRACE_TEXT = 600
 function M.trace_text(v, status)
   if v == nil then return status and ("nil (" .. tostring(status) .. ")") or "nil" end
   local t = type(v)
   if t == "number" then
     if v == math.floor(v) and math.abs(v) < 1e15 then return ("%d"):format(v) end
-    return ("%.6g"):format(v)
+    return ("%.9g"):format(v)
   end
-  if t == "boolean" or t == "string" then return tostring(v) end
+  if t == "boolean" then return tostring(v) end
+  if t == "string" then return v:sub(1, MAX_TRACE_TEXT) end
   if t == "table" and getmetatable(v) == nil then
     local parts = {}
     if #v > 0 then
+      -- A list of objects (an object lookup) is counted, not named: no call per element.
+      for i = 1, #v do
+        local et = type(v[i])
+        if et == "userdata" or (et == "table" and getmetatable(v[i]) ~= nil) then return ("[%d objects]"):format(#v) end
+      end
       for i = 1, #v do parts[#parts + 1] = M.trace_text(v[i]) end
       return ("[%s]"):format(table.concat(parts, ",")):sub(1, MAX_TRACE_TEXT)
     end
@@ -93,6 +100,9 @@ function M.trace_text(v, status)
     for _, k in ipairs(ks) do parts[#parts + 1] = k .. "=" .. M.trace_text(v[k]) end
     return ("{%s}"):format(table.concat(parts, ",")):sub(1, MAX_TRACE_TEXT)
   end
+  -- The same validity check every read makes first; an object that is not valid is not named.
+  local vok, valid = pcall(function() return v:IsValid() end)
+  if not vok or valid ~= true then return "object (not valid)" end
   local cok, cls = pcall(function() return v:GetClass():GetFName():ToString() end)
   local nok, nm = pcall(function() return v:GetFName():ToString() end)
   if cok and nok and type(cls) == "string" and type(nm) == "string" then return cls .. " " .. nm end
@@ -128,7 +138,7 @@ function M.new(env)
   local function acc(id, detail, fn)
     if bc and not bc:enter(id, detail) then
       if trace then trace[#trace + 1] = { id = id, detail = detail, result = "DENIED (previous crash)" } end
-      if signal and signal.on then signal:value(id, detail, "DENIED") end
+      if signal and signal.on then pcall(signal.value, signal, id, detail, "DENIED") end
       return nil
     end
     local ok, a, b = pcall(fn)
@@ -138,8 +148,11 @@ function M.new(env)
     end
     if trace then trace[#trace + 1] = { id = id, detail = detail, result = describe_result(a) .. (b ~= nil and (" (" .. tostring(b) .. ")") or "") } end
     if signal and signal.on then
-      local tok, txt = pcall(M.trace_text, a, b)
-      signal:value(id, detail, tok and txt or "?")
+      -- The trace must never cost a read its result.
+      pcall(function()
+        local tok, txt = pcall(M.trace_text, a, b)
+        signal:value(id, detail, tok and txt or "?")
+      end)
     end
     return a, b
   end

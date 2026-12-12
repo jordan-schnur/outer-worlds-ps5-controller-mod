@@ -11,6 +11,7 @@
 #include "hid_transport.h"
 
 #include "ow2ds/config.h"
+#include "ow2ds/game_mix.h"
 #include "ow2ds/haptics_dsp.h"
 #include "ow2ds/haptics_ring.h"
 #include "ow2ds/rumble_synth.h"
@@ -129,6 +130,9 @@ std::unique_ptr<FrameSource> make_frames_source(std::vector<StereoFrame> frames,
                                                 HapticsShared& shared);
 // ow2ds_tool haptics-test's fixed pattern.
 std::unique_ptr<FrameSource> make_pattern_source();
+// ow2ds_tool shot-kick: the game's mix with each kick followed by the sound
+// and rumble `t` describes; the kicks come from `shared.shot`.
+std::unique_ptr<FrameSource> make_rehearsal_source(HapticsShared& shared, const RehearsalTuning& t);
 
 // A running haptics stream on its own thread. Destroying it stops the thread
 // and waits for it, which is bounded by one HID write timeout.

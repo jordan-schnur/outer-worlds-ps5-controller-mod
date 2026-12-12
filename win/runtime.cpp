@@ -615,20 +615,14 @@ std::unique_ptr<HapticsSender> Runtime::start_haptics(Device& device, HidTranspo
 }
 
 void Runtime::publish_shot(const Device& device, ShotTracker& tracker) {
-    // The fire trigger is R2.
-    const TriggerProgram& p = device.program(false);
-    ShotInputs in;
-    in.presses = p.presses();
-    in.releases = p.releases();
-    in.pressed_at = p.pressed_at();
-    in.released_at = p.released_at();
-    in.firing = p.phase() == TriggerProgram::Phase::Firing;
-    in.feel = p.feel();
-    in.has_feel = p.has_feel();
-    // Empty, reloading, rechambering and holstered arrive as an Off base,
-    // under which the program never fires; these cover the rest.
-    in.allowed = !device.haptics_paused() && device.ui_ticks_allowed();
-    in.now = now_seconds();
+    // [haptics] shot_kick and its tuning are live: the next train uses them.
+    tracker.set_tuning(device.config().haptics_shot_kick);
+    // The fire trigger is R2. Empty, reloading, rechambering and holstered
+    // arrive as an Off base, under which the program never fires; `allowed`
+    // covers the rest.
+    const ShotInputs in = shot_inputs(device.program(false),
+                                      !device.haptics_paused() && device.ui_ticks_allowed(),
+                                      now_seconds());
     if (const auto train = tracker.update(in)) haptics_->shot.store(*train);
 }
 

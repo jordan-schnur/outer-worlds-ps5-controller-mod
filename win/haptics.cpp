@@ -3,6 +3,7 @@
 #include "bus_probe.h"
 #include "win_util.h"
 
+#include "ow2ds/game_mix.h"
 #include "ow2ds/haptics_gate.h"
 #include "ow2ds/haptics_pattern.h"
 #include "ow2ds/shot_kick.h"
@@ -28,12 +29,6 @@
 namespace ow2ds::win {
 namespace {
 
-// The ring is trimmed back to kKeepFrames whenever more than kMaxBacklog
-// frames wait: about 32 ms of normal buffering, and never more than 64 ms
-// between a sound and its feel.
-constexpr std::size_t kMaxBacklog = 192;
-constexpr std::size_t kKeepFrames = 96;
-
 constexpr std::size_t kFramesPerReport = kHapticsSamplesPerReport / 2;
 // 32 stereo frames at 3 kHz: 10.667 ms per report.
 constexpr double kReportPeriod = kFramesPerReport / kHapticsRate;
@@ -56,22 +51,31 @@ float peak_of(std::span<const StereoFrame> frames) {
     return p;
 }
 
-// After an underrun, the sender waits for this many frames (21 ms) before
-// reading again, so a capture that delivers in bursts does not underrun on
-// every report. OURS.
-constexpr std::size_t kPrimeFrames = 64;
 // Below this the audio counts as silence for the underrun split. OURS.
 constexpr float kSignalLevel = 1e-3f;
 
+GameMixInputs mix_inputs(const HapticsShared& s, Rumble rumble) {
+    GameMixInputs in;
+    in.rumble = rumble;
+    in.gain = s.gain();
+    in.paused = s.paused.load(std::memory_order_relaxed);
+    in.muted = s.muted.load(std::memory_order_relaxed);
+    in.ticks_allowed = s.ui_ticks_allowed.load(std::memory_order_relaxed);
+    return in;
+}
+
+// The mix itself is GameMix (core, tested on the host); this is its
+// plumbing to the capture ring, the worker and the log.
 class GameSource final : public FrameSource {
 public:
     explicit GameSource(HapticsShared& s)
         : shared_(s),
-          synth_(kHapticsRate, s.config.haptics_rumble_low_hz, s.config.haptics_rumble_high_hz),
-          mixer_(kHapticsRate, s.config.haptics, s.gain(), s.config.haptics_rumble_mix),
+          mix_(kHapticsRate, s.config),
+          // [haptics] ring_ms: how much captured sound waits, and the
+          // cushion it builds after running dry. See docs/architecture.md.
+          reader_(ring_target(s.config.haptics_ring_ms, kHapticsRate)),
           ticks_on_(ui_ticks_planned(s.config)),
-          detector_(s.config.haptics_ui_ticks),
-          tick_(kHapticsRate, s.config.haptics_ui_ticks) {}
+          detector_(s.config.haptics_ui_ticks) {}
 
     void fill(std::span<StereoFrame> out) override {
         if (ticks_on_) poll_ui();
@@ -79,7 +83,7 @@ public:
         if (shared_.capture_running.load(std::memory_order_relaxed)) {
             read_audio();
         } else {
-            priming_ = true;
+            reader_.reset();
         }
         const double now = now_seconds();
         const Rumble rumble = shared_.current_rumble();
@@ -96,37 +100,9 @@ public:
                 shared_.rumble_delay.add(now - requested);
             }
         }
-        synth_.set(rumble);
-        const bool rumble_active = rumble.low != 0 || rumble.high != 0;
         poll_shot(now);
-        mixer_.set_gain(shared_.gain());
-        mixer_.set_paused(shared_.paused.load(std::memory_order_relaxed));
-        const bool muted = shared_.muted.load(std::memory_order_relaxed);
-        // The tick is added after the mixer, so the pause fade (the Lua mod's
-        // haptics pause, in menus and cutscenes) does not reach it; the
-        // effects switch, the game's own vibration setting and XInputEnable
-        // still do.
-        const bool ticks_allowed = shared_.ui_ticks_allowed.load(std::memory_order_relaxed);
-        const bool kicks_allowed = ticks_allowed && !shared_.paused.load(std::memory_order_relaxed);
-        for (std::size_t i = 0; i < out.size(); ++i) {
-            // The kick goes in with the game's rumble: synthesized, mixed on
-            // top of the sound, not paused by the pause fade (a press only
-            // starts a train when nothing is paused), and it ducks the sound
-            // so the same shot's sound is not felt again a little later.
-            const double t = now + static_cast<double>(i) / kHapticsRate;
-            // Pause and the switches stop a kick at once, not at the worker's
-            // next tick.
-            const float k = kicks_allowed ? shot_.sample(t) : 0.0f;
-            StereoFrame r = synth_.next();
-            r = {r.left + k, r.right + k};
-            const bool duck = rumble_active || shot_.duck(t);
-            StereoFrame f = mixer_.process(audio_[i], r, duck);
-            const float tick = tick_.next();
-            if (tick != 0.0f && ticks_allowed)
-                f = {soft_limit(f.left + tick), soft_limit(f.right + tick)};
-            out[i] = muted ? StereoFrame{} : f;
-        }
-        HapticsShared::store_float(shared_.fatigue_bits, mixer_.fatigue_gain());
+        mix_.mix(audio_, out, now, mix_inputs(shared_, rumble));
+        HapticsShared::store_float(shared_.fatigue_bits, mix_.fatigue_gain());
     }
 
 private:
@@ -138,7 +114,7 @@ private:
         if (!read_ui_bus(peak, ui_frames, master_frames) || ui_frames == ui_frames_) return;
         ui_frames_ = ui_frames;
         if (detector_.on_frame(peak, master_frames)) {
-            tick_.trigger();
+            mix_.trigger_tick();
             shared_.ui_ticks.fetch_add(1, std::memory_order_relaxed);
         }
     }
@@ -146,41 +122,63 @@ private:
     void poll_shot(double now) {
         ShotTrain t;
         if (!shared_.shot.load(t)) return;
-        const double delay = shot_.offer(t, now);
+        const double delay = mix_.offer_shot(t, now);
         if (delay >= 0.0) shared_.kick_delay.add(delay);
     }
 
     void read_audio() {
-        HapticsRing<1024>& ring = shared_.ring;
-        ring.trim(kMaxBacklog, kKeepFrames);
-        if (priming_ && ring.available() < kPrimeFrames) {
-            ring.fade_out(audio_);
-            return;
-        }
-        priming_ = false;
-        shared_.ring_wait.add(static_cast<double>(ring.available()) / kHapticsRate);
-        const std::uint64_t before = ring.underruns();
-        ring.read(audio_);
-        if (ring.underruns() != before) {
-            priming_ = true;
+        const RingReader::Result r = reader_.read(shared_.ring, audio_);
+        if (!r.read) return;
+        shared_.ring_wait.add(static_cast<double>(r.waiting) / kHapticsRate);
+        if (r.underrun)
             (last_peak_ > kSignalLevel ? shared_.underruns_signal : shared_.underruns_silent)
                 .fetch_add(1, std::memory_order_relaxed);
-        }
         last_peak_ = peak_of(audio_);
     }
 
     HapticsShared& shared_;
-    RumbleSynth synth_;
-    AudioPathMixer mixer_;
+    GameMix mix_;
+    RingReader reader_;
     std::vector<StereoFrame> audio_;
-    bool priming_ = true;
     float last_peak_ = 0.0f;
     bool ticks_on_;
     UiTickDetector detector_;
-    TickSynth tick_;
     std::uint32_t ui_frames_ = 0;
-    ShotPlayer shot_;
     Rumble last_rumble_{0, 0};
+};
+
+// ow2ds_tool shot-kick: the game's mix with no game. The worker's half (the
+// tracker) runs in the tool; the sound and rumble the game would send after
+// the shot are made up by ShotRehearsal from each kick the mix plays.
+class RehearsalSource final : public FrameSource {
+public:
+    RehearsalSource(HapticsShared& s, const RehearsalTuning& t)
+        : shared_(s), mix_(kHapticsRate, s.config), rehearsal_(t) {}
+
+    void fill(std::span<StereoFrame> out) override {
+        const double now = now_seconds();
+        ShotTrain t;
+        if (shared_.shot.load(t)) {
+            const double delay = mix_.offer_shot(t, now);
+            if (delay >= 0.0) shared_.kick_delay.add(delay);
+        }
+        rehearsal_.schedule(mix_.shot(), now, out.size(), kHapticsRate);
+        audio_.resize(out.size());
+        for (std::size_t i = 0; i < out.size(); ++i) {
+            const float a = rehearsal_.audio_at(now + static_cast<double>(i) / kHapticsRate);
+            audio_[i] = {a, a};
+        }
+        // The game's rumble changes at most once a report, as XInputSetState
+        // does in the game at its frame rate or slower.
+        const Rumble rumble = rehearsal_.rumble_at(now);
+        mix_.mix(audio_, out, now, mix_inputs(shared_, rumble));
+    }
+
+private:
+    HapticsShared& shared_;
+    GameMix mix_;
+    ShotRehearsal rehearsal_;
+    std::vector<StereoFrame> audio_;
 };
 
 class FramesSource final : public FrameSource {
@@ -697,6 +695,10 @@ std::unique_ptr<FrameSource> make_frames_source(std::vector<StereoFrame> frames,
 }
 
 std::unique_ptr<FrameSource> make_pattern_source() { return std::make_unique<PatternSource>(); }
+
+std::unique_ptr<FrameSource> make_rehearsal_source(HapticsShared& shared, const RehearsalTuning& t) {
+    return std::make_unique<RehearsalSource>(shared, t);
+}
 
 std::unique_ptr<HapticsSender> start_bluetooth_sender(HidTransport& transport,
                                                       std::unique_ptr<FrameSource> source,

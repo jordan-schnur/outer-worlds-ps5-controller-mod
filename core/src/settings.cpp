@@ -361,6 +361,11 @@ const SettingDef kSettings[] = {
      .default_text = "180",
      .description = "Frequency standing in for the light rumble motor in audio mode.",
      .apply = Restart, OW2DS_FLOAT(haptics_rumble_high_hz)},
+    {.section = "haptics", .key = "ring_ms", .type = Float, .min = 16, .max = 64,
+     .default_text = "32",
+     .description = "How much of the game's sound may wait for the controller, in ms. Lower "
+                    "feels sooner; too low and the haptics drop out now and then.",
+     .apply = Restart, OW2DS_FLOAT(haptics_ring_ms)},
     {.section = "haptics", .key = "gate", .type = Bool, .default_text = "on",
      .description = "off sends a filtered copy of all sound (mostly music), without the onset "
                     "gate, beat lock, fatigue limit or ducking.",
@@ -549,16 +554,34 @@ const SettingDef kSettings[] = {
      .description = "In audio mode, a kick in the actuators the moment the fire trigger's click "
                     "breaks, for guns with a triggerfeel line; the shot's own sound is held down "
                     "meanwhile so it is not felt twice.",
-     .apply = Restart,
      .ini_heading = ";\n; The player's own shot, felt from the trigger rather than from the sound.\n",
      OW2DS_BOOL(haptics_shot_kick.enabled)},
     {.section = "haptics", .key = "shot_kick_gain", .type = Float, .min = 0, .max = 1,
      .default_text = "0.6", .description = "Strength of the hardest weapon's kick.",
-     .apply = Restart, OW2DS_FLOAT(haptics_shot_kick.gain)},
+     OW2DS_FLOAT(haptics_shot_kick.gain)},
+    {.section = "haptics", .key = "shot_kick_floor", .type = Float, .min = 0, .max = 1,
+     .default_text = "0",
+     .description = "Share of shot_kick_gain every kick gets, however light the weapon; the "
+                    "rest follows the weapon's own strength.",
+     OW2DS_FLOAT(haptics_shot_kick.floor)},
+    {.section = "haptics", .key = "shot_kick_min_hz", .type = Float, .min = 20, .max = 300,
+     .default_text = "20",
+     .description = "A weapon's kick below this frequency (Hz) plays at it instead.",
+     OW2DS_FLOAT(haptics_shot_kick.min_hz)},
     {.section = "haptics", .key = "shot_kick_duck_ms", .type = Float, .min = 0, .max = 1000,
      .default_text = "150",
      .description = "How long after a kick the game's sound stays held down.",
-     .apply = Restart, OW2DS_FLOAT(haptics_shot_kick.duck_tail_ms)},
+     OW2DS_FLOAT(haptics_shot_kick.duck_tail_ms)},
+    {.section = "haptics", .key = "shot_kick_duck_db", .type = Float, .min = 0, .max = 60,
+     .default_text = "9",
+     .description = "How far the game's sound drops around a kick, in dB; 60 silences it. "
+                    "Needs gate = on.",
+     OW2DS_FLOAT(haptics_shot_kick.duck_db)},
+    {.section = "haptics", .key = "shot_kick_rumble_duck_db", .type = Float, .min = 0, .max = 60,
+     .default_text = "0",
+     .description = "How far the game's own rumble drops around a kick, in dB; 0 leaves it, "
+                    "60 silences it.",
+     OW2DS_FLOAT(haptics_shot_kick.rumble_duck_db)},
 
     // [game]: the running game's own toggles, sent by its game pack; never in the ini.
     {.section = "game", .key = "rumble", .type = Bool, .default_text = "yes",

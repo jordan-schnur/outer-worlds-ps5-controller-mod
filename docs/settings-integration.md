@@ -110,6 +110,8 @@ A new game's pack starts with Level A only if the toggles are reflected, plain v
 - `SettingsMenu_BP`: its only visibility values are `ESlateVisibility` on its own panels; no name with Platform, Adaptive, Lightbar, Console, PS5, DualSense or Filter. The row build is native (`USettingsMenuWidget`).
 - `UseXboxSaves` is the one OEI asset with `PlatformRestriction` set (`WindowsOnly`), so the OEI path does filter by platform; the `ESetting` path has no such field.
 
+- Runtime (T38, `ow2ds_probe_4.txt`, auto probe at 12:56:58 on 2026-12-12, read on the PC, not committed): the live asset list holds 110, 209 and 210 as legacy rows, last in category 3, subcategory 4; the live `SettingsSubsystem_C` points at that same asset object; its six `HiddenTags` (HUDScaling, GlobalScaleHUD, Difficulty, Sorting, BumperLayout, TriggerLayout) cannot touch legacy rows. Still open: whether the open menu's `RuntimeCombinedSettingsList` keeps them (the menu was closed for that run, and the F8 run with it open hung before writing).
+
 #### S8. The executable (X)
 
 - The UFunction thunks for the six toggle functions exist in the PC build; each getter and setter is a one-line inline read or write of the S1 members (`GetControllerAdaptiveTriggersEnabled` at 0x146a71918 reads `[this+0x268]`; the setter thunk at 0x146a72ebc writes it and broadcasts the delegate at `+0x270`). The settings object itself is complete on PC.

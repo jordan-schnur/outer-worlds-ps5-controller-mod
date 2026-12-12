@@ -44,6 +44,7 @@ Evidence pointers in this subsection are to `research/triggers.md` unless named.
 - **T13.** Do not rely on trigger positions 7 to 9 as the only cue. Why: Sony says effects stop at medium and shallow DualSense Edge stops. Evidence: moderate, section 5 (R14).
 - **T14.** Keep the game's own fire threshold reachable, and make any locked or very heavy state rare, short and game-signalled. Why: players report resistance causing missed input. Evidence: weak, section 5 (R15).
 - **T15.** Send an effect only on a state change, skip identical effects, re-send after a reconnect, and send Off for any state you cannot classify. Why: a stuck effect is worse than none. Evidence: weak to moderate for dedupe and reconnect (section 5, R16), our judgement for Off on unknown states.
+- **T16.** The press the game sees must coincide with the effect's break: report the trigger as released until the physical trigger passes the point where the effect lets go, then pressed, with hysteresis (`fire_at_break`, `[triggers]`). Why: on PC the game fires as soon as the analog value passes its own small threshold, so with a Weapon effect of start 4, end 6 the shot came well before the click, and the owner's first play test (2026-12-11) found "the points aren't correct for actually firing". DSX calls this a trigger threshold. Evidence: the owner's playtest; the zone-to-raw mapping is ours to calibrate (`ow2ds_tool trigger-cal`).
 
 ### Haptics and rumble
 

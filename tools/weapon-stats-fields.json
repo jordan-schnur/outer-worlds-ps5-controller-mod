@@ -1,0 +1,459 @@
+{
+  "_doc": [
+    "Field map for tools/weapon-stats.py. Everything game-specific lives here: change this file (and nothing else) to adapt the pipeline to a patch or another Unreal game.",
+    "extract.patterns: path patterns handed to tools/extract-data (a * matches anything, across folders). Every matching .uasset is written as JSON.",
+    "weapon.type_regex: an export is a weapon when it is a class default object (name starts with Default__) whose Type matches. weapon.family_regex / tier_regex take group 1 from the asset package path. flags: name -> regex tested against package and class name.",
+    "name: the property holding the display-name string id. default_table is used when the extracted struct omits StringTableID (it omits values equal to the class default).",
+    "sources: named objects a stat can read. 'weapon' is the weapon class defaults. 'ref' reads an object reference (or inline subobject name) from another source; 'follow' reads an object reference or soft asset path and loads that asset's object. A source is read through layers: the subobject in the weapon, in its parent weapon, and so on up the chain, then the class defaults of the subobject's own class and its template parents. The first layer that has the member wins; a member absent from every layer is reported as null (the value equals a native default the assets do not store).",
+    "stats: name -> { source, path, transform?, meta? } or { source, label_if_present: [[label, path], ...], else } or { derive: op, a, b } (op: div, mul; operands are numbers or earlier stat names).",
+    "path: dot-separated members, [n] indexes an array, a trailing # gives the array length. transform: enum (drop the 'Enum::' prefix), refname (class or object name inside an object reference), assetname (last segment of a soft asset path), tag (the TagName of a gameplay tag). meta: 'type' gives the type of the layer's object; 'asset' gives the package that provided it.",
+    "assumed_defaults: stat -> { value, when: {stat: regex}, why }. Fills a stat that is null in the assets, only when the 'when' stats match, and marks the source assumed_default. Delete the section to get the assets' values alone.",
+    "summary.numeric_stats_exclude: stats left out of the min/median/max summary. summary.family_columns: stats shown in the per-family range table."
+  ],
+  "extract": {
+    "patterns": [
+      "*/Blueprints/WEAP/*/Weapon_*",
+      "*/Blueprints/WEAP/Weapon_Base.uasset",
+      "*/Blueprints/WEAP/Unarmed/WeaponBP_*",
+      "*/Blueprints/WEAP/WeaponModes/*",
+      "*/Blueprints/WEAP/*/Recoil_*",
+      "*/Blueprints/WEAP/Ammo/AmmoTypes/*"
+    ]
+  },
+  "weapon": {
+    "type_regex": "^(Weapon|WeaponBP)_.*_C$",
+    "family_regex": "/WEAP/((?:Class_[^/]+/[^/]+)|[^/]+)/",
+    "tier_regex": "/(Base|Modded|Unique|NPC|Variants)/[^/]+$",
+    "flags": {
+      "npc": "/NPC/|_NPC"
+    }
+  },
+  "name": {
+    "path": "Name",
+    "default_table": 2
+  },
+  "sources": {
+    "weapon": {
+      "kind": "weapon"
+    },
+    "primary_mode": {
+      "kind": "ref",
+      "from": "weapon",
+      "path": "PrimaryMode"
+    },
+    "secondary_mode": {
+      "kind": "ref",
+      "from": "weapon",
+      "path": "SecondaryMode"
+    },
+    "ammo_pool": {
+      "kind": "ref",
+      "from": "weapon",
+      "path": "AmmoPool"
+    },
+    "recoil": {
+      "kind": "follow",
+      "from": "primary_mode",
+      "path": "Recoil"
+    },
+    "projectile": {
+      "kind": "follow",
+      "from": "primary_mode",
+      "path": "ProjectileClass"
+    },
+    "instant_hit": {
+      "kind": "follow",
+      "from": "primary_mode",
+      "path": "InstantHitData"
+    }
+  },
+  "stats": {
+    "weapon_category": {
+      "source": "weapon",
+      "path": "WeaponCategory",
+      "transform": "tag"
+    },
+    "item_rarity": {
+      "source": "weapon",
+      "path": "ItemRarity",
+      "transform": "enum"
+    },
+    "item_tier": {
+      "source": "weapon",
+      "path": "Tier"
+    },
+    "item_level": {
+      "source": "weapon",
+      "path": "ItemLevel"
+    },
+    "weight": {
+      "source": "weapon",
+      "path": "Weight"
+    },
+    "base_value": {
+      "source": "weapon",
+      "path": "BaseValue"
+    },
+    "skill": {
+      "source": "weapon",
+      "path": "Skill",
+      "transform": "enum"
+    },
+    "grip_style": {
+      "source": "weapon",
+      "path": "GripStyle",
+      "transform": "enum"
+    },
+    "equip_time": {
+      "source": "weapon",
+      "path": "EquipTime"
+    },
+    "unequip_time": {
+      "source": "weapon",
+      "path": "UnequipTime"
+    },
+    "move_mult_hip": {
+      "source": "weapon",
+      "path": "ActiveSpeedMoveMult_HipFire"
+    },
+    "move_mult_ads": {
+      "source": "weapon",
+      "path": "ActiveSpeedMoveMult_ADS"
+    },
+    "move_mult_sprint": {
+      "source": "weapon",
+      "path": "ActiveSpeedMoveMult_Sprint"
+    },
+    "sprint_to_fire_time": {
+      "source": "weapon",
+      "path": "SprintToFireTime"
+    },
+    "is_gadget_weapon": {
+      "source": "weapon",
+      "path": "bIsGadgetWeapon"
+    },
+    "mode_class": {
+      "source": "primary_mode",
+      "meta": "type"
+    },
+    "fire_mode": {
+      "source": "primary_mode",
+      "path": "FireMode",
+      "transform": "enum"
+    },
+    "shot_time": {
+      "source": "primary_mode",
+      "path": "ShotTime"
+    },
+    "ads_shot_time": {
+      "source": "primary_mode",
+      "path": "ADSShotTime"
+    },
+    "last_shot_shot_time": {
+      "source": "primary_mode",
+      "path": "LastShotShotTime"
+    },
+    "burst_shot_times": {
+      "source": "primary_mode",
+      "path": "BurstShotTimes"
+    },
+    "shots_per_burst": {
+      "source": "primary_mode",
+      "path": "ShotsPerBurst"
+    },
+    "burst_duration": {
+      "source": "primary_mode",
+      "path": "BurstDuration"
+    },
+    "post_burst_delay": {
+      "source": "primary_mode",
+      "path": "PostBurstDelay"
+    },
+    "requires_trigger_release_for_burst": {
+      "source": "primary_mode",
+      "path": "bRequiresTriggerReleaseForBurst"
+    },
+    "pellets_per_shot": {
+      "source": "primary_mode",
+      "path": "ShotsPerShot"
+    },
+    "ammo_per_shot": {
+      "source": "primary_mode",
+      "path": "AmmoPerShot"
+    },
+    "requires_rechamber": {
+      "source": "primary_mode",
+      "path": "bRequiresReChamberOnFire"
+    },
+    "rechamber_time": {
+      "source": "primary_mode",
+      "path": "ReChamberTime"
+    },
+    "ads_rechamber_time": {
+      "source": "primary_mode",
+      "path": "ADSRechamberTime"
+    },
+    "charge_max": {
+      "source": "primary_mode",
+      "path": "AmmoMaxCharge"
+    },
+    "charge_fire_threshold": {
+      "source": "primary_mode",
+      "path": "ChargeFireThreshold"
+    },
+    "charge_delay": {
+      "source": "primary_mode",
+      "path": "ChargeDelay"
+    },
+    "charge_duration": {
+      "source": "primary_mode",
+      "path": "ChargeDuration"
+    },
+    "charge_build_up_time": {
+      "source": "primary_mode",
+      "path": "ChargeBuildUpTime"
+    },
+    "charge_level_count": {
+      "source": "primary_mode",
+      "path": "ChargeLevels#"
+    },
+    "charge_bonus_shot_tiers": {
+      "source": "primary_mode",
+      "path": "BonusShotsByChargeProgress#"
+    },
+    "allow_ramping": {
+      "source": "primary_mode",
+      "path": "bAllowRamping"
+    },
+    "ramp_min_duration": {
+      "source": "primary_mode",
+      "path": "MinRampDuration"
+    },
+    "allow_build_up": {
+      "source": "primary_mode",
+      "path": "bAllowBuildUp"
+    },
+    "damage": {
+      "source": "primary_mode",
+      "path": "DamageDescription.BaseDamage"
+    },
+    "damage_type": {
+      "source": "primary_mode",
+      "path": "DamageDescription.DamageType",
+      "transform": "refname"
+    },
+    "damage_type_stacks": {
+      "source": "primary_mode",
+      "path": "DamageDescription.DamageTypeStacks"
+    },
+    "weak_spot_multiplier": {
+      "source": "primary_mode",
+      "path": "DamageDescription.WeakSpotMultiplier"
+    },
+    "crit_multiplier": {
+      "source": "primary_mode",
+      "path": "DamageDescription.CritMultiplier"
+    },
+    "armor_penetration": {
+      "source": "primary_mode",
+      "path": "DamageDescription.ArmorPenetration"
+    },
+    "inner_radius": {
+      "source": "primary_mode",
+      "path": "DamageDescription.InnerRadius"
+    },
+    "outer_radius": {
+      "source": "primary_mode",
+      "path": "DamageDescription.OuterRadius"
+    },
+    "melee_attack_type": {
+      "source": "primary_mode",
+      "path": "DamageDescription.MeleeAttackType",
+      "transform": "enum"
+    },
+    "hit_reaction": {
+      "source": "primary_mode",
+      "path": "DamageDescription.HitReactionType",
+      "transform": "enum"
+    },
+    "max_penetrations": {
+      "source": "primary_mode",
+      "path": "MaxPenetrations"
+    },
+    "max_effective_range": {
+      "source": "primary_mode",
+      "path": "MaxEffectiveRange"
+    },
+    "max_range": {
+      "source": "primary_mode",
+      "path": "MaxRange"
+    },
+    "spread": {
+      "source": "primary_mode",
+      "path": "Spread"
+    },
+    "move_spread_penalty": {
+      "source": "primary_mode",
+      "path": "MoveSpreadPenalty"
+    },
+    "fine_aim_spread_reduction": {
+      "source": "primary_mode",
+      "path": "FineAimSpreadReduction"
+    },
+    "bloom_per_shot_percent": {
+      "source": "primary_mode",
+      "path": "BloomPerShotPercent"
+    },
+    "max_bloom": {
+      "source": "primary_mode",
+      "path": "MaxBloom"
+    },
+    "bloom_decay_time": {
+      "source": "primary_mode",
+      "path": "BloomDecayTime"
+    },
+    "sway": {
+      "source": "primary_mode",
+      "path": "Sway"
+    },
+    "delivery": {
+      "source": "primary_mode",
+      "label_if_present": [
+        [
+          "hitscan",
+          "InstantHitData.AssetPathName"
+        ],
+        [
+          "projectile",
+          "ProjectileClass.AssetPathName"
+        ]
+      ],
+      "else": "none"
+    },
+    "projectile_class": {
+      "source": "primary_mode",
+      "path": "ProjectileClass.AssetPathName",
+      "transform": "assetname"
+    },
+    "instant_hit_data": {
+      "source": "primary_mode",
+      "path": "InstantHitData.AssetPathName",
+      "transform": "assetname"
+    },
+    "recoil_asset": {
+      "source": "primary_mode",
+      "path": "Recoil",
+      "transform": "refname"
+    },
+    "recoil_speed_multiplier": {
+      "source": "recoil",
+      "path": "SpeedMultiplier"
+    },
+    "recoil_hipfire_scalar": {
+      "source": "recoil",
+      "path": "HipFireRecoilScalar"
+    },
+    "recoil_fully_aimed_scalar": {
+      "source": "recoil",
+      "path": "FullyAimedRecoilScalar"
+    },
+    "recoil_shot_decay_rate": {
+      "source": "recoil",
+      "path": "ShotDecayRate"
+    },
+    "melee_animation_speed": {
+      "source": "primary_mode",
+      "path": "AnimationSpeed"
+    },
+    "melee_swing_time": {
+      "source": "primary_mode",
+      "path": "ApproximateSwingTime"
+    },
+    "melee_max_chain_swings": {
+      "source": "primary_mode",
+      "path": "MaxChainSwings"
+    },
+    "melee_hold_duration": {
+      "source": "primary_mode",
+      "path": "HoldDuration"
+    },
+    "magazine_size": {
+      "source": "ammo_pool",
+      "path": "PoolSize"
+    },
+    "reload_time": {
+      "source": "ammo_pool",
+      "path": "ReloadTime"
+    },
+    "empty_reload_time": {
+      "source": "ammo_pool",
+      "path": "EmptyReloadTime"
+    },
+    "reload_type": {
+      "source": "ammo_pool",
+      "path": "AmmoReloadType",
+      "transform": "enum"
+    },
+    "ammo_class": {
+      "source": "ammo_pool",
+      "path": "DefaultAmmoClass",
+      "transform": "refname"
+    },
+    "secondary_mode_class": {
+      "source": "secondary_mode",
+      "meta": "type"
+    },
+    "secondary_fire_mode": {
+      "source": "secondary_mode",
+      "path": "FireMode",
+      "transform": "enum"
+    },
+    "secondary_shot_time": {
+      "source": "secondary_mode",
+      "path": "ShotTime"
+    },
+    "shots_per_second": {
+      "derive": "div",
+      "a": 1,
+      "b": "shot_time"
+    },
+    "rounds_per_minute": {
+      "derive": "div",
+      "a": 60,
+      "b": "shot_time"
+    },
+    "nominal_dps": {
+      "derive": "mul",
+      "a": "damage",
+      "b": "shots_per_second"
+    }
+  },
+  "summary": {
+    "numeric_stats_exclude": [
+      "burst_shot_times",
+      "item_tier"
+    ],
+    "family_columns": [
+      "fire_mode",
+      "shot_time",
+      "shots_per_burst",
+      "damage",
+      "nominal_dps",
+      "magazine_size",
+      "reload_time",
+      "spread",
+      "recoil_speed_multiplier",
+      "melee_swing_time",
+      "weight"
+    ]
+  },
+  "assumed_defaults": {
+    "fire_mode": {
+      "value": "Automatic",
+      "when": {
+        "mode_class": "^FireMode_"
+      },
+      "why": "UFireMode.FireMode is absent from the assets of every automatic-fire weapon and present for every other mode, so the native default is taken to be Automatic. Not stated in any asset or header; confirm in play."
+    }
+  }
+}

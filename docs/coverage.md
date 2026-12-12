@@ -22,6 +22,7 @@ What in The Outer Worlds 2 the controller features should respond to, what the m
 | of which player-side / NPC-only / abstract base | 275 / 26 / 1 |
 | Player-side families (directory under `Blueprints/WEAP`) | 36 (33 ranged, 3 melee, see 1.2) |
 | Player-side tiers | 56 base, 142 modded, 40 unique, 37 other variants |
+| Stats per weapon in `weapon_stats.json` | 83 (see 1.7) |
 | Fire-mode blueprint classes | 9 (`FireMode_Base`, `_Handgun`, `_LongGun`, `_HeavyWeapon`, `_NPC`; `MeleeMode_Base`, `_Light`, `_Heavy`, `_NPC`) |
 | Native weapon-mode classes | 6 (`UWeaponMode`, `URangedMode`, `UFireMode`, `UBeamMode`, `UMeleeMode`, `UMeleeMultiDamageTypeMode`); two are used by no weapon blueprint |
 | `EFireMode` values / trigger profile keys in the game's data | 6 real values plus `None` / 6 common keys plus 1 custom |
@@ -176,6 +177,153 @@ Class names are the blueprint names without the `Weapon_` prefix and `_C` suffix
 - `Class_SR/Accurate` (8): SR_Accurate_BASE, SR_Accurate_Base_WithMesh, SR_Accurate_Modded_Holo_ZapBarrel, SR_Accurate_Modded_SawedOffBarrel, SR_Accurate_Modded_Silencer, SR_Accurate_Modded_ZapBarrel, SR_Accurate_Unique_RemoteDetonator, SR_Accurate_Unique_TheSimplifier
 - `Class_SR/Damage` (6): SR_Damage_Base, SR_Damage_BaseWithMesh, SR_Damage_Modded_FrostConverter, SR_Damage_Modded_Prism_BiomassConverter, SR_Damage_Modded_Telescopic_FrostConverter, SR_Damage_Unique_PlanetKiller
 - NPC-only (26): Weapon_AdvertisingBot_SoundWaves_NPC, Weapon_FrostScythe_Ally_NPC, Weapon_FrostScythe_NPC, Weapon_ImpactHammer_NPC, Weapon_ImpactHammer_Rift_T4_NPC, Weapon_PlasmaCutter_NPC, Weapon_PulseHammer_NPC, Weapon_PulseHammer_T2_NPC, Weapon_PulseHammer_WhamBam_NPC, Weapon_SPCL_Minigun_BOSS_NPC, Weapon_SPCL_Minigun_T4_NPC, Weapon_SPCL_Minigun_T5_NPC, Weapon_SentryTurret_BASE, Weapon_T0_SentryTurret_NPC, Weapon_T1_SentryTurret_NPC, Weapon_T2_SentryTurret_NPC, Weapon_T3_ShockTurret_NPC, Weapon_T4_Turret_LMG_Left, Weapon_T4_Turret_LMG_Right, Weapon_T5_SentryTurret_NPC, Weapon_T5_Shock_ChargeUp_NPC, Weapon_TossballBlocker_NPC, Weapon_TossballStick_NPC, Weapon_TremorCleaver_NPC, Weapon_TremorCleaver_NPC_Invisible, Weapon_VortexMaul_NPC
+
+### 1.7 Per-weapon stats: where the numbers live, and their spread
+
+Every weapon is fully defined in its own blueprint (`Weapon_*_C` class defaults), plus a few data assets it points to. There is no data table keyed by weapon and no formula in the assets: each number is a plain member on one of these objects. Nothing needs the running game.
+
+**How a number is found.** The weapon's class defaults hold item-level values and three references. `PrimaryMode` (and `SecondaryMode`) points to a mode subobject stored inside the weapon's own asset; `AmmoPool` points to a pool subobject; the mode points to separate data assets (`Recoil`, `InstantHitData`, `ProjectileClass`). A modded or unique weapon is a child class (`Super` in the class export) that stores only what it changes, so a value is read from the weapon's own subobject first, then its parent's subobjects, then the class defaults of the mode class (`FireMode_LongGun` and so on) and its template. A member that no layer stores equals a native default that no asset states, and is reported as null.
+
+| Stats | Object | Class and member (H) | Asset kind (A) |
+|---|---|---|---|
+| `weapon_category`, `item_rarity`, `item_tier`, `item_level`, `weight`, `base_value`, `skill`, `grip_style`, `equip_time`, `unequip_time`, `move_mult_*`, `sprint_to_fire_time`, `is_gadget_weapon` | the weapon's class defaults | `UWeapon` (39596) and its parent `UItem` (26936) | `Weapon_*` blueprint, `Default__Weapon_*_C` |
+| `mode_class`, `fire_mode`, `shot_time`, `ads_shot_time`, `last_shot_shot_time`, `burst_shot_times`, `shots_per_burst`, `burst_duration`, `post_burst_delay`, `pellets_per_shot` (`ShotsPerShot`), `ammo_per_shot`, `requires_rechamber`, `rechamber_time`, `ads_rechamber_time`, `max_penetrations` | the primary mode subobject | `UFireMode` (22421; `ShotTime` at 22439) | `FireMode_*_C` subobject inside the weapon blueprint; class defaults in `WeaponModes/Variants/FireMode_*` |
+| `charge_max` (`AmmoMaxCharge`), `charge_fire_threshold`, `charge_delay`, `charge_duration`, `charge_build_up_time`, `charge_level_count` (`ChargeLevels`), `charge_bonus_shot_tiers` (`BonusShotsByChargeProgress`), `allow_ramping`, `ramp_min_duration`, `allow_build_up` | the primary mode subobject | `UFireMode` (22421 block) | same |
+| `damage`, `damage_type`, `damage_type_stacks`, `weak_spot_multiplier`, `crit_multiplier`, `armor_penetration`, `inner_radius`, `outer_radius`, `melee_attack_type`, `hit_reaction` | `DamageDescription` on the primary mode | `FDamageDescription` (2687), member of `UWeaponMode` (40185) | same (melee modes too) |
+| `max_effective_range`, `max_range`, `spread`, `move_spread_penalty`, `fine_aim_spread_reduction`, `bloom_*`, `max_bloom`, `sway` | the primary mode subobject | `URangedMode` (34534) | same |
+| `delivery`, `projectile_class`, `instant_hit_data` | the primary mode: `InstantHitData` set means hitscan, `ProjectileClass` set means projectile. No weapon uses `UBeamMode`, so there is no beam value | `UFireMode` (22421 block) | `*_InstantHitData` and `Projectile_*` assets under `Ammo/AmmoTypes` |
+| `recoil_*` | a `RecoilData` asset named by the mode's `Recoil` | `URecoilData` (34701) | `Recoil_*` data asset beside the weapon |
+| `melee_animation_speed`, `melee_swing_time` (`ApproximateSwingTime`), `melee_max_chain_swings`, `melee_hold_duration` | the melee mode subobject; swing time is usually a class default of `MeleeMode_Light` (0.55) or `_Heavy` (0.95) | `UMeleeMode` (28969) | `MeleeMode_*_C` |
+| `magazine_size` (`PoolSize`, meaning unconfirmed), `reload_time`, `empty_reload_time`, `reload_type`, `ammo_class` | the ammo pool subobject | `UStandardAmmoPool` (37063), `UAmmoPoolBase` (14574; reload members at 14579 to 14587) | `StandardAmmoPool` subobject; the ammo class is a blueprint under `Ammo/AmmoTypes` |
+| `secondary_*` | the secondary mode subobject | `UWeapon.SecondaryMode` | same as the primary |
+| `shots_per_second`, `rounds_per_minute`, `nominal_dps` | derived: 1 / `shot_time`, 60 / `shot_time`, `damage` times shots per second. Ignores bursts, pellets, charge, reload and falloff, so it is a rough size, not a damage figure | n/a | n/a |
+
+What the assets do not hold: mods change numbers only through the modded child classes above (the extra stat modifiers a mod applies through `WeaponStatModifiers` and the RPG stat system were not extracted), and the real effect of `PoolSize`, `ShotsPerBurst` of 1 versus 0, and the `999`, `1e+06` and `2e+06` sentinels in `max_penetrations`, `melee_max_chain_swings`, `max_effective_range`, `max_range` (they read as "unlimited") is by inference.
+
+#### Spread of each stat across the game's weapons
+
+Over the 278 non-NPC weapon classes (the 275 player-side classes plus the two unarmed ones and the abstract base), counting only weapons that have a value for the stat (a stat the assets omit is null; the table says how many have one). Values are as stored; times are in seconds.
+
+| Stat | Weapons with a value | Min | Median | Max |
+|---|---|---|---|---|
+| `item_level` | 150 of 278 | 2 | 2 | 4 |
+| `weight` | 177 of 278 | 1 | 3 | 5 |
+| `base_value` | 275 of 278 | 100 | 1000 | 15000 |
+| `equip_time` | 233 of 278 | 0.1 | 0.4 | 0.8 |
+| `unequip_time` | 190 of 278 | 0.35 | 0.66 | 0.83 |
+| `move_mult_hip` | 211 of 278 | 0.5 | 1 | 1 |
+| `move_mult_ads` | 210 of 278 | 0.75 | 1 | 1 |
+| `move_mult_sprint` | 210 of 278 | 0.75 | 1 | 1 |
+| `sprint_to_fire_time` | 122 of 278 | 0.166 | 0.166 | 0.233 |
+| `shot_time` | 209 of 278 | 0.07 | 0.166 | 3 |
+| `ads_shot_time` | 11 of 278 | 0.133 | 0.133 | 0.133 |
+| `last_shot_shot_time` | 42 of 278 | 0.1 | 0.3 | 0.533 |
+| `shots_per_burst` | 149 of 278 | 1 | 2 | 4 |
+| `burst_duration` | 186 of 278 | 0 | 0 | 0.3 |
+| `post_burst_delay` | 168 of 278 | 0 | 0.05 | 0.25 |
+| `pellets_per_shot` | 25 of 278 | 1 | 8 | 8 |
+| `ammo_per_shot` | 73 of 278 | 2 | 4 | 111 |
+| `rechamber_time` | 75 of 278 | 0 | 0.133 | 1.8 |
+| `ads_rechamber_time` | 12 of 278 | 0.1 | 0.483 | 0.483 |
+| `charge_max` | 48 of 278 | 3 | 4 | 111 |
+| `charge_fire_threshold` | 2 of 278 | 1 | 1 | 1 |
+| `charge_delay` | 54 of 278 | 0 | 0.25 | 0.25 |
+| `charge_duration` | 31 of 278 | 0.5 | 1.25 | 3 |
+| `charge_build_up_time` | 25 of 278 | 1 | 1 | 1 |
+| `charge_level_count` | 80 of 278 | 3 | 3 | 4 |
+| `charge_bonus_shot_tiers` | 60 of 278 | 0 | 2 | 4 |
+| `ramp_min_duration` | 1 of 278 | 0 | 0 | 0 |
+| `damage` | 277 of 278 | 1 | 29 | 999 |
+| `damage_type_stacks` | 275 of 278 | 0 | 7 | 60 |
+| `weak_spot_multiplier` | 277 of 278 | 1 | 1.1 | 2.1 |
+| `crit_multiplier` | 277 of 278 | 2 | 2 | 2 |
+| `armor_penetration` | 1 of 278 | 1 | 1 | 1 |
+| `inner_radius` | 18 of 278 | 50 | 50 | 100 |
+| `outer_radius` | 18 of 278 | 450 | 600 | 800 |
+| `max_penetrations` | 85 of 278 | 2 | 2 | 999 |
+| `max_effective_range` | 209 of 278 | 560 | 1500 | 1e+06 |
+| `max_range` | 209 of 278 | 10000 | 20000 | 2e+06 |
+| `spread` | 208 of 278 | 0.75 | 1.5 | 6 |
+| `move_spread_penalty` | 209 of 278 | 0 | 0.938 | 1.75 |
+| `fine_aim_spread_reduction` | 209 of 278 | 0 | 4.25 | 100 |
+| `bloom_per_shot_percent` | 202 of 278 | 0.25 | 0.9 | 1 |
+| `max_bloom` | 207 of 278 | -2 | 3 | 6 |
+| `bloom_decay_time` | 208 of 278 | 0.0001 | 0.3 | 0.82 |
+| `sway` | 209 of 278 | 0.025 | 0.15 | 0.75 |
+| `recoil_speed_multiplier` | 208 of 278 | 0.4 | 0.75 | 1.5 |
+| `recoil_hipfire_scalar` | 91 of 278 | 0.1 | 1.5 | 5 |
+| `recoil_fully_aimed_scalar` | 104 of 278 | 0.1 | 0.75 | 1.5 |
+| `recoil_shot_decay_rate` | 202 of 278 | 0.02 | 0.167 | 2 |
+| `melee_animation_speed` | 68 of 278 | 0.85 | 1 | 1 |
+| `melee_swing_time` | 68 of 278 | 0.55 | 0.55 | 0.95 |
+| `melee_max_chain_swings` | 29 of 278 | 2 | 2 | 999 |
+| `magazine_size` | 199 of 278 | 1 | 30 | 333 |
+| `reload_time` | 207 of 278 | 1.2 | 2.7 | 6 |
+| `empty_reload_time` | 173 of 278 | 1.2 | 3 | 6 |
+| `secondary_shot_time` | 16 of 278 | 0.05 | 0.16 | 0.16 |
+| `shots_per_second` | 209 of 278 | 0.3333 | 6.0241 | 14.2857 |
+| `rounds_per_minute` | 209 of 278 | 20 | 361.446 | 857.143 |
+| `nominal_dps` | 209 of 278 | 6.0241 | 228.916 | 708.154 |
+
+#### Spread by family
+
+Each cell is the smallest and largest value among the family's weapons (a single number when they agree, `-` when none has one). All 36 player-side families and every other stat are in the machine-readable table; this table shows the stats most likely to feed a trigger formula. The family column of the pipeline's output is the blueprint directory, so a one-weapon family is that weapon's own values.
+
+| Family | `shot_time` | `shots_per_burst` | `damage` | `nominal_dps` | `magazine_size` | `reload_time` | `spread` | `recoil_speed_multiplier` | `melee_swing_time` | `weight` |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `Class_AR/LongBurst` | 0.075 | 2 | 16 to 20 | 213.333 to 266.667 | 30 | 1.8 | 1.5 | 1 | - | - |
+| `Class_AR/Mobility` | 0.085 | - | 18 to 29 | 211.765 to 341.176 | 30 | 2 | 1.75 | 1 | - | - |
+| `Class_AR/Standard` | 0.1 | 1 | 25 to 29 | 250 to 290 | 100 | 3 | 1.25 | 1 | - | - |
+| `Class_LMG/LMG_FastHeat` | 0.125 to 0.1625 | 2 | 18 to 22 | 135.385 to 144 | 90 to 100 | 4.71 to 6 | 3.5 | 0.75 | - | 5 |
+| `Class_LMG/LMG_LightBurst` | 0.166 | - | 40 | 240.964 | 21 | 2 | 2.5 | 1 | - | 5 |
+| `Class_LMG/LMG_Slowbeam` | 0.075 | 1 | 16 to 19 | 213.333 to 253.333 | 100 | 4.5 | 3 | 1 | - | 5 |
+| `Class_LNCH/LockOn` | 0.683 | 2 | 145 | 212.299 | 2 to 96 | 5 | 1.5 | 1 | - | - |
+| `Class_LNCH/Multi` | 0.233 | - | 165 | 708.154 | 4 | 2.5 | 1.5 | 0.4 | - | - |
+| `Class_MELEE/MeleeHvy` | - | - | 52 to 110 | - | 4 | - | - | - | 0.95 | 3 |
+| `Class_MELEE/MeleeLt` | - | - | 17 to 36 | - | - | - | - | - | 0.55 | 1.5 |
+| `Class_MR/Frontline` | 0.23 | - | 4 to 46 | 17.3913 to 200 | 20 | 2 | 3 | 0.6 | - | 3 |
+| `Class_MR/Standard` | 0.23 | 2 | 55 | 239.13 | 100 | 3.3 | 2.5 | 0.6 | - | 3 |
+| `Class_MR/Tactical` | 0.13 | 1 | 30 to 46 | 230.769 to 353.846 | - | 1.52 | 1.5 | 0.6 | - | 3 |
+| `Class_PI/Burst` | 0.083 | - | 18 to 19 | 216.868 to 228.916 | 24 to 33 | 1.5 | 1.5 | 1 | - | 1 |
+| `Class_PI/Goo` | 0.166 | 4 | 28 | 168.675 | 32 | 2.97 | 1.25 | 0.4 | - | 1 |
+| `Class_PI/LongShot` | 0.4 | 2 | 53 | 132.5 | 6 | 3.4 | 1 | 1 | - | 1 |
+| `Class_PI/Plasma` | 0.13 | 1 | 28 | 215.385 | 66 | 1.5 | 0.75 | 0.6 | - | 1 |
+| `Class_PI/Rift` | 0.166 | - | 40 | 240.964 | - | - | - | - | - | 1 |
+| `Class_PI/Rocket` | 0.333 | - | 140 to 160 | 420.42 to 480.481 | 1 | 1.8 | 1.5 | 0.6 | - | 1 |
+| `Class_PI/Standard` | 0.17 to 0.21 | - | 19 to 24 | 90.4762 to 141.177 | 16 | 1.2 | 1 | 0.4 | - | 1 |
+| `Class_PI/Versatile` | 0.1 | 2 | 10 to 39 | 100 to 390 | 8 | 2.3 | 1 to 3 | 0.4 | - | 1 |
+| `Class_SG/Fullauto` | 0.15 | 1 | 27 | 180 | 48 | 4.5 | 3.75 | 1 | - | - |
+| `Class_SG/Pump` | 0.3 | 2 | 22 to 24 | 73.3333 to 80 | 6 | 2.16 | 2.5 | 1 | - | - |
+| `Class_SG/Semiauto` | 0.25 to 0.4 | 1 | 15 to 54 | 37.5 to 216 | 3 | 3.5 | 2.25 to 3.25 | 1 | - | 2 |
+| `Class_SMG/HeavyBurst` | 0.07 to 0.4 | 4 | 11 to 22 | 55 to 257.143 | 12 to 40 | 1.72 | 1.5 | 0.4 | - | - |
+| `Class_SMG/TriBolt` | 0.1 | 1 | 5 to 26 | 50 to 260 | 50 to 99 | 2.58 | 1.33 | 1 | - | - |
+| `Class_SMG/WildSpray` | 0.07 | 2 | 21 to 22 | 300 to 314.286 | 53 | 2.7 | 1.25 | 0.4 | - | - |
+| `Class_SPCL/Armageddon` | 0.683 | 2 | 5 | 7.3206 | 72 | 5 | 3 | 1 | - | - |
+| `Class_SPCL/BigBang` | 3 | 2 | 999 | 333 | 2 | 5 | 1.5 | 1 | - | - |
+| `Class_SPCL/DanceSaber` | - | - | 21 | - | - | - | - | - | 0.95 | - |
+| `Class_SPCL/Minigun` | 0.133 | - | 29 | 218.045 | - | - | 2 | 1.5 | - | 5 |
+| `Class_SPCL/PopupGun` | 0.4 | 1 | 5 | 12.5 | 3 | 3.5 | 3.25 | 1 | - | 2 |
+| `Class_SPCL/ShrinkRay` | 0.166 | 4 | 1 | 6.0241 | 333 | 1.2 | 1.25 | 0.4 | - | 1 |
+| `Class_SPCL/Spinbeam` | 0.16 | - | 16 | 100 | 100 | 5.6 | 0.75 | 1.5 | - | 5 |
+| `Class_SR/Accurate` | 0.166 | - | 45 to 55 | 271.084 to 331.325 | 5 | 2.71 | 6 | 0.6 | - | 3 |
+| `Class_SR/Damage` | 0.25 | 2 | 65 | 260 | 66 | 5 | 6 | 0.6 | - | 3 |
+| `Unarmed` | - | - | 20 | - | - | - | - | - | 0.55 | - |
+
+#### The pipeline
+
+Everything above comes from a rerunnable script, not from hand reading. Game-specific knowledge sits in one file, `tools/weapon-stats-fields.json` (asset patterns, how to tell a weapon, the stat names with their source object and member path, derived stats, and the single inferred default). `tools/weapon-stats.py` (standard library only) reads the extracted JSON, follows class parents, subobjects and references, applies the map and writes `weapon_stats.json`: one entry per weapon class with its name string id pair, class, package, family, tier, an `npc` flag, and every stat as `{value, source: {asset, object, member}}`. A stat that no asset stores is null, except where the map's `assumed_default` fills it (only `fire_mode` for the 70 automatic weapons, marked `assumed_default` in its source). The file is derived from game data: keep it local (it is written under `.recon/`, which git ignores).
+
+End to end, with the .NET 10 SDK, the game and a `.usmap`:
+
+```
+python3 tools/weapon-stats.py run \
+  --extractor "dotnet run -c Release --project tools/extract-data --" \
+  --game "C:/Program Files (x86)/Steam/steamapps/common/TheOuterWorlds2" \
+  --usmap "<path to the game's .usmap>" \
+  --assets /tmp/ow2-assets --out .recon/data/weapon_stats.json
+```
+
+`run` extracts every pattern in the map, builds the table and prints the summary tables. The steps also run alone: `extract` (the extractor, with the patterns), `build --assets DIR --out FILE` (no game needed, only extracted JSON), and `summary --stats FILE --columns shot_time,damage`. When the extractor cannot run where the table is built, run it on the game machine with `tools/extract-data` and the map's `extract.patterns`, then copy the folder over and use `build`. To adapt it to another Unreal game, edit `weapon.type_regex`, the patterns and the stat paths in the map; no code changes. Tests: `python3 -m unittest discover -s tools/tests -p "test_weapon_stats.py"`, against invented fixture JSON.
 
 ## 2. Everything else the player uses
 
@@ -363,6 +511,10 @@ Order follows the owner's priorities: triggers, then rumble and haptics, then th
 |---|---|---|---|---|
 | 14 | **Radio, comms, audio logs.** The game has `URadioManager`, `UBroadcastManager`, `UAkRadioController` and `UAudioLogManager` (H: 16074) with `IsPlayingAudioLog()` and `CurrentAudioLogPlayState` (poll). Radio and broadcast classes expose no playing-state getter in the header (only station getters). | design guide 4d; D: the three managers exist in the gameplay dump | Research ticket: which Wwise events carry radio, comms and audio logs, and whether the existing in-process Wwise tap (`docs/architecture.md`) can isolate them by bus or event name. Then a gated copy of those events only, band-limited, with the audio-log poll as the start and stop signal. | Medium. Needs the Wwise event names, which this survey did not extract. |
 | 15 | **Pickups, scanner pings, level up, quest update.** | 3.2; all events | Not worth a ticket until 8 and 14 are done; the signals are delegates. | n/a |
+
+### Stats-driven trigger feel (follow-on)
+
+The IC's direction is a formula from each weapon's own numbers. Section 1.7 and `weapon_stats.json` are its input: fire interval, burst count and timing, damage, magazine, reload, spread, recoil, charge, melee swing time and weight are all defined per weapon and vary widely (shot interval 0.07 to 3 s, magazine 1 to 333, damage 1 to 999). That work is ticket T32; it needs the family flags in 1.3 as test cases and a play session per family, since only three weapons have ever been felt.
 
 ### The ten that matter most (in this order)
 

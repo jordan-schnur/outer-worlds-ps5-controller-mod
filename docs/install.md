@@ -84,6 +84,7 @@ If `list` shows nothing, fix that before starting the game (see Troubleshooting)
 | `[input]` | `touchpad_as_back` | `yes` | Treat the touchpad click as the Back/View button. |
 | `[rumble]` | `enabled` | `yes` | Forward game vibration to the controller. |
 | `[rumble]` | `scale` | `1.0` | Multiplier on vibration strength, `0.0` to `2.0`. |
+| `[rumble]` | `timeout_seconds` | `0` | Stops vibration the game has not refreshed for this many seconds, `0` to `60`. `0` never times out. |
 | `[lightbar]` | `color` | `0,0,255` | Default light bar colour as `red,green,blue`, each `0` to `255`. |
 | `[lightbar]` | `player_leds` | `0` | Player indicator LEDs as a bit mask, `0` to `31`. |
 | `[triggers]` | `enabled` | `yes` | Enable adaptive trigger effects. |

@@ -6,7 +6,6 @@ local M = {}
 -- Classes looked up by short name with FindFirstOf / FindAllOf.
 M.classes = {
   controller = "IndianaPlayerController",      -- Arkansas.hpp AIndianaPlayerController; dump: IndianaPlayerController_BP_C in gameplay
-  world_settings = "IndianaWorldSettings",     -- dump: IndianaWorldSettings /Game/Maps/...:PersistentLevel.IndianaWorldSettings; parent AWorldSettings (Engine.hpp)
   trigger_asset = "AdaptiveTriggerDataAsset",  -- ArkansasAdaptiveTriggers.hpp UAdaptiveTriggerDataAsset
   lightbar_asset = "ArkansasLightBarData",     -- ArkansasLightBar.hpp UArkansasLightBarData
 }
@@ -34,7 +33,6 @@ M.props = {
   Name = "Arkansas.hpp UItem (an FLocString: OEIText.hpp StringTableID, StringID, StringTableName)",
   PrimaryMode = "Arkansas.hpp UWeapon (a UWeaponMode*)",
   FireMode = "Arkansas.hpp UFireMode (EFireMode); UFireMode derives URangedMode derives UWeaponMode",
-  PauserPlayerState = "Engine.hpp AWorldSettings (set while the game is paused)",
   AdaptiveTriggerData = "ArkansasAdaptiveTriggers.hpp UAdaptiveTriggerSettings (TSoftObjectPtr)",
   LightBarDataAsset = "ArkansasLightBar.hpp ULightBarSettings (TSoftObjectPtr)",
   CommonWeaponTriggerProfiles = "ArkansasAdaptiveTriggers.hpp UAdaptiveTriggerDataAsset (TMap<EAdaptiveTriggerMode, FWeaponTriggerProfiles>)",
@@ -52,7 +50,6 @@ M.struct_fields = {
   profile = { "ProfileType", "SlopeStartPos", "SlopeEndPos", "SlopeStartStrength", "SlopeEndStrength", "FeedbackPosition", "FeedbackStrength",
     "WeaponStartPos", "WeaponEndPos", "WeaponStrength", "VibrationPosition", "VibrationAmplitude", "VibrationFrequency",
     "MultiPosVibeFrequency", "Priority" },                 -- D11AdaptiveTriggers.hpp FAdaptiveTriggerProfile
-  profile_multi = { "MultiPosFBStrengths", "MultiPosVibeAmplitudes" },  -- FClampedMultiPositionValue { Value }
   weapon_profiles = { "MainFireProfile", "AlternativeFireProfile" },    -- ArkansasAdaptiveTriggers.hpp FWeaponTriggerProfiles
   lightbar_state = { "PresentationEffect", "ColorCycleDuration" },     -- ArkansasLightBar.hpp FLightBarStateData
   lightbar_state_colours = { "BaseColour", "SecondaryColour" },         -- FColor { R, G, B, A }
@@ -64,6 +61,7 @@ M.struct_fields = {
 M.callable = {
   IsReloading = { "Weapon", "bool" },
   IsHolstered = { "Weapon", "bool" },
+  IsEmptyAndNeedsReload = { "Weapon", "bool" },  -- dump: ReturnValue (bool) is its only parameter
   GetStateOfBeing = { "HealthComponent", "EStateOfBeing" },
   IsTTDActive = { "TacticalTimeDilationComponent", "bool" },
   IsUsingNRayScanner = { "EquipmentComponent", "bool" },

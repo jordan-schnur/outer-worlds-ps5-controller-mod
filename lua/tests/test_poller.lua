@@ -18,6 +18,8 @@ H.list_eq(types(P:events({ weapon = W("B"), reloading = false })), { "reload_end
 H.list_eq(types(P:events({ weapon = W("B"), reloading = nil })), {}, "unknown keeps the last value")
 H.list_eq(types(P:events({ weapon = W("B"), holstered = true })), { "holster" }, "holster")
 H.list_eq(types(P:events({ weapon = W("B"), holstered = false })), { "unholster" }, "unholster")
+H.list_eq(types(P:events({ weapon = W("B"), empty = true })), { "empty_start" }, "empty")
+H.list_eq(types(P:events({ weapon = W("B"), empty = false })), { "empty_end" }, "refilled")
 H.list_eq(types(P:events({ weapon = W("B"), paused = true })), { "pause" }, "pause")
 H.list_eq(types(P:events({ weapon = W("B"), paused = false })), { "unpause" }, "unpause")
 H.list_eq(types(P:events({ weapon = W("B"), dead = true })), { "death" }, "death")

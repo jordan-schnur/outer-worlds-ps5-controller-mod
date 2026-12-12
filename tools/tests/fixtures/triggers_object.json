@@ -1,0 +1,68 @@
+[
+ {
+  "Type": "AdaptiveTriggerDataAsset",
+  "Name": "Fixture_Triggers2",
+  "Properties": {
+   "CommonWeaponTriggerProfiles": {
+    "Automatic": {
+     "MainFireProfile": {
+      "ProfileType": "Weapon",
+      "WeaponStartPos": 3,
+      "WeaponEndPos": 7,
+      "WeaponStrength": 5,
+      "VibrationPosition": 2,
+      "VibrationAmplitude": 3,
+      "VibrationFrequency": 33
+     }
+    },
+    "1": {
+     "MainFireProfile": {
+      "ProfileType": 2,
+      "FeedbackPosition": 5,
+      "FeedbackStrength": 3
+     },
+     "AlternativeFireProfile": {
+      "Properties": {
+       "ProfileType": "None"
+      }
+     }
+    },
+    "EAdaptiveTriggerMode::Charge": {
+     "MainFireProfile": {
+      "ProfileType": "MultiPositionFeedback",
+      "Priority": 2,
+      "MultiPosFBStrengths": [
+       0,
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8,
+       8
+      ]
+     },
+     "AlternativeFireProfile": {
+      "ProfileType": "SlopeFeedback",
+      "SlopeStartPos": 1,
+      "SlopeEndPos": 8,
+      "SlopeStartStrength": 2,
+      "SlopeEndStrength": 7
+     }
+    }
+   },
+   "CustomWeaponTriggerProfiles": {
+    "None/9:1234": {
+     "MainFireProfile": {
+      "ProfileType": "Weapon",
+      "WeaponStartPos": 2,
+      "WeaponEndPos": 5,
+      "WeaponStrength": 7
+     }
+    }
+   }
+  }
+ }
+]

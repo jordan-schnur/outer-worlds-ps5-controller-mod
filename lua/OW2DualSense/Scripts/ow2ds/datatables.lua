@@ -14,12 +14,14 @@ function M.asset_path(text)
   return p
 end
 
--- FLocString (OEIText.hpp: StringTableID, StringID, StringTableName) as a readable table key.
+-- FLocString (OEIText.hpp: StringTableID, StringID, StringTableName) as a table key. Only the two
+-- numbers are used: at runtime StringTableName reads as "None" even when the ID is real, so the
+-- name cannot be matched against anything.
 function M.loc_key(loc)
   if type(loc) ~= "table" then return nil end
   local tid, sid = loc.StringTableID, loc.StringID
   if type(tid) ~= "number" or type(sid) ~= "number" then return nil end
-  return ("%s/%d:%d"):format(tostring(loc.StringTableName or ""), tid, sid)
+  return ("%d:%d"):format(tid, sid)
 end
 
 local function profiles(v)
@@ -58,6 +60,20 @@ function M.select(data, mode_name, weapon_loc)
   p = mode_name and data.common[mode_name]
   if p then return { fire = p.main, aim = p.alt, source = "common " .. mode_name } end
   return nil
+end
+
+-- Why select() found nothing, in words, for the log.
+function M.explain(data, mode_name, weapon_loc)
+  if type(data) ~= "table" then return "no trigger data is loaded" end
+  local key = M.loc_key(weapon_loc)
+  local parts = {}
+  parts[#parts + 1] = key and ("custom table (%d entries) has no key %s"):format(data.counts and data.counts.custom or 0, key) or "the weapon's name key could not be read, so the custom table was not tried"
+  if not mode_name then
+    parts[#parts + 1] = "the weapon's trigger mode could not be determined, so the common table was not tried"
+  else
+    parts[#parts + 1] = ("common table (%d entries) has no entry for mode %s"):format(data.counts and data.counts.common or 0, mode_name)
+  end
+  return table.concat(parts, "; ")
 end
 
 -- raw = { default = FColor, states = { {key=, value=}... }, damage = { {key=, value=}... } }

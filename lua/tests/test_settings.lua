@@ -5,7 +5,7 @@ local log = require("ow2ds.log")
 
 local d = settings.resolve(nil)
 for _, k in ipairs{ "data", "triggers", "release", "lightbar", "glyphs" } do H.eq(d[k], true, k .. " default on") end
-H.eq(d.probe, false, "probe default off")
+H.eq(d.probe, false, "probe default off"); H.eq(d.load_assets_in_game, false, "in-game asset loading default off"); H.eq(d.settle_seconds, 5, "settle default")
 H.eq(d.poll_ms, 250, "poll default"); H.eq(d.log_level, "info", "log level default"); H.eq(d.default_lightbar, nil, "no default colour")
 
 local s = settings.resolve{ release = false, poll_ms = 5, log_level = "nope", default_lightbar = { 300, -1, 20.4 }, probe = "yes", junk = 1 }
@@ -15,6 +15,7 @@ H.eq(s.log_level, "info", "bad level ignored"); H.eq(s.probe, false, "non-boolea
 H.list_eq(s.default_lightbar, { 255, 0, 20 }, "default colour clamped")
 H.eq(settings.resolve{ default_lightbar = { 1, 2 } }.default_lightbar, nil, "short colour ignored")
 H.eq(settings.resolve("garbage").triggers, true, "non-table config")
+H.eq(settings.resolve{ settle_seconds = 999 }.settle_seconds, 60, "settle clamped"); H.eq(settings.resolve{ settle_seconds = -3 }.settle_seconds, 0, "settle clamped at 0"); H.eq(settings.resolve{ load_assets_in_game = true }.load_assets_in_game, true, "flag")
 
 -- the shipped config.lua parses and yields the defaults
 local chunk = assert(loadfile((arg[0]:match("^(.*)[/\\]") or ".") .. "/../OW2DualSense/Scripts/config.lua"))

@@ -3,7 +3,7 @@
 -- ow2ds_breadcrumb.txt show how far a run got. A step that killed the game is disabled on the next
 -- start (ow2ds_denylist.txt beside the reports; delete it to re-enable).
 return {
-  data = true,        -- (a) load the trigger and light bar data and write ow2ds_data_<n>.txt
+  data = true,        -- (a) read the trigger and light bar data from ow2ds_data.lua (beside this file) and write ow2ds_data_<n>.txt
   triggers = true,    -- (b) adaptive triggers: follow the equipped weapon
   release = true,     -- (c) release the triggers when paused, reloading, holstered or dead
   lightbar = true,    -- (d) light bar default colour and states
@@ -13,6 +13,9 @@ return {
 
   log_level = "info", -- debug | info | warn | error | off
   poll_ms = 250,      -- how often the game is read, 50-5000
+
+  settle_seconds = 5, -- after the player controller appears or changes (a level load), read nothing for this long and release the triggers
+  load_assets_in_game = false, -- also try LoadAsset on the two data assets when ow2ds_data.lua is missing (has not worked; leave off)
 
   -- default_lightbar = { 0, 80, 255 },  -- 0-255 each; overrides the game's own default colour when no state is showing
 }

@@ -8,9 +8,10 @@ local P2 = { ProfileType = 2, FeedbackPosition = 3, FeedbackStrength = 2 }
 local P3 = { ProfileType = 3, VibrationPosition = 2, VibrationAmplitude = 4, VibrationFrequency = 30 }
 local loc = { StringTableID = 12, StringID = 345, StringTableName = "Weapons" }
 
-H.eq(dt.loc_key(loc), "Weapons/12:345", "loc key")
+H.eq(dt.loc_key(loc), "12:345", "loc key is the pair of numbers")
 H.eq(dt.loc_key({ StringTableID = 12 }), nil, "partial loc"); H.eq(dt.loc_key(nil), nil, "nil loc")
-H.eq(dt.loc_key({ StringTableID = 1, StringID = 2 }), "/1:2", "no table name")
+H.eq(dt.loc_key({ StringTableID = 1, StringID = 2 }), "1:2", "no table name")
+H.eq(dt.loc_key({ StringTableID = 1, StringID = 2, StringTableName = "None" }), "1:2", "an unreliable table name is ignored")
 
 local data = dt.triggers{
   common = { { key = 5, value = { MainFireProfile = P1, AlternativeFireProfile = P2 } }, { key = "Automatic", value = { MainFireProfile = P3, AlternativeFireProfile = P2 } },
@@ -48,6 +49,11 @@ H.eq(lines[1], "t:", "label"); H.eq(lines[2], "  a = \"x\"", "sorted string key"
 H.eq(#td.lines({}, {}), 1, "empty table")
 local big = {}; for i = 1, 100 do big[i] = i end
 local capped = td.lines(big, { max_lines = 10 }); H.eq(#capped, 11, "line cap notes truncation")
+H.truthy(dt.explain(data, "Melee", nil):find("could not be read", 1, true), "explain: unreadable name")
+H.truthy(dt.explain(data, "Melee", { StringTableID = 9, StringID = 9 }):find("no key 9:9", 1, true), "explain: custom miss")
+H.truthy(dt.explain(data, "Melee", { StringTableID = 9, StringID = 9 }):find("no entry for mode Melee", 1, true), "explain: common miss")
+H.truthy(dt.explain(data, nil, nil):find("trigger mode could not be determined", 1, true), "explain: no mode")
+H.truthy(dt.explain(nil, "Melee", nil):find("no trigger data", 1, true), "explain: no data")
 H.eq(dt.asset_path("/Game/Data/A.A"), "/Game/Data/A.A", "plain path")
 H.eq(dt.asset_path("AdaptiveTriggerDataAsset /Game/Data/A.A"), "/Game/Data/A.A", "full name reduced to the path")
 H.eq(dt.asset_path("TrivialObject: 0000"), nil, "not a path"); H.eq(dt.asset_path(nil), nil, "nil"); H.eq(dt.asset_path(""), nil, "empty")

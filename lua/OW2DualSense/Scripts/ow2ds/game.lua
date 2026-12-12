@@ -239,13 +239,8 @@ function M.new(env)
   local function read_profile(s)
     if s == nil then return nil end
     local p = struct_fields(s, names.struct_fields.profile)
-    for _, f in ipairs(names.struct_fields.profile_multi) do
-      local ok, sub = pcall(function() return s[f] end)
-      if ok and sub ~= nil then
-        local ok2, v = pcall(function() return unwrap(sub.Value) end)
-        if ok2 and M.is_real(v) then p[f] = { Value = v } end
-      end
-    end
+    -- MultiPosFBStrengths and MultiPosVibeAmplitudes are fixed arrays of ten; how UE4SS exposes a
+    -- fixed-size array property is unknown, so they are not read here (the local data file has them).
     return p
   end
 
@@ -325,6 +320,16 @@ function M.new(env)
       if path and type(ue.LoadAsset) == "function" then
         acc("data." .. label .. ".load", path, function() ue.LoadAsset(path) end)
         asset = loaded_asset("data." .. label .. ".find", class)
+        -- What the load did, whichever way it went: how many objects of the class FindAllOf sees, and
+        -- whether the exact path now resolves.
+        local seen = #self.find_all("data." .. label .. ".postcheck.all", class)
+        local by_path = self.static_find("data." .. label .. ".postcheck.path", path)
+        log.once("info", ("data: after LoadAsset(%s): FindAllOf(%s) sees %d object(s); StaticFindObject(path) %s"):format(path, class, seen, by_path and "found it" or "returned nothing"))
+        if not asset and by_path then
+          -- The path resolves though the class search found nothing; use the object the path gave.
+          asset = by_path
+          log.once("info", "data: using the object StaticFindObject returned for " .. path)
+        end
       end
     end
     if not asset then return nil, path_found end
@@ -394,11 +399,30 @@ function M.new(env)
 
   function self.data() return data end
 
+  -- Data from the local file: plain tables, no game access at all. Returns the labels set.
+  function self.inject_data(d)
+    local set = {}
+    for _, label in ipairs{ "triggers", "lightbar" } do
+      if d[label] and not data[label] then data[label] = d[label]; set[#set + 1] = label end
+    end
+    return set
+  end
+
   -- Polling groups. Each returns a partial snapshot and ends with the crumb cleared. -----------------
 
-  local function player(prefix)
-    -- The same access has the same step id in every group, so one crash denies it everywhere.
+  -- The player controller, found once per poll by the caller. Its full name identifies it, so the
+  -- caller can tell when it changed (a level load); the identity is the only thing read before the
+  -- world has settled. Everything else is reached from this object downward within the same poll.
+  function self.controller()
     local pc = self.find_first("player.pc", names.classes.controller)
+    if not pc then return nil end
+    local id = self.full_name("player.pcname", pc)
+    if not id then return nil end
+    return pc, id
+  end
+
+  -- The same access has the same step id in every group, so one crash denies it everywhere.
+  local function player(pc)
     if not pc then return nil end
     return pc, (self.read("player.pawn", pc, "Pawn"))
   end
@@ -410,15 +434,11 @@ function M.new(env)
   end
 
   -- Pause, reload, holster and death: the reasons the game's own subsystem releases the triggers for.
-  function self.group_release()
+  -- (Pause is not read: the only reflected route was WorldSettings.PauserPlayerState on objects found
+  -- by FindAllOf, which crashed a level load in run 7.)
+  function self.group_release(pc)
     local snap = {}
-    local seen, paused = false, false
-    for _, w in ipairs(self.find_all("release.world", names.classes.world_settings)) do
-      local v, status = self.read("release.pauser", w, "PauserPlayerState")
-      if v ~= nil then seen, paused = true, true elseif status == "null" then seen = true end
-    end
-    if seen then snap.paused = paused end
-    local _, pawn = player("release")
+    local _, pawn = player(pc)
     if pawn then
       local weapon = weapon_of("release", pawn)
       if weapon then
@@ -426,8 +446,10 @@ function M.new(env)
         if type(r) == "boolean" then snap.reloading = r end
         local h = self.call0("release.holstered", weapon, "IsHolstered")
         if type(h) == "boolean" then snap.holstered = h end
+        local e = self.call0("release.empty", weapon, "IsEmptyAndNeedsReload")
+        if type(e) == "boolean" then snap.empty = e end
       else
-        snap.reloading, snap.holstered = false, false
+        snap.reloading, snap.holstered, snap.empty = false, false, false
       end
       local health = self.read("release.health", pawn, "HealthComponent")
       if health then
@@ -435,7 +457,7 @@ function M.new(env)
         if s ~= nil then snap.dead = modes.is_dead(s) end
       end
     else
-      snap.reloading, snap.holstered, snap.dead = false, false, false
+      snap.reloading, snap.holstered, snap.dead, snap.empty = false, false, false, false
     end
     return snap
   end
@@ -443,9 +465,9 @@ function M.new(env)
   local waiting_logged = false
 
   -- The equipped weapon and the trigger profiles that go with it.
-  function self.group_weapon()
+  function self.group_weapon(pc)
     local snap = { weapon_known = true }
-    local _, pawn = player("weapon")
+    local _, pawn = player(pc)
     if not pawn then return snap end
     local weapon = weapon_of("weapon", pawn)
     if not weapon then return snap end
@@ -462,22 +484,23 @@ function M.new(env)
     local fire_mode = (ranged and not melee) and self.read("weapon.firemode", mode, "FireMode") or nil
     local mode_name = modes.trigger_mode_for(fire_mode, melee)
     local sel = datatables.select(data.triggers, mode_name, loc)
+    local why = sel and sel.source or ("no profiles: " .. datatables.explain(data.triggers, mode_name, loc))
     if not data.triggers and not waiting_logged then
       waiting_logged = true
       log.info("triggers: waiting on data; the trigger data asset is not loaded yet, so nothing is sent")
     end
     log.once("info", ("weapon %s: fire mode %s, trigger mode %s, name key %s -> %s"):format(
-      tostring(id), tostring(fire_mode), tostring(mode_name), tostring(datatables.loc_key(loc)), sel and sel.source or "no profiles"))
+      tostring(id), tostring(fire_mode), tostring(mode_name), tostring(datatables.loc_key(loc)), why))
     snap.weapon = { id = id or "?", fire = sel and sel.fire, aim = sel and sel.aim, disabled = sel and sel.disabled }
     return snap
   end
 
   -- Light bar states that can be read as state: time dilation and gadgets. Poisoning, proximity, med kit
   -- and damage exist only as delegates, so they are not read (docs/lua-mod.md).
-  function self.group_lightbar()
+  function self.group_lightbar(pc)
     local snap = { bars = {} }
     local states = data.lightbar and data.lightbar.states or {}
-    local _, pawn = player("lightbar")
+    local _, pawn = player(pc)
     if not pawn then return snap end
     local ttd = self.read("lightbar.ttd", pawn, "TacticalTimeDilationComponent")
     if ttd and self.call0("lightbar.ttd.active", ttd, "IsTTDActive") == true and states.TacticleTimeDilation then
@@ -495,12 +518,6 @@ function M.new(env)
       end
     end
     return snap
-  end
-
-  function self.controller_class()
-    local pc = self.find_first("player.pc", names.classes.controller)
-    if pc then return "IndianaPlayerController" end
-    return nil
   end
 
   -- The one write ----------------------------------------------------------------------------

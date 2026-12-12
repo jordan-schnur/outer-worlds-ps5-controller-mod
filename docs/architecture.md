@@ -44,7 +44,7 @@ The DLL serves the named pipe `\\.\pipe\ow2ds`. A client writes ASCII lines endi
 | `trigger <side> feedback <position> <strength>` | Resistance from `position` (0-9) on, `strength` 0-8. |
 | `trigger <side> weapon <start> <end> <strength>` | A click between `start` (2-7) and `end` (`start`+1 to 8), `strength` 0-8. |
 | `trigger <side> vibration <position> <amplitude> <frequency>` | Vibrates from `position` (0-9) on, `amplitude` 0-8, `frequency` in Hz 0-255. |
-| `trigger <side> slope <startPos> <endPos> <startStrength> <endStrength>` | Resistance ramping between two positions; positions 0-9 with `endPos` > `startPos`, strengths 1-8. |
+| `trigger <side> slope <startPos> <endPos> <startStrength> <endStrength>` | Resistance ramping between two positions; `startPos` 0-8, `endPos` from `startPos`+1 to 9, strengths 1-8. |
 | `trigger <side> multifeedback <s0> ... <s9>` | Ten zone strengths, each 0-8. |
 | `trigger <side> multivibration <frequency> <a0> ... <a9>` | Frequency in Hz, then ten zone amplitudes 0-8. |
 | `lightbar solid <r> <g> <b>` | 0-255 each. |

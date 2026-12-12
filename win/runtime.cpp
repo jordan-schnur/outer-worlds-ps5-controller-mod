@@ -587,10 +587,19 @@ void Runtime::worker_loop() {
 std::unique_ptr<HapticsSender> Runtime::start_haptics(Device& device, HidTransport& transport) {
     if (haptics_ == nullptr) return nullptr;
     std::string why;
+    // The source allocates; without memory for it this connection keeps
+    // classic rumble rather than ending the worker.
+    std::unique_ptr<FrameSource> source;
+    try {
+        source = make_game_source(*haptics_);
+    } catch (...) {
+        log().write("audio haptics unavailable (out of memory); classic rumble for this connection");
+        return nullptr;
+    }
     std::unique_ptr<HapticsSender> sender =
         transport.connection() == Connection::Bluetooth
-            ? start_bluetooth_sender(transport, make_game_source(*haptics_), *haptics_, why)
-            : start_usb_sender(transport.info(), make_game_source(*haptics_), *haptics_, why);
+            ? start_bluetooth_sender(transport, std::move(source), *haptics_, why)
+            : start_usb_sender(transport.info(), std::move(source), *haptics_, why);
     if (!sender) {
         log().write("audio haptics unavailable (%s); classic rumble for this connection",
                     why.c_str());

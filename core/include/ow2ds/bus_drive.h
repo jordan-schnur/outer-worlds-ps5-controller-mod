@@ -111,5 +111,8 @@ struct BusPlan {
     std::size_t ui = static_cast<std::size_t>(-1);
 };
 BusPlan plan_buses(const Config& c);
+// Whether plan_buses gives the UI bus a slot, without allocating: for the
+// sender's constructor, which must not throw.
+bool ui_ticks_planned(const Config& c) noexcept;
 
 }  // namespace ow2ds

@@ -69,7 +69,7 @@ public:
         : shared_(s),
           synth_(kHapticsRate, s.config.haptics_rumble_low_hz, s.config.haptics_rumble_high_hz),
           mixer_(kHapticsRate, s.config.haptics, s.gain(), s.config.haptics_rumble_mix),
-          ticks_on_(plan_buses(s.config).ui != static_cast<std::size_t>(-1)),
+          ticks_on_(ui_ticks_planned(s.config)),
           detector_(s.config.haptics_ui_ticks),
           tick_(kHapticsRate, s.config.haptics_ui_ticks) {}
 

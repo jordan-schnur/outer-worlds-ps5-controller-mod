@@ -22,7 +22,14 @@ double coefficient(double rate, double ms) {
     return std::exp(-1.0 / (rate * ms / 1000.0));
 }
 
+// The drive only shapes captured sound, which exists in audio mode only.
+bool drive_planned(const Config& c) noexcept {
+    return c.haptics_drive == HapticsDrive::Buses && c.haptics_mode == HapticsMode::Audio;
+}
+
 }  // namespace
+
+bool ui_ticks_planned(const Config& c) noexcept { return drive_planned(c) && c.haptics_ui_ticks.enabled; }
 
 float bus_share(float selected, float master) {
     if (!std::isfinite(selected) || !std::isfinite(master) || selected <= 0.0f) return 0.0f;
@@ -85,8 +92,7 @@ void BusShareGain::process(std::span<StereoFrame> frames) {
 
 BusPlan plan_buses(const Config& c) {
     BusPlan plan;
-    // The drive only shapes captured sound, which exists in audio mode only.
-    const bool drive = c.haptics_drive == HapticsDrive::Buses && c.haptics_mode == HapticsMode::Audio;
+    const bool drive = drive_planned(c);
     std::vector<std::uint32_t> ids;
     auto add = [&](const std::string& name) -> std::size_t {
         const std::uint32_t id = wwise_id(name);
@@ -105,7 +111,7 @@ BusPlan plan_buses(const Config& c) {
     }
     // The drive's buses and the master always get a slot; the probe's list
     // gives way.
-    const bool ui = drive && c.haptics_ui_ticks.enabled;
+    const bool ui = ui_ticks_planned(c);
     const std::size_t reserved = drive ? drive_names.size() + 1 + (ui ? 1 : 0) : 0;
     if (c.haptics_wwise_probe) {
         for (const std::string& n : c.haptics_wwise_probe_buses) {

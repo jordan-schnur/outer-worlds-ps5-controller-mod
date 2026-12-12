@@ -208,20 +208,29 @@ TEST_CASE("shot kick: the shared box never hands a torn train across threads") {
     });
     int torn = 0;
     int reads = 0;
-    while (!done) {
-        ShotTrain t;
-        if (!box.load(t) || t.id == 0) continue;
+    auto check = [&](const ShotTrain& t) {
         ++reads;
         const auto i = t.id;
+        const auto small = static_cast<float>(i % 1000);
         const bool whole = t.count == static_cast<std::int32_t>(i) && t.start == i &&
                            t.stop == i * 2.0 && t.interval_ms == static_cast<std::int32_t>(i) &&
-                           t.hz == static_cast<float>(i % 1000) &&
-                           t.duck_tail_ms == static_cast<float>(i % 1000);
+                           t.hz == small && t.amplitude == small && t.length_ms == small &&
+                           t.duck_tail_ms == small;
         torn += whole ? 0 : 1;
+    };
+    while (!done) {
+        ShotTrain t;
+        if (box.load(t) && t.id != 0) check(t);
     }
     writer.join();
+    // With the writer gone a read must succeed and hold the last train, so a
+    // load() that always failed cannot pass.
+    ShotTrain last;
+    REQUIRE(box.load(last));
+    CHECK(last.id == 200000);
+    check(last);
     CHECK(torn == 0);
-    CHECK(reads >= 0);
+    CHECK(reads > 0);
 }
 
 TEST_CASE("shot kick: the shared box hands a train across whole") {
@@ -417,4 +426,72 @@ TEST_CASE("shot kick: an update of the same train applies at once") {
     t.stop = 1.15;
     CHECK(p.offer(t, 1.15) < 0.0);
     CHECK(p.train().stop == 1.15);
+}
+
+TEST_CASE("shot kick: a train kept by the tracker is not replayed by a restarted sender") {
+    ShotTracker tr(ShotKickTuning{.enabled = true});
+    ShotInputs in = inputs(spec(FeelMode::Automatic, 100));
+    tr.update(in);
+    in.presses = 1;
+    in.pressed_at = 1.0;
+    in.firing = true;
+    in.now = 1.0;
+    const auto held = tr.update(in);
+    REQUIRE(held.has_value());
+    in.releases = 1;
+    in.released_at = 1.3;
+    in.firing = false;
+    in.now = 1.3;
+    const auto released = tr.update(in);
+    REQUIRE(released.has_value());
+    // The sender restarts (a reconnection) 2 s later; the box still holds the
+    // tracker's last train, and nothing new has been published since.
+    in.now = 3.3;
+    CHECK_FALSE(tr.update(in).has_value());
+    ShotPlayer fresh;
+    CHECK(fresh.offer(*released, 3.3) < 0.0);  // not timed as a kick delay
+    for (double t = 3.3; t < 4.0; t += 0.001) {
+        CHECK(fresh.sample(t) == 0.0f);
+        CHECK_FALSE(fresh.duck(t));
+    }
+}
+
+TEST_CASE("shot kick: the defaults change nothing") {
+    // drive = mix, shot_kick off, no UI ticks: the bus plan is the probe's
+    // own list and the sender's kick, duck and tick paths are idle.
+    const Config c;
+    CHECK(c.haptics_drive == HapticsDrive::Mix);
+    CHECK_FALSE(c.haptics_shot_kick.enabled);
+    const BusPlan plan = plan_buses(c);
+    CHECK(plan.names == default_probe_buses());
+    CHECK(plan.master == static_cast<std::size_t>(-1));
+    CHECK(plan.selected.empty());
+    CHECK(plan.ui == static_cast<std::size_t>(-1));
+    CHECK_FALSE(ui_ticks_planned(c));
+    ShotTracker tr(c.haptics_shot_kick);
+    ShotInputs in = inputs(spec(FeelMode::Automatic, 100));
+    tr.update(in);
+    in.presses = 1;
+    in.pressed_at = 1.0;
+    in.firing = true;
+    CHECK_FALSE(tr.update(in).has_value());
+    const ShotPlayer idle;
+    for (double t = 0.0; t < 2.0; t += 0.01) {
+        CHECK(idle.sample(t) == 0.0f);
+        CHECK_FALSE(idle.duck(t));
+    }
+}
+
+TEST_CASE("shot kick: UI ticks are planned exactly when the bus plan has the UI bus") {
+    Config c;
+    for (const HapticsMode mode : {HapticsMode::Audio, HapticsMode::Classic}) {
+        for (const HapticsDrive drive : {HapticsDrive::Mix, HapticsDrive::Buses}) {
+            for (const bool ui : {true, false}) {
+                c.haptics_mode = mode;
+                c.haptics_drive = drive;
+                c.haptics_ui_ticks.enabled = ui;
+                CHECK(ui_ticks_planned(c) == (plan_buses(c).ui != static_cast<std::size_t>(-1)));
+            }
+        }
+    }
 }

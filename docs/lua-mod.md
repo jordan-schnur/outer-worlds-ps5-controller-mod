@@ -1,6 +1,8 @@
 # The Lua mod
 
-`lua/OW2DualSense/` is a UE4SS Lua mod (RE-UE4SS, Lua 5.4). It reads the game's PS5 data, follows the player's weapon and status, and writes protocol lines (see "The pipe protocol" in `architecture.md`) to `\\.\pipe\ow2ds`. No one has run it in the game yet.
+`lua/OW2DualSense/` is a UE4SS Lua mod (RE-UE4SS, Lua 5.4; run 1 used build v4.0.0-40). It reads the game's PS5 data, follows the player's weapon and status, and writes protocol lines (see "The pipe protocol" in `architecture.md`) to `\\.\pipe\ow2ds`.
+
+Where it stands after run 1: the DLL found the DualSense and the mod's pipe client connected, but the game's trigger and light bar subsystems do not exist on PC and their data assets are not loaded. The mod now loads the data itself and dumps it. It sends no trigger effect until a weapon's real data can be read, and it writes nothing to the game for button glyphs.
 
 ## Layout
 
@@ -9,17 +11,17 @@
 | `Scripts/main.lua` | Entry point. Wiring only; the whole of it runs under `pcall`. |
 | `Scripts/config.lua` | The user's settings. Invalid values fall back to defaults. |
 | `Scripts/ow2ds/profile.lua` | Game trigger profile table to a `trigger` line, with clamping. Pure. |
-| `Scripts/ow2ds/fallback.lua` | Built-in effect per `EAdaptiveTriggerMode` when the game's profile cannot be read. Pure. |
+| `Scripts/ow2ds/fallback.lua` | Built-in effect per `EAdaptiveTriggerMode`, used only when the weapon exposes a mode. Pure. |
 | `Scripts/ow2ds/lightbar.lua` | Light bar state to a `lightbar` line. Pure. |
-| `Scripts/ow2ds/state.lua` | Event-driven state machine; returns the lines to send, never a repeat. Pure. |
-| `Scripts/ow2ds/poller.lua` | Snapshot-to-event diffing. Pure. |
+| `Scripts/ow2ds/state.lua`, `poller.lua` | Event state machine and snapshot diffing. Pure. |
 | `Scripts/ow2ds/settings.lua`, `log.lua` | Config validation, logging. Pure. |
-| `Scripts/ow2ds/glyph_logic.lua` | Decision logic for the glyph switch: discovery of the Sony name, candidate order, read-back, restore, re-apply rate limit. Pure. |
+| `Scripts/ow2ds/probe_logic.lua` | Name matching, numbered report paths, size and time caps, the auto-run timer. Pure. |
 | `Scripts/ow2ds/pipe.lua` | Lazy pipe client, retry at most once a second, never raises. `io` and the clock are injected. |
-| `Scripts/ow2ds/names.lua` | Every game-side name the mod uses, split into `recon` (from `game-recon.md`) and `guess`. |
-| `Scripts/ow2ds/game.lua`, `glyphs.lua`, `probe.lua` | The only modules that touch UE4SS objects. Not unit-tested. |
+| `Scripts/ow2ds/names.lua` | Every game-side name the mod uses, split into `recon` (seen in run 1) and `guess`. |
+| `Scripts/ow2ds/game.lua` | Reads the game: the property check, data asset loading, the snapshot. |
+| `Scripts/ow2ds/dump.lua`, `probe.lua`, `glyphs.lua` | The read-only probe. `glyphs.lua` is the glyph section of the probe, nothing more. |
 
-The game is polled on a `LoopAsync` timer, and each poll runs through `ExecuteInGameThread`. Hooks on the game's trigger subsystem handlers are optional accelerators that only trigger an early poll.
+The game is polled on a `LoopAsync` timer, and each poll runs through `ExecuteInGameThread`. There are no hooks: both subsystems have no instance on PC, so a hook on their handlers could never fire.
 
 ## Run the tests
 
@@ -31,62 +33,80 @@ cd lua && for t in tests/test_*.lua; do lua "$t" || exit 1; done
 
 Plain `lua`, with stubs:
 
-- Each of the seven profile types gives the protocol line for it, as a number or a name; clamping; the `off` outcomes (profile `None`, triggers disabled, missing fields, weapon or slope end not after start, empty zone arrays, NaN).
+- Each of the seven profile types gives its protocol line, as a number or a name; clamping; every `off` outcome.
 - The fallback gives a valid line for every mode on both triggers.
-- Light bar lines for `Solid`, `TwoStateCycle` and `Rainbow`, from 0-1 floats or 0-255 integers, with explicit and automatic encoding; degenerate input becomes a solid colour or `lightbar reset`.
-- The state machine: equip, unequip, reload start and end, pause, death, revive, level change, light bar enter and leave, and that triggers are held while any pause reason is active; duplicate suppression per target; replay after reconnect; the optional default colour and low health tint.
-- The poller turns snapshot changes into the right events.
-- The pipe opens lazily, retries at most once a second after a failed open or write, calls `on_connect` on each connection, and never raises, including when `open`, the handle, the clock or `on_connect` raise.
-- `main.lua` loads under stubbed UE4SS globals (all nil, all raising, no `LoopAsync`) without raising, stays quiet and writes no lines when nothing is found (the 2 second keepalive `hello 1` does open the pipe, which the DLL tolerates because `hello` is optional); and with a fake world it carries a profile to the pipe, replays, suppresses duplicates and releases on pause. The fake world answers to this mod's own guessed names, so that test proves wiring, not the game.
-- The glyph decision logic: the Sony name is discovered from loaded controller data and tried first, then the candidate list in order; a candidate counts only if `GetCurrentGamepadName` reads it back; a refusal restores the original name; re-applying happens only when the Sony name is lost, at most every 5 seconds (60 after a refusal, unless the instance changed). A fake CommonInput subsystem exercises `glyphs.lua` end to end.
-- `probe` and `glyphs` do not raise and report misses when no class exists.
+- Light bar lines for `Solid`, `TwoStateCycle` and `Rainbow`, from 0-1 floats or 0-255 integers.
+- The state machine: equip, unequip, reload, pause, death, revive, level change, light bar enter and leave; duplicate suppression; replay after reconnect.
+- The poller turns snapshot changes into events, and ignores one missed weapon lookup.
+- The pipe opens lazily, retries at most once a second, calls `on_connect`, and never raises.
+- The property check: a fake placeholder (a value that prints as `TrivialObject: <address>`) is absent, whether or not the class can be reflected; false and zero values are kept; inherited properties count.
+- Data asset loading with a fake `LoadAsset`: the path comes from the settings default object, loading happens once, a failed load is retried only every 30 seconds, and a missing or raising `LoadAsset` does not raise.
+- The probe on empty, nil and raising stubs, and on a populated fake world: enum names and values, every key and value of a data asset map, keyword-matching properties of the pawn and its weapon, OEI class counts, input-related settings, glyph asset objects, numbered files that never overwrite, and zero writes to any game object.
+- `main.lua` under stubbed UE4SS (all nil, all raising, no `LoopAsync`) loads without raising, stays quiet, and writes no lines when nothing is found. A weapon with nothing readable sends nothing and logs "waiting on data" once. F8 is bound, the automatic probe fires 20 seconds after the controller class stops containing `MainMenu`, once.
 - Every line emitted in these tests is checked by `tests/helper.lua`, a validator of the protocol table in `architecture.md`.
 
-## What is unverified until run in the game
+## What run 1 confirmed
 
-Nothing below has been observed. Names under "From the recon" come from the executable's strings; names under "Guessed" were invented by this mod.
+From the probe at the main menu, the UE4SS log and the DLL log:
 
-From the recon, unconfirmed at runtime:
+- UE4SS loaded the mod; the DLL found the DualSense; the pipe client connected.
+- `FindFirstOf("PlayerController")` returns the main-menu controller (`OwMainMenuPlayerController_BP_C`), so it matches subclasses.
+- Classes and members that exist:
+  - `ArkansasAdaptiveTriggerSubsystem`: property `TriggerData`; functions `OnWeaponSwapped`, `OnWeaponStartReload`, `OnWeaponEndReload`, `OnWeaponAttack`, `OnUnHolsterRequested`, `OnUnequipWeapon`, `OnPossessedPawnChanged`, `OnPlayerRevive`, `OnPlayerDeath`, `OnLevelEntered`, `OnHolsterRequested`, `OnGamePauseChanged`, `OnEquipWeapon`.
+  - `AdaptiveTriggerSubsystem`: function `SetTriggersEnabled`.
+  - `AdaptiveTriggerDataAsset`: maps `CommonWeaponTriggerProfiles` and `CustomWeaponTriggerProfiles`.
+  - `AdaptiveTriggerSettings`: property `AdaptiveTriggerData`, a soft object reference.
+  - `ArkansasLightBarData`: `DefaultColour`, `DamageLightBarData` (map), `LightBarStates` (map).
+  - `ArkansasLightBarSubsystem`: property `LightBarDataAsset`; functions `OnTacticalTimeDilationStart/End`, `OnPlayerTakeDamage`, `OnMedKitUsed`, `OnHazardChange`, `OnGadgetActivated/Deactivated`, `SetLightBarEnabled`, `BindPlayerDelegates`, `UnbindPlayerDelegates`.
+  - Enums found: `EAdaptiveTriggerProfileType` (`/Script/D11AdaptiveTriggers`), `EAdaptiveTriggerMode` and `EPausedTriggerReason` (`/Script/ArkansasAdaptiveTriggers`), `ELightBarEffectType` and `ELightBarStateName` (`/Script/ArkansasLightBar`).
+- No instance of either subsystem exists on PC, and no trigger or light bar data asset is loaded.
+- UE4SS v4.0.0-40 returns a non-nil placeholder, printing as `TrivialObject: <address>`, when a property that does not exist is read. `game.is_real` and a per-class property list now guard every property read.
 
-- Classes: `ArkansasAdaptiveTriggerSubsystem`, `AdaptiveTriggerDataAsset`, `ArkansasLightBarSubsystem`, `ArkansasLightBarData`, and whether `FindFirstOf` and `FindAllOf` find them by those short names.
-- That `WeaponTriggerProfiles` is reachable on a weapon, or as a map in an `AdaptiveTriggerDataAsset`, and holds `MainFireProfile` (read as the right trigger) and `AlternativeFireProfile` (read as the left).
-- The trigger profile field names, as listed in `game-recon.md`, and that the arrays arrive as `TArray`.
-- `bIsGamePaused` on the trigger subsystem, read as the pause state.
-- `LightBarStates` as a map on `ArkansasLightBarData`, and the fields `PresentationEffect`, `BaseColour`, `SecondaryColour`, `ColorCycleDuration`, with colour channels named `R`, `G`, `B`.
-- Hook paths `/Script/ArkansasAdaptiveTriggers.ArkansasAdaptiveTriggerSubsystem:<handler>` for `OnEquipWeapon`, `OnUnEquipWeapon`, `OnWeaponStartReload`, `OnWeaponEndReload`, `OnGamePauseChanged`, `OnLevelEntered`, `OnPlayerDeath`, `OnPlayerRevive`. They may be delegate handlers rather than UFunctions; a failed hook is logged and polling carries on.
-- The glyph names: `EGamepadIconType`, `bCanChangeGamepadType`, `GamepadGlyphSet`, `SonyControllerIcons`, `XboxOneControllerIcons`. The setting tag `OEIUserSetting.UserInterface.Input.HotkeyIcons` is not used: no write strategy is known for it.
-- Enum numbering, each kept in one table: `EAdaptiveTriggerProfileType` (`profile.TYPE_ORDER`), `EAdaptiveTriggerMode` (`fallback.MODE_ORDER`), `ELightBarEffectType` (`lightbar.EFFECT_ORDER`), and `EGamepadIconType::PS5` as `1` (`glyphs.PS5_VALUE`). Enum names are accepted too, so a game that hands back names is unaffected.
+## What run 1 disproved
 
-Guessed (`names.guess`), tried in order and logged once on failure:
+- The mod's first property-poking glyph strategy treated missing properties as present and attempted writes on about 140 `OEIUserSetting` and `OEIFloatSetting` objects (difficulty and HUD settings among them). That strategy is deleted. Whether any value was changed is not known from the logs; treat a settings file from run 1 with suspicion.
+- There is no CommonInput: no `CommonInputSubsystem`, platform settings or controller-data classes. The CommonInput glyph strategy and `glyph_logic.lua` are deleted.
+- `EGamepadIconType` is not a reflected enum.
+- `WeaponTriggerProfiles`, `bIsGamePaused` on the trigger subsystem, and the guessed hooks on `OnUnEquipWeapon` (the real name is `OnUnequipWeapon`) are gone; hooks are removed altogether.
 
-- Finding the player: `FindFirstOf("PlayerController")` matching the game's subclass, then the `Pawn` property.
-- Weapon on the pawn: `CurrentWeapon`, `EquippedWeapon`, `ActiveWeapon`, `Weapon`.
-- Reload flag on the weapon: `bIsReloading`, `bReloading`, `IsReloading`.
-- Death flag on the pawn: `bIsDead`, `bDead`, `IsDead`.
-- Health on the pawn: `Health`, `CurrentHealth`, with `MaxHealth`.
-- Fire mode on the weapon: `AdaptiveTriggerMode`, `TriggerMode`, `FireMode`.
-- Active light bar state on `ArkansasLightBarSubsystem`: `CurrentState`, `ActiveState`, `CurrentLightBarState`, `ActiveLightBarState`.
-- The CommonInput route, the first glyph strategy. It is inferred from the recon's names and the engine source as remembered, not observed: that the game uses Unreal's CommonInput plugin at all; `CommonInputSubsystem` with `GetCurrentGamepadName()` and `SetGamepadInputType(FName)`; `CommonInputPlatformSettings` (or a Windows subclass, `WindowsCommonInputPlatformSettings`) with `bCanChangeGamepadType`, `DefaultGamepadName` and `ControllerData`; controller data objects with `GamepadName`, found as `CommonInputBaseControllerData`, `SonyControllerIcons_C` or `XboxOneControllerIcons_C`; that `FindAllOf` returns those objects and the subsystem instance rather than only default objects; and that a string argument converts to an `FName` in UE4SS. The fallback Sony names `PS5`, `PlayStation`, `DualSense`, `Sony`, `PS4` are guesses. I tried to confirm the engine signatures at dev.epicgames.com, but the pages render client-side and returned nothing, so none is confirmed from docs.
-- The later fallback strategy, which pokes a property on objects of the classes `GamepadSelector_BP_C`, `GamepadGlyphSet`, `OEIUserSettings`, `OEIUserSetting`, with names `GamepadIconType`, `GamepadType`, `IconType`, `CurrentGamepadType`.
-- The probe's class list and `/Script/<package>` search order.
+## What is still unverified
 
-Other unverified behaviour:
+Guessed names (`names.guess`), tried in order; the placeholder fix means a wrong guess now reads as absent rather than as present:
 
-- Whether `LoopAsync`'s callback may call `ExecuteInGameThread` (the docs do not say which thread `LoopAsync` runs on). `os.clock` as the pipe clock (wall time in the MSVC runtime, which is how Windows builds of Lua behave, but not checked).
-- Whether the game's colours are linear; `lightbar.to_line` takes an `srgb` option that is off.
-- Opening the pipe with `io.open(path, "w")` on a Windows named pipe, and the DLL tolerating the 2 second `hello 1` keepalive.
-- Glyph switching in its entirety. It is on by default (`glyphs = true`) because the first strategy reads the name back and restores the original when refused; set it to `false` to rule it out. The first attempt runs 10 seconds after start-up; a refusal is logged with the settings object's `bCanChangeGamepadType`, `DefaultGamepadName` and `ControllerData`.
-- Fallback effect numbers are a taste call, not the game's.
-- `low_health` and `default_lightbar` are this mod's own features, off unless configured.
+- Player pawn: `Pawn`. Weapon on the pawn: `CurrentWeapon`, `EquippedWeapon`, `ActiveWeapon`, `Weapon`. Reload flag: `bIsReloading`, `bReloading`, `IsReloading`. Death flag: `bIsDead`, `bDead`, `IsDead`. Health: `Health`, `CurrentHealth` over `MaxHealth`. Fire mode on the weapon: `AdaptiveTriggerMode`, `TriggerMode`, `FireMode`.
+- Everything about the loaded assets beyond what run 1 listed: the soft object property's Lua form (several readings are tried and logged), the map key types, how a weapon maps to an entry, the profile struct's field names as seen in the real asset (`bEnableTriggers` ... from the executable's strings), and whether the asset path read from `AdaptiveTriggerSettings` loads with `LoadAsset`.
+- Where the light bar asset path lives. The mod looks at `ArkansasLightBarSubsystem`'s default object property `LightBarDataAsset` and logs what it finds; the probe lists loaded objects by name.
+- Enum numbering, each kept in one table: `profile.TYPE_ORDER`, `fallback.MODE_ORDER`, `lightbar.EFFECT_ORDER`. The probe prints the real values.
+- How the game decides pause, death, reload and the active light bar state without the subsystems. No source for any of these is wired yet, so only the guessed flags above feed the state machine.
+- The glyph mechanism. The settings are `OEIUserSetting` objects under `/Game/UI/Menus/SettingsMenu/...`; the probe dumps those with a Gamepad, Controller, Icon, Glyph, Hotkey or Input name, and any object named `SonyControllerIcons`, `XboxOneControllerIcons`, `GamepadGlyphSet`, `GamepadSelector` or `ControllerMappings`.
+- Whether `os.clock` is wall time (it is the pipe's retry clock), opening the pipe with `io.open(path, "w")` (worked in run 1: the DLL logged the connection), the DLL tolerating the 2 second `hello 1` keepalive.
+- Fallback effect numbers are a taste call. `low_health` and `default_lightbar` are this mod's own features, off unless configured.
 
-UE4SS signatures checked against docs.ue4ss.com: `RegisterHook(name, cb1, cb2)` (for `/Script/` paths `cb1` runs before and `cb2` after; callbacks receive the context object, then the parameters), `LoopAsync(ms, cb)` (returning `true` stops it; the page also marks it deprecated), `UObject:GetFullName/GetFName/GetClass` and property access by name, `TArray:ForEach(function(index, elem))` with `elem:get()`. Not confirmed: `IsValid`, `ForEachProperty`, `ForEachFunction`, `FindFirstOf`, `FindAllOf`, `StaticFindObject`, `ExecuteInGameThread`, `ExecuteWithDelay`, `RegisterKeyBind` and `TMap:ForEach`; each is called through `pcall` and treated as possibly absent.
+## UE4SS APIs, against docs.ue4ss.com
 
-## Running the probe, and what to send back
+Confirmed from the docs:
 
-1. Install UE4SS for the game and copy `lua/OW2DualSense/` into its `Mods/` folder. `enabled.txt` turns the mod on.
-2. Edit `Scripts/config.lua`: set `probe = true`. Optionally set `log_level = "debug"`.
-3. Start the game, load a save, and equip a weapon. The report is written 30 seconds after start-up, and again whenever you press F10 (the F10 binding is itself unverified). Run it with a weapon in hand and again at the main menu.
-4. The report is `ow2ds_probe.txt` in the mod folder, or at `probe_path` if set.
-5. Send back: `ow2ds_probe.txt`, the UE4SS log (`UE4SS.log`), and the DLL's log. Say which weapon was equipped and whether the triggers moved.
+- `RegisterHook(name, cb1, cb2)`, `LoopAsync(ms, cb)` (return `true` to stop; marked deprecated; thread undocumented).
+- `LoadAsset(path)`: one string argument, "Path and name of the asset", and it "must only be called from within the game thread". The return value is not documented, so the mod does not use it and looks the asset up with `FindAllOf` afterwards.
+- `RegisterKeyBind(key, callback)` and `RegisterKeyBind(key, modifiers, callback)`, with `Key.O` and `ModifierKey.CONTROL` as the examples. The callback's thread is not documented, so it hops to the game thread. `Key.F8` is not listed on the page; the mod checks it exists before binding.
+- `UEnum:ForEachName(function(name, value))`, `GetNameByValue`, `GetEnumNameByIndex`.
+- `UStruct:GetSuperStruct()`, `ForEachProperty(function(property))`, `ForEachFunction(function(function))`; returning `true` stops the loop.
+- `ForEachUObject(function(object, chunk, index))`. Whether returning a value stops it is not documented, so the probe also ignores objects after its time cap.
+- `UObject:GetFullName/GetFName/GetClass/GetOuter/IsA`, property access by name, `GetPropertyValue`. `IsValid` is not on the UObject page but is used throughout the docs' examples and by run 1.
+- `TArray:ForEach(function(index, elem))` with `elem:get()`; `TMap:ForEach(function(key, value))`, `#map` for the size, `Find` (throws on a missing key), `Contains`.
+- `Property:GetFullName/GetFName/GetClass/IsA`.
 
-The report lists, for each class of interest, whether an instance exists, its properties and functions with their types, the current property values, whether the three enums exist, every CommonInput object (the subsystem with `GetCurrentGamepadName()`, platform settings, and each controller-data object with its `GamepadName`), and the contents of every `AdaptiveTriggerDataAsset` and `ArkansasLightBarData`. A name that does not exist shows as `none` or `not found`. The next pass replaces `names.guess` with the real names.
+Not confirmed from the docs: `FindFirstOf`, `FindAllOf` and `StaticFindObject` signatures (all worked in run 1), `ExecuteInGameThread`, `ExecuteWithDelay`, subclass methods such as `StructProperty:GetStruct` (tried under `pcall` by the probe, with the route that worked written into the report), and whether a soft object value in Lua supports any of the readings tried.
+
+## The probe
+
+Set `probe = true` in `Scripts/config.lua` (or run the installer with `-Probe`). Reports are numbered beside the first one and never overwrite: `ow2ds_probe.txt`, `ow2ds_probe_2.txt`, `ow2ds_probe_3.txt`, in the mod folder or beside `probe_path`. Each run logs the path it wrote.
+
+- **On demand:** press F8 in game.
+- **Automatically:** once, 20 seconds after the player controller's class stops being the main-menu one.
+
+A run is read-only. It stops at a time cap of 25 seconds (8 of those for the scan over every live object) and a size cap of 3 MB, and says so at the end of the report if it did. The scan can hitch the game for a few seconds.
+
+A report holds, in order: the members of the trigger and light bar classes; every listed enum with its names and numbers; the two data assets in full (every key of every map, every profile field) when they could be loaded, or "not loaded"; the player controller and pawn class chains with every property whose name contains weapon, equip, holster, reload, ammo, health, death, dead, gadget, inventory or hazard, following object references one level; the same for the first weapon-class object owned by the pawn; the object scan summary; the distinct `OEI` classes with counts; the full properties of OEI settings with a Gamepad, Controller, Icon, Glyph, Hotkey or Input name; and every loaded object named like one of the glyph assets.
+
+What to send back: every `ow2ds_probe*.txt`, the UE4SS log, and the DLL log. For the best report, take one at the main menu, one in a level with a weapon holstered, one with a weapon equipped, and one while reloading, by pressing F8 each time. Say which weapon was in hand.

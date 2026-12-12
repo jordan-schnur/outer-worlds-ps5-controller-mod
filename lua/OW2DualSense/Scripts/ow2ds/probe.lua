@@ -1,129 +1,187 @@
--- Writes a text report of what the game really exposes, so the next pass can replace
--- guessed names. Safe on a build where none of the names exist: every lookup is pcall'd
--- and a miss is a line in the report.
+-- Writes numbered text reports of what the game exposes, so names can be confirmed
+-- instead of guessed. Strictly read-only. It never raises, and caps its own run time
+-- and file size. Safe on a build where none of the names exist.
 local names = require("ow2ds.names")
+local logic = require("ow2ds.probe_logic")
+local dump_mod = require("ow2ds.dump")
+local glyphs = require("ow2ds.glyphs")
 
 local M = {}
 
+local MAX_BYTES = 3 * 1024 * 1024
+local MAX_SECONDS = 25
+local SCAN_SECONDS = 8
+
 function M.new(env)
   local g, log, ue = env.game, env.log, env.ue or {}
+  local clock = env.clock or os.clock
+  local open = env.open or io.open
   local self = {}
 
-  local function describe(o)
-    return tostring(g.safe("GetFullName", function() return o:GetFullName() end) or o)
-  end
-
-  local function value_text(v, depth)
-    local t = type(v)
-    if t == "number" or t == "boolean" or t == "string" or t == "nil" then return tostring(v) end
-    -- FName and FString values stringify through ToString().
-    local ok_s, s = pcall(function() return v:ToString() end)
-    if ok_s and type(s) == "string" then return s end
-    if depth > 0 then
-      local items = {}
-      local ok = pcall(function()
-        v:ForEach(function(k, e) items[#items + 1] = "[" .. tostring(g.unwrap(k)) .. "]=" .. value_text(g.unwrap(e), depth - 1); if #items >= 40 then return true end end)
-      end)
-      if ok and #items > 0 then return "{" .. table.concat(items, ", ") .. "}" end
-    end
-    return describe(v)
+  local function exists(path)
+    local f = open(path, "r")
+    if f then pcall(f.close, f); return true end
+    return false
   end
 
   local function members(cls, out)
-    if cls == nil then return end
-    pcall(function()
-      cls:ForEachProperty(function(p) out[#out + 1] = "    property " .. describe(p) end)
-    end)
-    pcall(function()
-      cls:ForEachFunction(function(f) out[#out + 1] = "    function " .. describe(f) end)
-    end)
+    pcall(function() cls:ForEachProperty(function(p) out(2, "property " .. tostring(g.safe("full name", function() return p:GetFullName() end))) end) end)
+    pcall(function() cls:ForEachFunction(function(f) out(2, "function " .. tostring(g.safe("full name", function() return f:GetFullName() end))) end) end)
   end
 
-  local function dump_values(obj, out)
-    local cls = g.safe("GetClass", function() return obj:GetClass() end)
-    if cls == nil then return end
-    pcall(function()
-      cls:ForEachProperty(function(p)
-        local pname = g.safe("prop name", function() return p:GetFName():ToString() end)
-        if pname then out[#out + 1] = "    " .. pname .. " = " .. value_text(g.prop(obj, pname), 2) end
+  local function find_class(class)
+    if type(ue.StaticFindObject) ~= "function" then return nil end
+    for _, pkg in ipairs(names.probe_packages) do
+      local c = g.static_find("/Script/" .. pkg .. "." .. class)
+      if c then return c end
+    end
+    return nil
+  end
+
+  -- One pass over every live object, capped by time, collecting what several sections need.
+  local function scan(pawn_full)
+    local pawn_path = pawn_full and pawn_full:match("^%S+%s+(.*)$")
+    local s = { count = 0, finished = false, asset_hits = {}, oei = { classes = {}, input_objects = {} }, weapon = nil, supported = type(ue.ForEachUObject) == "function" }
+    if not s.supported then return s end
+    local deadline = clock() + SCAN_SECONDS
+    local stopped = false
+    local ok = pcall(ue.ForEachUObject, function(obj)
+      if stopped then return true end
+      pcall(function()
+        s.count = s.count + 1
+        if s.count % 512 == 0 and clock() > deadline then stopped = true; return end
+        local n = obj:GetFullName()
+        if type(n) ~= "string" then return end
+        local class, path = n:match("^(%S+)%s+(.*)$")
+        class = class or "?"
+        if class:find("^OEI") then
+          s.oei.classes[class] = (s.oei.classes[class] or 0) + 1
+          if logic.name_matches(path, logic.INPUT_WORDS) and #s.oei.input_objects < 60 then
+            s.oei.input_objects[#s.oei.input_objects + 1] = { obj = obj, class = class, name = path }
+          end
+        end
+        if #s.asset_hits < 100 and logic.name_matches(n, logic.ASSET_WORDS) then
+          s.asset_hits[#s.asset_hits + 1] = { obj = obj, class = class, name = path }
+        end
+        if not s.weapon and pawn_path and class:lower():find("weapon", 1, true) and not n:find("Default__", 1, true) then
+          local owned = path and path:find(pawn_path, 1, true)
+          if not owned then
+            local owner = g.prop(obj, "Owner")
+            owned = owner ~= nil and g.text(g.safe("owner name", function() return owner:GetFullName() end)) == pawn_full
+          end
+          if owned then s.weapon = obj end
+        end
       end)
     end)
+    s.finished = ok and not stopped
+    return s
   end
 
-  function self.run(path)
-    local out = { "OW2DualSense probe report", "" }
-    for _, class in ipairs(names.probe_classes) do
-      out[#out + 1] = "== " .. class
-      local inst = g.find_first(class)
-      out[#out + 1] = "  instance: " .. (inst and describe(inst) or "none")
-      local cls
-      if inst then cls = g.safe("GetClass", function() return inst:GetClass() end) end
-      if not cls and type(ue.StaticFindObject) == "function" then
-        for _, pkg in ipairs{ "ArkansasAdaptiveTriggers", "D11AdaptiveTriggers", "ArkansasLightBar", "D11DualSenseLightBar", "Engine", "CommonInput" } do
-          cls = g.safe("StaticFindObject", ue.StaticFindObject, "/Script/" .. pkg .. "." .. class)
-          if g.valid(cls) then out[#out + 1] = "  class: " .. describe(cls); break end
-          cls = nil
+  function self.run(base_path, reason)
+    local ok, result = pcall(function()
+      local budget = logic.new_budget{ max_bytes = MAX_BYTES, max_seconds = MAX_SECONDS, clock = clock }
+      local function out(indent, text) return budget:add(string.rep("  ", indent) .. text) end
+      local D = dump_mod.new(g, budget)
+      local DA = dump_mod.new(g, budget, { max_depth = 7, max_items = 400 })  -- data assets: every key and field
+
+      out(0, "OW2DualSense probe report v2")
+      out(0, "reason: " .. tostring(reason))
+      out(0, "time: " .. os.date("%Y-%m-%d %H:%M:%S"))
+      out(0, "controller class: " .. tostring(g.controller_class()))
+      out(0, "")
+
+      -- Try to have the data assets loaded before dumping them.
+      g.ensure_assets()
+
+      out(0, "== class members")
+      for _, class in ipairs(names.probe_classes) do
+        out(0, class)
+        local inst = g.find_first(class)
+        out(1, "instance: " .. (inst and tostring(D.full_name(inst)) or "none"))
+        local cls = inst and g.safe("GetClass", function() return inst:GetClass() end) or find_class(class)
+        if cls then out(1, "class: " .. tostring(D.full_name(cls))); members(cls, out) else out(1, "class: not found") end
+      end
+
+      out(0, "")
+      out(0, "== enums (name = value)")
+      for _, path in ipairs(names.enums) do
+        local e = g.static_find(path)
+        out(0, path .. ": " .. (e and "found" or "not found"))
+        if e then
+          local count = 0
+          pcall(function()
+            e:ForEachName(function(name, value)
+              count = count + 1
+              out(1, ("%s = %s"):format(tostring(g.text(name)), tostring(value)))
+              if count > 200 then return true end
+            end)
+          end)
         end
       end
-      if cls then members(cls, out) else out[#out + 1] = "  class: not found" end
-      if inst then out[#out + 1] = "  values:"; dump_values(inst, out) end
-    end
 
-    out[#out + 1] = ""
-    out[#out + 1] = "== enums (does the type exist; values are read from the class members above or the game's own docs)"
-    for _, e in ipairs(names.probe_enums) do
-      local found
-      if type(ue.StaticFindObject) == "function" then
-        for _, pkg in ipairs{ "ArkansasAdaptiveTriggers", "D11AdaptiveTriggers", "ArkansasLightBar", "D11DualSenseLightBar" } do
-          local o = g.safe("StaticFindObject", ue.StaticFindObject, "/Script/" .. pkg .. "." .. e)
-          if g.valid(o) then found = describe(o); break end
+      out(0, "")
+      out(0, "== data assets")
+      local assets = g.assets()
+      for _, label in ipairs{ "triggers", "lightbar" } do
+        local a = assets[label]
+        out(0, label .. ": " .. (a and tostring(D.full_name(a)) or "not loaded"))
+        if a then DA.object(a, 1, { depth = 1, follow = false, seen = {} }) end
+      end
+
+      out(0, "")
+      out(0, "== player")
+      local pc = g.find_first(names.guess.controller_class)
+      local pawn, pawn_full
+      if not pc then out(0, "no player controller") else
+        out(0, "controller: " .. tostring(D.full_name(pc)))
+        local function keyword_dump(obj, stop, indent)
+          local chain = D.class_chain(obj, stop)
+          local list = {}
+          for _, c in ipairs(chain) do list[#list + 1] = c.name end
+          out(indent, "class chain: " .. table.concat(list, " > "))
+          local classes = {}
+          for _, c in ipairs(chain) do classes[#classes + 1] = c.cls end
+          D.object(obj, indent, { classes = classes, depth = 1, follow = true, seen = {}, filter = function(nm) return logic.name_matches(nm, logic.GAMEPLAY_WORDS) end })
+        end
+        keyword_dump(pc, { Controller = true, PlayerController = true }, 1)
+        pawn = g.prop(pc, names.guess.pawn_prop)
+        if g.valid(pawn) then
+          pawn_full = D.full_name(pawn)
+          out(0, "pawn: " .. tostring(pawn_full))
+          keyword_dump(pawn, { Character = true, Pawn = true }, 1)
+        else
+          out(0, "no pawn")
+          pawn = nil
         end
       end
-      out[#out + 1] = "  " .. e .. ": " .. (found or "not found")
-    end
 
-    -- CommonInput objects: what the glyph switch needs from a real run.
-    local C = names.commonui
-    out[#out + 1] = ""
-    out[#out + 1] = "== CommonInput objects (every instance)"
-    local common = { C.subsystem_class }
-    for _, c in ipairs(C.platform_settings_classes) do common[#common + 1] = c end
-    for _, c in ipairs(C.controller_data_classes) do common[#common + 1] = c end
-    local seen = {}
-    for _, class in ipairs(common) do
-      for _, o in ipairs(g.find_all(class)) do
-        local id = describe(o)
-        if not seen[id] then
-          seen[id] = true
-          out[#out + 1] = "  " .. class .. ": " .. id
-          local gname = g.prop(o, C.gamepad_name_prop)
-          if gname ~= nil then out[#out + 1] = "    " .. C.gamepad_name_prop .. " = " .. value_text(gname, 1) end
-          local current = g.safe(C.get_name_fn, function() return o[C.get_name_fn](o) end)
-          if current ~= nil then out[#out + 1] = "    " .. C.get_name_fn .. "() = " .. value_text(current, 1) end
-          dump_values(o, out)
-        end
+      local s = scan(pawn_full)
+      out(0, "")
+      out(0, ("== object scan: %d objects, %s"):format(s.count, not s.supported and "ForEachUObject is not available" or (s.finished and "finished" or "stopped at the time cap")))
+      out(0, "== weapon owned by the pawn")
+      if s.weapon then
+        out(0, "weapon: " .. tostring(D.full_name(s.weapon)))
+        local chain = D.class_chain(s.weapon, { Actor = true })
+        local classes = {}
+        for _, c in ipairs(chain) do classes[#classes + 1] = c.cls end
+        D.object(s.weapon, 1, { classes = classes, depth = 1, follow = true, seen = {}, filter = function(nm) return logic.name_matches(nm, logic.GAMEPLAY_WORDS) end })
+      else
+        out(0, "none found")
       end
-    end
-    if next(seen) == nil then out[#out + 1] = "  none" end
 
-    for _, class in ipairs{ names.recon.trigger_data_asset, names.recon.lightbar_data } do
-      out[#out + 1] = ""
-      out[#out + 1] = "== data assets of class " .. class
-      local all = g.find_all(class)
-      if #all == 0 then out[#out + 1] = "  none" end
-      for _, o in ipairs(all) do
-        out[#out + 1] = "  " .. describe(o)
-        dump_values(o, out)
-      end
-    end
+      out(0, "")
+      glyphs.report{ D = D, g = g, budget = budget, out = out, asset_hits = s.asset_hits, oei = s.oei }
 
-    local text = table.concat(out, "\n") .. "\n"
-    local f, err = (env.open or io.open)(path, "w")
-    if not f then log.warn("probe: cannot write " .. tostring(path) .. ": " .. tostring(err)); return false end
-    pcall(f.write, f, text)
-    pcall(f.close, f)
-    log.info("probe: report written to " .. path)
-    return true
+      local path = logic.next_path(base_path, exists)
+      local f, err = open(path, "w")
+      if not f then log.warn("probe: cannot write " .. tostring(path) .. ": " .. tostring(err)); return nil end
+      pcall(f.write, f, budget:text())
+      pcall(f.close, f)
+      log.info("probe: report written to " .. path)
+      return path
+    end)
+    if not ok then log.warn("probe: run failed: " .. tostring(result)); return nil end
+    return result
   end
 
   return self

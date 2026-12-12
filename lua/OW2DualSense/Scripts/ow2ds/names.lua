@@ -1,18 +1,22 @@
 -- Every game-side name the mod relies on, in one place so docs/lua-mod.md can list them.
--- `recon` names appear in the game's executable strings (docs/game-recon.md); none has
--- been seen at runtime. `guess` names are this mod's own guesses and are tried in order.
+-- `recon` names were seen in the first real run (docs/lua-mod.md says which and how).
+-- `guess` names are this mod's own guesses, tried in order, still unconfirmed.
+-- Names the run disproved are deleted, not kept.
 local M = {}
 
 M.recon = {
-  trigger_subsystem = "ArkansasAdaptiveTriggerSubsystem",
-  trigger_data_asset = "AdaptiveTriggerDataAsset",
-  lightbar_subsystem = "ArkansasLightBarSubsystem",
-  lightbar_data = "ArkansasLightBarData",
-  weapon_profiles_prop = "WeaponTriggerProfiles",
-  fire_prop = "MainFireProfile",
-  alt_prop = "AlternativeFireProfile",
-  paused_prop = "bIsGamePaused",
-  lightbar_states_prop = "LightBarStates",
+  -- Confirmed to exist as classes by run 1 (probe at the main menu).
+  trigger_subsystem = "ArkansasAdaptiveTriggerSubsystem",   -- property TriggerData; no instance on PC
+  trigger_data_asset = "AdaptiveTriggerDataAsset",           -- maps CommonWeaponTriggerProfiles, CustomWeaponTriggerProfiles
+  trigger_maps = { "CommonWeaponTriggerProfiles", "CustomWeaponTriggerProfiles" },
+  trigger_settings_cdo = "/Script/ArkansasAdaptiveTriggers.Default__AdaptiveTriggerSettings",
+  trigger_settings_prop = "AdaptiveTriggerData",             -- a soft object reference
+  lightbar_subsystem = "ArkansasLightBarSubsystem",          -- property LightBarDataAsset; no instance on PC
+  lightbar_subsystem_cdo = "/Script/ArkansasLightBar.Default__ArkansasLightBarSubsystem",
+  lightbar_asset_prop = "LightBarDataAsset",
+  lightbar_data = "ArkansasLightBarData",                    -- DefaultColour, DamageLightBarData, LightBarStates
+  lightbar_maps = { "DamageLightBarData", "LightBarStates" },
+  -- Field names from the game's executable strings; their presence in the loaded asset is not yet seen.
   profile_fields = {
     "bEnableTriggers", "AdaptiveTriggerProfile", "FeedbackPosition", "FeedbackStrength",
     "SlopeStartPos", "SlopeEndPos", "SlopeStartStrength", "SlopeEndStrength",
@@ -21,25 +25,21 @@ M.recon = {
   },
   profile_arrays = { "MultiPosFBStrengths", "MultiPosVibeAmplitudes" },
   profile_scalars_extra = { "MultiPosVibeFrequency" },
+  profile_struct_fields = { "MainFireProfile", "AlternativeFireProfile" },
   lightbar_fields = { "PresentationEffect", "BaseColour", "SecondaryColour", "ColorCycleDuration" },
-  hooks = {
-    { "/Script/ArkansasAdaptiveTriggers.ArkansasAdaptiveTriggerSubsystem:OnEquipWeapon" },
-    { "/Script/ArkansasAdaptiveTriggers.ArkansasAdaptiveTriggerSubsystem:OnUnEquipWeapon" },
-    { "/Script/ArkansasAdaptiveTriggers.ArkansasAdaptiveTriggerSubsystem:OnWeaponStartReload" },
-    { "/Script/ArkansasAdaptiveTriggers.ArkansasAdaptiveTriggerSubsystem:OnWeaponEndReload" },
-    { "/Script/ArkansasAdaptiveTriggers.ArkansasAdaptiveTriggerSubsystem:OnGamePauseChanged" },
-    { "/Script/ArkansasAdaptiveTriggers.ArkansasAdaptiveTriggerSubsystem:OnLevelEntered" },
-    { "/Script/ArkansasAdaptiveTriggers.ArkansasAdaptiveTriggerSubsystem:OnPlayerDeath" },
-    { "/Script/ArkansasAdaptiveTriggers.ArkansasAdaptiveTriggerSubsystem:OnPlayerRevive" },
-  },
-  glyph = {
-    icon_type_enum = "EGamepadIconType", can_change_prop = "bCanChangeGamepadType",
-    glyph_set = "GamepadGlyphSet", sony_icons = "SonyControllerIcons", xbox_icons = "XboxOneControllerIcons",
-  },
+}
+
+-- Enums found by run 1, by full path.
+M.enums = {
+  "/Script/D11AdaptiveTriggers.EAdaptiveTriggerProfileType",
+  "/Script/ArkansasAdaptiveTriggers.EAdaptiveTriggerMode",
+  "/Script/ArkansasAdaptiveTriggers.EPausedTriggerReason",
+  "/Script/ArkansasLightBar.ELightBarEffectType",
+  "/Script/ArkansasLightBar.ELightBarStateName",
 }
 
 M.guess = {
-  controller_class = "PlayerController",   -- an Engine class; whether FindFirstOf matches subclasses is unconfirmed
+  controller_class = "PlayerController",   -- found the main-menu controller in run 1, so FindFirstOf does match subclasses
   pawn_prop = "Pawn",
   weapon_props = { "CurrentWeapon", "EquippedWeapon", "ActiveWeapon", "Weapon" },
   reload_props = { "bIsReloading", "bReloading", "IsReloading" },
@@ -47,32 +47,14 @@ M.guess = {
   health_props = { "Health", "CurrentHealth" },
   max_health_props = { "MaxHealth" },
   mode_props = { "AdaptiveTriggerMode", "TriggerMode", "FireMode" },
-  lightbar_active_props = { "CurrentState", "ActiveState", "CurrentLightBarState", "ActiveLightBarState" },
-  glyph_type_props = { "GamepadIconType", "GamepadType", "IconType", "CurrentGamepadType" },
-  glyph_classes = { "GamepadSelector_BP_C", "GamepadGlyphSet", "OEIUserSettings", "OEIUserSetting" },  -- last-resort property poking
 }
 
--- Unreal's CommonInput plugin, inferred from the recon's names and the engine source as
--- remembered; neither the plugin's use by this game nor any of these names is verified.
-M.commonui = {
-  subsystem_class = "CommonInputSubsystem",
-  platform_settings_classes = { "CommonInputPlatformSettings", "WindowsCommonInputPlatformSettings" },
-  controller_data_classes = { "CommonInputBaseControllerData", "SonyControllerIcons_C", "XboxOneControllerIcons_C" },
-  get_name_fn = "GetCurrentGamepadName",
-  set_name_fn = "SetGamepadInputType",
-  gamepad_name_prop = "GamepadName",
-  default_name_prop = "DefaultGamepadName",
-  controller_data_prop = "ControllerData",
-  -- Tried after any name discovered from loaded controller data, in this order.
-  sony_gamepad_names = { "PS5", "PlayStation", "DualSense", "Sony", "PS4" },
-}
-
--- Classes the probe reports on (instance present or not, then properties and functions).
+-- Classes whose members the probe lists (instance or not).
 M.probe_classes = {
   "ArkansasAdaptiveTriggerSubsystem", "AdaptiveTriggerSubsystem", "AdaptiveTriggerDataAsset", "AdaptiveTriggerSettings",
   "D11LightBarSubsystem", "ArkansasLightBarSubsystem", "ArkansasLightBarData",
-  "PlayerController", "GamepadGlyphSet", "CommonInputSubsystem", "CommonInputPlatformSettings", "CommonInputBaseControllerData", "OEIUserSettings",
 }
-M.probe_enums = { "EAdaptiveTriggerProfileType", "EAdaptiveTriggerMode", "ELightBarEffectType", "ELightBarStateName", "EGamepadIconType", "EPausedTriggerReason" }
+-- Script packages to look a class up in when no instance exists.
+M.probe_packages = { "ArkansasAdaptiveTriggers", "D11AdaptiveTriggers", "ArkansasLightBar", "D11DualSenseLightBar" }
 
 return M

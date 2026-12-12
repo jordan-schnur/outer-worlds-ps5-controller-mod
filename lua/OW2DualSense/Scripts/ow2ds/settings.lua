@@ -4,9 +4,8 @@ local M = {}
 M.DEFAULTS = {
   triggers = true,
   lightbar = true,
-  -- The first strategy uses the engine's own switch and reads the result back, and restores the
-  -- original name when it is refused, so it is on by default despite being unverified in game.
-  glyphs = true,
+  -- Reserved: the mod writes nothing to the game for glyphs until the mechanism is known.
+  glyphs = false,
   probe = false,
   probe_path = nil,
   log_level = "info",

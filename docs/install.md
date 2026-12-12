@@ -129,7 +129,7 @@ The table is generated from the settings table in `core/src/settings.cpp`; a uni
 | `[lightbar]` | `brightness` | `1.0` | live | Brightness of every light bar colour, 0 is off and 1 full. Range: 0 to 1. |
 | `[lightbar]` | `flashing` | `yes` | live | Allow cycling and rainbow light bar states; no shows a cycle's first colour steadily and a rainbow as the resting colour. Range: yes or no. |
 | `[lightbar]` | `color` | `0,0,255` | live | Light bar colour when nothing else is showing (the resting colour), as red,green,blue. Range: red,green,blue, each 0 to 255. |
-| `[lightbar]` | `resting` | `game` | live | Which colour rests on the light bar when no state shows: game uses the game's own default colour once the Lua mod has read it (else color), custom always uses color. Range: game or custom. |
+| `[lightbar]` | `resting` | `game` | live | Which colour rests on the light bar when no state shows: game uses the game's own default colour once the game pack has sent it (else color), custom always uses color. Range: game or custom. |
 | `[lightbar]` | `player_leds` | `0` | live | Player indicator LEDs as a bit mask. Range: 0 to 31. |
 | `[triggers]` | `enabled` | `yes` | live | Enable adaptive trigger effects. Range: yes or no. |
 | `[triggers]` | `strength_scale` | `1.0` | live | Multiplier on every trigger effect's strength. Range: 0 to 1. |
@@ -185,9 +185,9 @@ The table is generated from the settings table in `core/src/settings.cpp`; a uni
 | `[haptics]` | `pause_fade_ms` | `50` | restart | Fade for the pipe's haptics pause and resume, and for the effects switch. Range: 0 to 1000. |
 | `[haptics]` | `wwise_probe` | `on` | restart | Log which of the game's Wwise mixer buses exist and how loud each is (MSVC build only, once a DualSense is connected). It only measures. Range: yes or no. |
 | `[haptics]` | `wwise_probe_buses` | `MasterAudioBus, New, SFX, BR, BroadcastRouter, VO, Vox, 2DVOX, 3DVOX, 2DV, PlayerHeadset, 3DV, Barks, Chatter, Conversation, LoudSpeaker, RDO, WorldRadio, Multibands, MusicMB, Verb_wu, Verb, Master Audio Bus, Music, MUS, Weapons, Weapon, Impacts, Foley, Ambience, AMB, UI` | restart | Comma-separated bus names for the Wwise probe to try, at most 48. Range: comma-separated names. |
-| `[game]` | `rumble` | `yes` | live, not saved | The game's own vibration setting, as mirrored by the game pack (the Lua mod); no silences rumble and audio haptics. Not saved. Range: yes or no. |
-| `[game]` | `adaptive_triggers` | `yes` | live, not saved | The game's own adaptive trigger setting, as mirrored by the game pack (the Lua mod); no releases the triggers. Not saved. Range: yes or no. |
-| `[game]` | `lightbar` | `yes` | live, not saved | The game's own light bar setting, as mirrored by the game pack (the Lua mod); no keeps the light bar dark. Not saved. Range: yes or no. |
+| `[game]` | `rumble` | `yes` | live, not saved | The game's own vibration setting, as mirrored by the game pack; no silences rumble and audio haptics. Not saved. Range: yes or no. |
+| `[game]` | `adaptive_triggers` | `yes` | live, not saved | The game's own adaptive trigger setting, as mirrored by the game pack; no releases the triggers. Not saved. Range: yes or no. |
+| `[game]` | `lightbar` | `yes` | live, not saved | The game's own light bar setting, as mirrored by the game pack; no keeps the light bar dark. Not saved. Range: yes or no. |
 <!-- end of settings table -->
 
 The `[haptics]` keys from `gate` on decide which sounds reach the actuators. The defaults let through sudden hits and hold down steady sound (music, ambience, speech) and steady beats; raise `sustain` to feel steady sound such as engines, or set `gate = off` to feel everything as before.

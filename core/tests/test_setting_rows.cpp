@@ -48,6 +48,7 @@ TEST_CASE("setting rows: the describe line round-trips, spaces and all") {
         CHECK(back->description == r.description);
     }
     CHECK_FALSE(parse_row_line("row nonsense"));
+    CHECK_FALSE(parse_row_line("row a.b float live core 2..1 1 backwards"));
     CHECK_FALSE(parse_row_line("value a.b 1"));
 }
 
@@ -83,6 +84,10 @@ TEST_CASE("setting rows: define parses a game pack's row") {
              "mygame.x float 0..1 5 x",                       // default out of range
              "mygame.x choice - a x",                         // a choice without choices
              "mygame.x bool - yes",                           // no description
+             "mygame.x int -5..5 0 x",                        // ints are 0 to 9999
+             "mygame.x int 0..100000 5 x",
+             "mygame.x choice a|b| a x",                      // an empty choice
+             "mygame.x choice a|a a x",                       // a repeated choice
          }) {
         why.clear();
         CHECK_MESSAGE(!parse_define(bad, &why), bad);

@@ -227,7 +227,7 @@ const SettingDef kSettings[] = {
     {.section = "lightbar", .key = "resting", .type = Choice, .choices = kRestingChoices,
      .default_text = "game",
      .description = "Which colour rests on the light bar when no state shows: game uses the "
-                    "game's own default colour once the Lua mod has read it (else color), custom "
+                    "game's own default colour once the game pack has sent it (else color), custom "
                     "always uses color.",
      .read = [](const Config& c) -> SettingValue { return c.lightbar_resting_custom ? 1 : 0; },
      .write = [](Config& c, const SettingValue& v) {
@@ -486,15 +486,15 @@ const SettingDef kSettings[] = {
 
     // [game]: the running game's own toggles, sent by its game pack; never in the ini.
     {.section = "game", .key = "rumble", .type = Bool, .default_text = "yes",
-     .description = "The game's own vibration setting, as mirrored by the game pack (the Lua mod); no silences "
+     .description = "The game's own vibration setting, as mirrored by the game pack; no silences "
                     "rumble and audio haptics. Not saved.",
      .persisted = false, OW2DS_BOOL(game_rumble)},
     {.section = "game", .key = "adaptive_triggers", .type = Bool, .default_text = "yes",
-     .description = "The game's own adaptive trigger setting, as mirrored by the game pack (the Lua mod); no "
+     .description = "The game's own adaptive trigger setting, as mirrored by the game pack; no "
                     "releases the triggers. Not saved.",
      .persisted = false, OW2DS_BOOL(game_triggers)},
     {.section = "game", .key = "lightbar", .type = Bool, .default_text = "yes",
-     .description = "The game's own light bar setting, as mirrored by the game pack (the Lua mod); no keeps the "
+     .description = "The game's own light bar setting, as mirrored by the game pack; no keeps the "
                     "light bar dark. Not saved.",
      .persisted = false, OW2DS_BOOL(game_lightbar)},
 };

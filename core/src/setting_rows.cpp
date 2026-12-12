@@ -172,7 +172,8 @@ std::optional<SettingRow> parse_row_line(std::string_view line) {
         if (dd == std::string_view::npos) return std::nullopt;
         const auto lo = parse_setting_number(range.substr(0, dd));
         const auto hi = parse_setting_number(range.substr(dd + 2));
-        if (!lo || !hi) return std::nullopt;
+        // A reversed range would reach std::clamp in step_setting.
+        if (!lo || !hi || *lo > *hi) return std::nullopt;
         r.min = *lo;
         r.max = *hi;
     } else if (*type == SettingType::Choice) {
@@ -220,8 +221,10 @@ std::optional<SettingRow> parse_define(std::string_view args, std::string* why) 
         const auto lo = dd == std::string_view::npos ? std::nullopt : parse_setting_number(range.substr(0, dd));
         const auto hi = dd == std::string_view::npos ? std::nullopt : parse_setting_number(range.substr(dd + 2));
         if (!lo || !hi || !(*lo < *hi)) return fail("the range must be <min>..<max> with min below max");
-        if (*type == SettingType::Int && (*lo != static_cast<int>(*lo) || *hi != static_cast<int>(*hi)))
-            return fail("an int range must be whole numbers");
+        // The table's int parser takes up to four digits and no sign.
+        if (*type == SettingType::Int &&
+            (*lo != static_cast<int>(*lo) || *hi != static_cast<int>(*hi) || *lo < 0 || *hi > 9999))
+            return fail("an int range must be whole numbers from 0 to 9999");
         r.min = *lo;
         r.max = *hi;
     } else if (*type == SettingType::Choice) {
@@ -230,7 +233,11 @@ std::optional<SettingRow> parse_define(std::string_view args, std::string* why) 
             const std::size_t bar = c.find('|');
             const std::string_view name = c.substr(0, bar);
             if (!is_name(name)) return fail("choices must be a|b|c, each 1 to 32 of a-z, 0-9 and _");
+            if (std::find(r.choices.begin(), r.choices.end(), name) != r.choices.end())
+                return fail("choice " + std::string(name) + " is given twice");
             r.choices.emplace_back(name);
+            if (bar != std::string_view::npos && bar + 1 == c.size())
+                return fail("choices must be a|b|c, each 1 to 32 of a-z, 0-9 and _");
             c = bar == std::string_view::npos ? std::string_view{} : c.substr(bar + 1);
         }
         if (r.choices.size() < 2 || r.choices.size() > 16) return fail("a choice needs 2 to 16 choices");

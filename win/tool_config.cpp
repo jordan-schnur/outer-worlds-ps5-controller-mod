@@ -118,7 +118,7 @@ public:
         for (const std::string& l : described)
             if (auto r = parse_row_line(l)) rows.push_back(std::move(*r));
         if (rows.empty()) {
-            why = "the game's DLL did not describe its settings (an older DLL?)";
+            why = "the game's DLL described no settings";
             return false;
         }
         for (const std::string& l : values) {
@@ -157,8 +157,10 @@ public:
                 return false;
             }
             if (*line == "end") return true;
+            // The tool and the DLL ship together; a DLL without `describe`
+            // is older than this tool.
             if (line->rfind("error ", 0) == 0) {
-                why = *line;
+                why = "the game's DLL is older than this tool (" + *line + "); install both from one release";
                 return false;
             }
             lines.push_back(*line);

@@ -99,6 +99,26 @@ std::string describe_changes(const std::vector<const SettingDef*>& changed, cons
 constexpr double kIniCheckInterval = 1.0;
 constexpr std::size_t kMaxLoggedProblems = 20;
 
+// settings_lock_ is held around code that allocates; if that throws, the
+// lock must still be released or every later settings line would block.
+class SettingsLock {
+public:
+    SettingsLock(SRWLOCK& lock, bool exclusive) : lock_(lock), exclusive_(exclusive) {
+        if (exclusive_) AcquireSRWLockExclusive(&lock_);
+        else AcquireSRWLockShared(&lock_);
+    }
+    ~SettingsLock() {
+        if (exclusive_) ReleaseSRWLockExclusive(&lock_);
+        else ReleaseSRWLockShared(&lock_);
+    }
+    SettingsLock(const SettingsLock&) = delete;
+    SettingsLock& operator=(const SettingsLock&) = delete;
+
+private:
+    SRWLOCK& lock_;
+    bool exclusive_;
+};
+
 }  // namespace
 
 Runtime::Runtime(const Config& config, std::wstring ini_path)
@@ -286,10 +306,13 @@ std::vector<std::string> Runtime::settings_request(const SettingsRequest& reques
             return reload_settings("reload over the pipe");
         if (request.error.empty() && request.verb == SettingsVerb::Save) {
             if (ini_path_.empty()) return {"error save the DLL's folder is unknown"};
-            AcquireSRWLockShared(&settings_lock_);
-            const Config current = settings_;
-            const std::vector<IniValue> pack_values = pack_.ini_values();
-            ReleaseSRWLockShared(&settings_lock_);
+            Config current;
+            std::vector<IniValue> pack_values;
+            {
+                const SettingsLock held(settings_lock_, false);
+                current = settings_;
+                pack_values = pack_.ini_values();
+            }
             const std::string before = read_text_file(ini_path_).value_or(std::string{});
             const std::string after = update_ini_text(before, current, pack_values);
             if (after != before && !replace_text_file(ini_path_, after)) {
@@ -298,17 +321,22 @@ std::vector<std::string> Runtime::settings_request(const SettingsRequest& reques
                 return {"error save cannot write ow2ds.ini (error " + std::to_string(error) + ")"};
             }
             ini_time_.store(file_write_time(ini_path_));
-            AcquireSRWLockExclusive(&settings_lock_);
-            pack_.set_ini_text(after);
-            ReleaseSRWLockExclusive(&settings_lock_);
+            {
+                const SettingsLock held(settings_lock_, true);
+                pack_.set_ini_text(after);
+            }
             log().write("save: ow2ds.ini %s", after != before ? "written" : "already up to date");
             return {"ok save"};
         }
-        AcquireSRWLockExclusive(&settings_lock_);
-        const Config before = settings_;
-        SettingsOutcome out = handle_settings_request(settings_, pack_, request);
-        const Config after = settings_;
-        ReleaseSRWLockExclusive(&settings_lock_);
+        Config before;
+        Config after;
+        SettingsOutcome out;
+        {
+            const SettingsLock held(settings_lock_, true);
+            before = settings_;
+            out = handle_settings_request(settings_, pack_, request);
+            after = settings_;
+        }
         if (out.changed) {
             settings_gen_.fetch_add(1, std::memory_order_release);
             log().write("setting changed over the pipe: %s",
@@ -335,12 +363,15 @@ std::vector<std::string> Runtime::reload_settings(const char* why) {
     const auto problems = validate_config_text(*text);
     for (std::size_t i = 0; i < problems.size() && i < kMaxLoggedProblems; ++i)
         log().write("ow2ds.ini line %d: %s", problems[i].line, problems[i].message.c_str());
-    AcquireSRWLockExclusive(&settings_lock_);
-    const Config before = settings_;
-    settings_ = reloaded_config(settings_, *text);
-    pack_.reload(*text);
-    const Config after = settings_;
-    ReleaseSRWLockExclusive(&settings_lock_);
+    Config before;
+    Config after;
+    {
+        const SettingsLock held(settings_lock_, true);
+        before = settings_;
+        settings_ = reloaded_config(settings_, *text);
+        pack_.reload(*text);
+        after = settings_;
+    }
     const auto changed = changed_settings(before, after);
     if (!changed.empty()) settings_gen_.fetch_add(1, std::memory_order_release);
     log().write("ow2ds.ini reloaded (%s): %s", why,
@@ -361,9 +392,11 @@ bool Runtime::pick_up_settings(Device& device, double now) {
     const std::uint64_t gen = settings_gen_.load(std::memory_order_acquire);
     if (gen == settings_seen_) return false;
     settings_seen_ = gen;
-    AcquireSRWLockShared(&settings_lock_);
-    const Config next = settings_;
-    ReleaseSRWLockShared(&settings_lock_);
+    Config next;
+    {
+        const SettingsLock held(settings_lock_, false);
+        next = settings_;
+    }
     device.set_config(next, now);
     AcquireSRWLockExclusive(&lock_);
     pad_.touchpad_as_back = next.touchpad_as_back;

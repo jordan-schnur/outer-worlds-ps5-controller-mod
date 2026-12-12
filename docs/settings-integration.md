@@ -2,7 +2,7 @@
 
 The mod is meant to serve many games: one DLL that knows only the controller, and a game pack per game (today the Lua mod) that knows the game. This page has two parts. The first is the pattern every game repeats: what the DLL already offers any game, and the three levels of investigation each new game needs. The second is that investigation for The Outer Worlds 2: how its settings menu is built, why its PS5 controller rows (adaptive triggers, light bar) do not show on PC, and what its game pack does about them. Every claim is either a **source** (a header line, the object dump, or an extracted asset value) or an **inference**, and the two are kept apart.
 
-Paths: "H" is the UE4SS SDK header dump in `.recon/sdk/` (`Arkansas.hpp` unless another file is named). "D" is the live object dump of a gameplay session, `.recon/run5/UE4SS_ObjectDump.txt`; line numbers are `grep -an` lines. "A" is the game's assets as extracted by T30, reported in `docs/coverage.md` §5.1 to 5.3 on branch `ow2ds/T30-coverage`. I did not extract the assets again, so A values are second-hand.
+Paths: "H" is the UE4SS SDK header dump in `.recon/sdk/` (`Arkansas.hpp` unless another file is named). "D" is the live object dump of a gameplay session, `.recon/run5/UE4SS_ObjectDump.txt`; line numbers are `grep -an` lines. "A" is the game's assets as extracted by T30, reported in `docs/coverage.md` §5.1 to 5.3 on branch `ow2ds/T30-coverage`. T31 did not extract the assets again, so its A values are second-hand. T36 read the same extracts first-hand (T30's `t30b` folder on the PC: `CombinedSettingsList`, `Settings_1`, `SettingsMenu_BP` and every OEI asset under `SettingsMenu/Subsystem/`); those lines are marked "A (T36)". "X" is the game executable, `TheOuterWorlds2-Win64-Shipping.exe` (182,813,848 bytes, 2026-12-07), read with Capstone from a scratch copy: addresses are virtual addresses in that build, and change with every patch.
 
 ## Part 1: the pattern for every game
 
@@ -20,7 +20,7 @@ None of this names a game:
 |---|---|---|---|
 | A. Follow the game's toggles | Where does the game keep its vibration, trigger and light bar switches, and can they be read safely? | The `set game.*` lines; the rule of not trusting a value the game may have written for a feature it disables on PC (follow only a change; see Part 2, "The rule"). | The class and members, the reading code with its breadcrumbs, and whether the stored default can be trusted. |
 | B. Reveal console-only rows | Does the PC build carry the console's rows, and what hides them? | The method: find how a row is defined, list every reflected visibility switch, capture the runtime row list with the menu open, and change nothing unless a specific, reflected and reversible switch exists. | The menu's data model, the assets, the probe walk. |
-| C. Our rows in the game's menu | Can the mod's settings live in the game's own menu? | The options: a pak edit of the menu data, a native hook on the menu build, an injected widget, or the external menu plus pack-defined rows. The default answer is the external menu. | What the engine and the menu code allow, and the crash history of that game. |
+| C. Our rows in the game's menu | Can the mod's settings live in the game's own menu? | The method: look first for the game's own data-driven settings (in this game, OEI setting assets with gameplay tags), which a pak can add rows to and the pack can read without writes; then a native hook, an injected widget, or the external menu plus pack-defined rows. The external menu is the fallback. | The settings framework, its assets and tags, how paks load, and the crash history of that game. |
 
 A new game's pack starts with Level A only if the toggles are reflected, plain values, and does Level B as a read-only capture first, as below.
 
@@ -28,10 +28,10 @@ A new game's pack starts with Level A only if the toggles are reflected, plain v
 
 ### Short answer
 
-- The two rows exist in the game's data, and the asset lists them for every platform (A). Nothing reflected hides them, so whatever hides them on PC is native code, which UE4SS Lua cannot see or change safely (inference).
+- The two rows exist in the game's data, and both assets list them for every platform (A, re-read first-hand in T36). Nothing reflected hides them and the menu's Blueprint has no platform logic, so native code hides them (inference; T36 narrowed where, but did not find the function: S8).
 - The game's toggle values can be read safely: they are three plain bool members of the settings object. The mod can follow them (Level A, built, **off by default**: `game_settings = false` in `config.lua`).
-- No safe, reflected and reversible way to reveal the rows exists, so Level B is a read-only probe capture instead. It shows, in one F8 report with the menu open, whether the rows reach the menu's own runtime list.
-- Level C (our rows inside the game's menu) is design only. The recommendation is to keep `ow2ds_tool config menu` plus Level A, and revisit after the probe capture.
+- No safe, reflected and reversible way to reveal the rows exists (Level B: no). A read-only probe capture shows whether they reach the menu's runtime list.
+- Our own rows **can** go into the game's menu through the game's own data path, the OEI settings (S9): a pak of new OEI setting assets plus an edited row list and settings collection. The game then draws the rows, saves their values in its own ini, and the Lua mod reads the values and sends them to the DLL. This is the recommendation (Level C, route C1'). The Lua half is built and tested, off and unwired; the pak needs tools we do not have yet.
 
 ### Sources
 
@@ -103,9 +103,31 @@ A new game's pack starts with Level A only if the toggles are reflected, plain v
 - `UArkansasLightBarSubsystem.SetLightBarEnabled(bool)` and the console variable `D11.AdaptiveTriggers.StrengthScalar` exist, but neither is a settings-menu item. Both belong to the subsystems that have no live instance on PC (S5), so neither is used here.
 - `TriggerLayout` and `BumperLayout` (`UI/Menus/SettingsMenu/Subsystem/Control/`) decide which trigger does what. The mod assumes the default layout. Following them is not part of this work.
 
+#### S7. The assets, read first-hand (A (T36))
+
+- `CombinedSettingsList`: the controller group holds `ESetting::EnableAdaptiveTriggers` and `ESetting::EnableLightbar` as `SettingType` `Default`, no asset, no `SpecialButton`, `DependentSettings` empty: the same shape as `ControllerRumble`. 34 entries elsewhere in the list are `SubsystemAsset` rows (S9).
+- `Settings_1` (`USettingsMenuData`): `SettingMap` has 216 entries, including both rows, with names and descriptions (6564 to 6567), subcategory `ControlsController` and `PlatformOverrides` empty. A missing description cannot be what drops them.
+- `SettingsMenu_BP`: its only visibility values are `ESlateVisibility` on its own panels; no name with Platform, Adaptive, Lightbar, Console, PS5, DualSense or Filter. The row build is native (`USettingsMenuWidget`).
+- `UseXboxSaves` is the one OEI asset with `PlatformRestriction` set (`WindowsOnly`), so the OEI path does filter by platform; the `ESetting` path has no such field.
+
+#### S8. The executable (X)
+
+- The UFunction thunks for the six toggle functions exist in the PC build; each getter and setter is a one-line inline read or write of the S1 members (`GetControllerAdaptiveTriggersEnabled` at 0x146a71918 reads `[this+0x268]`; the setter thunk at 0x146a72ebc writes it and broadcasts the delegate at `+0x270`). The settings object itself is complete on PC.
+- No jump table in X that a byte scan finds switches over `ESetting` with cases for 209 or 210 (every `cmp`/`ja` table with a bound from 64 to 255, with its index offset; the two that cover 209 and 210 switch over HRESULT codes). No code compares a value with both 209 and 210, or tests the range 209 to 210 (byte scans of `cmp` and `lea`/`add` forms).
+- 0x146db97cc is a native table that pairs `ESetting` values with getter delegates; it registers 1, 16, 17, 18, 23, 30, 31, 110, 211, 218 and 251, not 209 or 210. Its object is probably the menu widget (writes at `+0xc88` and `+0xca8`, inside `USettingsMenuWidget`'s unreflected range); it is a change-listener table, not the row builder, so this is suggestive only.
+- Inference: whatever drops the rows is not a test on their values. The likeliest shapes are code compiled only for PS5 (a `#if` around their row factory, so the PC build has nothing that can build them) or a test on the PS5 subsystems' existence (S5). Naming the function needs a decompiler (Ghidra or IDA); not attempted.
+
+#### S9. The OEI settings: the game's data-driven rows (H `OEISettings.hpp`, A (T36), the PC's ini)
+
+- A row of type `SubsystemAsset` points at a `UOEIUserSetting` asset: `UOEIBooleanSetting` (default, on/off strings), `UOEIFloatSetting` (default, min, max, step, numerical type), or `UOEIIntegerSetting` (also options or colours). Each carries `DisplayName`, `Description` (`FLocString`: string table id and string id, or a `StringTableName`), `PlatformRestriction` and a `SettingTag` (`FGameplayTag`). Example: `Subsystem/Control/LookPitchMultiplier`, tag `OEIUserSetting.Controls.LookPitchMultiplier`.
+- `UOEISettingsSubsystem` (`SettingsSubsystem_C` derives from it through `UOwSettingsSubsystem`) registers every asset in its `DefaultSettingsCollection` (`Subsystem/DefaultSettings`, a list of the assets) into `RuntimeBoolSettings`, `RuntimeIntSettings` and `RuntimeFloatSettings`, maps from tag to value. It has reflected `GetSetting{Bool,Int,Float}Value(tag)` and `BindSetting...Value_Dynamic` change callbacks.
+- The class's config is `GameUserSettings`: the PC's `GameUserSettings.ini` holds all three maps under `[/Game/UI/Menus/SettingsMenu/Subsystem/SettingsSubsystem.SettingsSubsystem_C]`, keyed by tag name. The game saves these rows' values itself.
+- Tags: 63 `OEIUserSetting.*` names are strings in X (native tags). Others the ini uses, such as `OEIUserSetting.HUDScaling.Ammo`, are not in X, so they come from data. The legacy `pakchunk0-Windows.pak` names `DefaultGameplayTags.ini` and `ARX1GameplayTags.ini` in its index (a string search of the file; their contents are compressed and not read). Inference: the game registers tags from ini files in its paks, so a mod pak can most likely add its own the same way.
+- Loading extra paks: the `Paks` folder has no `.sig` files (no pak signing), and UE4SS's BPModLoader is installed with an empty `Paks/LogicMods`. Inference, not tested: the game mounts an extra IoStore container (`.pak`, `.utoc`, `.ucas`) placed under `Paks`, as UE 5.4 does by default.
+
 ### Inferences
 
-1. **The rows are hidden by native code, not by data.** The PC asset lists both rows with no platform condition (S4). The only reflected switches (`PlatformRestriction`, `HiddenTags`) apply to OEI assets, not to `ESetting` rows (S3). What remains is native C++ in the menu build. A likely candidate is a check on whether the feature's subsystem exists: on PC, none of the four is ever created (S5). This is not verified; the code is not readable.
+1. **The rows are hidden by native code, not by data.** The PC asset lists both rows with no platform condition (S4, S7), their descriptions are complete, and the menu Blueprint has no platform logic (S7). The only reflected switches (`PlatformRestriction`, `HiddenTags`) apply to OEI assets, not to `ESetting` rows (S3). What remains is native C++ in the menu build. A likely candidate is a check on whether the feature's subsystem exists: on PC, none of the four is ever created (S5), or row code built only for PS5. T36 found no test on the two values in X (S8); the function is not identified.
 2. **T30's "so they appear on PC" conflicts with the ticket's report that the rows do not show.** The asset alone cannot settle this. The Level B capture can: it shows whether 209 and 210 are in the asset list, whether they are in the open menu's `RuntimeCombinedSettingsList`, and how many rows the menu built (`DisplayUserSettings`).
 3. **Why the ini says False.** If the feature is unavailable, its native default is probably false, and the game writes back what it holds. It follows that, on PC, a `False` read at start says nothing about what the player wants.
 4. **Rumble is different.** `ControllerRumble` has per-platform strings, so its row is in use on PC (A), and its default is probably true. That is not checked: the ini line for rumble was not seen.
@@ -163,6 +185,8 @@ No statement of the survey's is contradicted by evidence here. The only real dis
 - `HiddenTags` and `PlatformRestriction` affect only OEI assets.
 - `RuntimeCombinedSettingsList` is a pointer to a list asset. Adding entries to a nested struct array from Lua cannot be checked or undone safely. It would also be useless if the native build drops the rows again after reading the list (inference 1).
 - Calling `SetControllerAdaptiveTriggersEnabled` changes a value; it does not reveal a row.
+- `USettingsMenuWidget.bOverrideSettingsContent` and `OverrideSettingsList` (H :36030, :36031) are reflected, but they only choose which list the widget builds from. The rows are already in the list (S7), so this reveals nothing if the native build drops them.
+- T36 looked in X for the filter itself (S8) and found no test on 209 or 210 that a write could turn off.
 
 Under the ticket's rule (specific, reflected, reversible), there is nothing to write.
 
@@ -191,21 +215,40 @@ It writes nothing. The walk is capped at 400 entries. Tested against fakes in `t
 | listed | NOT listed | no | Native code filters the list when it copies it. Same as above, one step earlier. |
 | NOT listed | | no | The PC asset really lacks them, so T30's reading was wrong. A pak edit could add them, but native code may still refuse. |
 
-### Level C: our own rows in the game's menu (design only)
+### Level C: our own rows in the game's menu (T36: OEI pak recommended; Lua half built, off)
 
-| Option | How | Cost and risk |
-|---|---|---|
-| C1. Pak mod of the list assets | Ship an edited `CombinedSettingsList` and `Settings_1` with extra `ESetting` rows. | A second install artefact, rebuilt on every game patch. It cannot add rows the game has no `ESetting` for (light bar brightness, our scales), and it fails if inference 1 holds. |
-| C2. A UE4SS C++ hook on the native menu build | Find the native function that builds rows, by signature scan, and stop it skipping 209 and 210. | This is the class of change that crashed earlier runs (a game-thread hook). It breaks on patches and cannot be tested off-line. It reveals only the game's two rows, not ours. |
-| C3. A widget of our own, injected from Lua | Construct a UMG panel into the settings screen and drive the DLL over the pipe. | No widget class to build from is known. The input focus and gamepad navigation would be ours to get right, and it writes into the game's widget tree. This is the highest risk. |
-| C4. Repurpose an existing hidden row | Take an `ESetting` the PC menu does not show and change its strings. | Depends on C1 or C2 anyway, and confuses the game's own save. |
-| C5. Keep settings outside the game | `ow2ds_tool config menu` (live, all settings, including any the game pack defines with `define`) plus Level A for the game's own toggles. | Not in the game's menu, which was the ideal, but it covers every setting today with no new game writes. |
+What the rows would carry: the DLL's live settings a player reaches for most, from `describe` (`docs/install.md`): `triggers.enabled`, `triggers.strength_scale`, `triggers.feel`, `haptics.gain`, `rumble.scale`, `lightbar.enabled`, `lightbar.brightness`, `lightbar.flashing`. `menu_rows.lua` lists them with their tags and ranges.
 
-**Recommendation: C5 now.** After the probe capture:
+| Route | What it takes | Crash and patch risk | Other Unreal games | Values to and from the DLL |
+|---|---|---|---|---|
+| **C1'. OEI pak (recommended)** | A mod pak with (a) one `OEIBooleanSetting` or `OEIFloatSetting` asset per row, tag `OEIUserSetting.DualSense.<Row>`; (b) the game's `DefaultSettings` collection plus our assets; (c) `CombinedSettingsList` plus a DualSense group of `SubsystemAsset` rows; (d) a tag ini registering our tags; (e) label strings (below). Tools: an asset editor for cooked UE 5.4 assets with the game's `.usmap` (already on the PC, beside UE4SS), and an IoStore packer. Not on hand: see "What the IC needs to decide". | Data only, on the path the game uses for 34 rows today (S7, S9); no Lua writes and no hooks. A bad asset fails at load, at startup or when Options opens, and is undone by deleting the pak. Patches: (b) and (c) replace the game's own copies, so a patch that changes either is shadowed by our stale copy (new game rows missing) until we rebuild; the build must be a script over a fresh extraction, run per patch. Unknown: that the game mounts our pak and registers our tags (S9 inferences). | The method carries over (find the game's data-driven settings, add rows by pak); the assets do not. Obsidian's other UE5 games may share the OEI plugin (unchecked). | Game to DLL: built. The Lua mod reads the subsystem's value maps (no calls, no writes) and sends live `set`s; the game saves the values in its own ini. DLL to game: not needed; the game's row is the in-game control, and `ow2ds_tool` stays for the rest. |
+| C1. Pak edit with `ESetting` rows | Re-add 209 and 210 or new `ESetting` values to the list. | As C1', and it cannot work: the rows are already listed (S7) and native code drops them; there is no `ESetting` for our own settings. | No. | Through Level A only. |
+| C2. Native hook on the menu build | Find and patch the native row builder (S8 did not find it), from our DLL or a UE4SS C++ mod. | The highest: game-thread native code, unreadable, found again on every patch, untestable off-line. Reveals only the game's two rows. | No; per game and per build. | Through Level A. |
+| C3. Lua-built rows at runtime | From UE4SS Lua: construct OEI setting objects, add them to the subsystem's maps, and append rows to the widget's list, or point `OverrideSettingsList` at a constructed copy. | Many writes to nested struct arrays and maps, the kind that crashed earlier runs; no tag registration from Lua (new tags may be invalid). Patch risk: reflected names only, so moderate. | Partly: the approach, not the code. | As C1'. |
+| C4. Injected UMG widget | Construct our own panel into the settings screen. | As T31 found: no widget class to build from, our own focus and gamepad navigation, writes into the widget tree. | The idea only. | Over the pipe. |
+| C5. Outside the game | `ow2ds_tool config menu` plus Level A. | None new. | Yes, unchanged per game. | Already built. |
 
-- If the rows already show (first row of the Level B table), turn Level A on by default once the IC has tested it.
-- If the native build drops them, only C2 can reveal them. It should go to the IC as its own decision, with the crash history in `docs/lua-mod.md`.
-- C1 and C3 cost more than they give.
+**Recommendation: C1', with C5 kept.** It is the only route that puts our own settings in the game's menu without game writes from Lua or a native hook, and the game does the drawing, gamepad navigation and saving. Its risks are a load failure (removed by deleting one pak) and a rebuild per patch, against C2 and C3, whose failures are crashes in the running game. C5 stays for every setting that is not a row, and for players without the pak.
+
+**Labels.** Rows show `FLocString` text from the game's string tables. "Adaptive Triggers" (6564, 6565) and "Light Bar" (6566, 6567) exist in every language and can label `triggers.enabled` and `lightbar.enabled` at once. The others need strings of our own: either a string table of our own named by `StringTableName`, or additions to the game's table. How OEI string tables are stored and looked up is not yet known.
+
+**What is built (prototype, off and unwired).**
+
+- `ow2ds/menu_rows.lua`: the rows (tag, DLL id, type, range), the `set` line for a value (clamped to the DLL's range, two decimals), and the rule: these rows exist only with our pak, so the first value read is sent and then every change; nothing is sent without the pak. `replay()` gives the lines again for a reconnect or after `ow2ds.ini` is re-read.
+- `game.group_menu_rows(all)`: finds the live (non-default) settings subsystem, reads `RuntimeBoolSettings` and `RuntimeFloatSettings` (reflection-checked, breadcrumbed `menurows.find`, `.name`, `.bools`, `.floats`; each map walk is one step), and returns our tags' values. It calls nothing and writes nothing.
+- The probe: `== settings menu` now also prints how many OEI values it could read, three samples, and our rows (or "none (the menu pak is not installed)"). This answers, before any pak exists, whether UE4SS can read those maps.
+- Tests: `test_menu_rows.lua` (80), `test_probe_settings.lua` (3 more).
+- Not wired: running it needs a `game_menu = false` flag in `config.lua` and a stage in `main.lua` that polls `group_menu_rows()` every 2 seconds after the settle period, sends `observe()`'s lines, and sends `replay()` on reconnect, like stage (f) for Level A. Both files belong to other tickets today; the hook is about ten lines.
+
+**What the IC needs to decide** (tools for the pak, which the ticket's limits leave to the IC):
+
+- How it works now: our settings live outside the game (C5); the Lua half of C1' is built and dormant.
+- What goes wrong without a decision: the pak cannot be built; nothing else is blocked.
+- Options:
+  1. Approve two tools for a pak build on the Mac (nothing installed on the PC or in the game folder): UAssetAPI or UAssetGUI (atenfyr, GitHub; edits cooked UE5 assets with a `.usmap`) and retoc (trumank, GitHub; converts and packs IoStore containers for UE5). Cost: a ticket of tool work, then a pak per patch, scripted.
+  2. Install Unreal Engine 5.4 and build the assets in a stub project with stub classes. Cost: a large install and per-class stubs; more faithful cooking, much slower.
+  3. Stay with C5. Cost: no in-game rows.
+- Recommendation: option 1, starting with one boolean row ("Adaptive Triggers", labelled with string 6564) to prove the pak mounts, the tag registers and the row draws, before the floats and the strings.
 
 ### What only a play session can confirm
 
@@ -214,3 +257,5 @@ It writes nothing. The walk is capped at 400 entries. Tested against fakes in `t
 - Whether the rows show on PC at all, and the probe capture rows above.
 - The ini's rumble value on a fresh PC install (inference 4).
 - That walking the list asset's nested struct arrays works through UE4SS `ForEach`. It is in the probe only, which is off by default and breadcrumbed.
+- That UE4SS can walk the subsystem's `TMap<FGameplayTag, ...>` value maps (`TagName` on the key, `bValue` or `Value` on the value): the probe's "OEI setting values: N readable" line. If N is 0 with the subsystem found, C1' needs another read (the reflected `GetSetting...Value` getters, a call).
+- For C1': that the game mounts a mod pak placed under `Paks`, that a tag ini in it registers our tags, and that a `SubsystemAsset` row of ours draws and saves.

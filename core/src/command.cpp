@@ -41,8 +41,10 @@ bool parse_uint(std::string_view s, unsigned max, unsigned& out) {
     unsigned v = 0;
     for (const char c : s) {
         if (c < '0' || c > '9') return false;
-        v = v * 10 + static_cast<unsigned>(c - '0');
-        if (v > max) return false;  // checked per digit so long inputs cannot overflow
+        const unsigned d = static_cast<unsigned>(c - '0');
+        // Checked before multiplying, otherwise a large max lets the product wrap.
+        if (d > max || v > (max - d) / 10) return false;
+        v = v * 10 + d;
     }
     out = v;
     return true;

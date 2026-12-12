@@ -23,6 +23,9 @@ TEST_CASE("command: hello") {
     CHECK_FALSE(parse_command("hello"));
     CHECK_FALSE(parse_command("hello -1"));
     CHECK_FALSE(parse_command("hello 99999999999999999999"));
+    CHECK_FALSE(parse_command("hello 4294967297"));  // would wrap to 1 in 32-bit arithmetic
+    CHECK(parse_command("hello 2147483647"));
+    CHECK_FALSE(parse_command("hello 2147483648"));
     CHECK_FALSE(parse_command("hello 1 2"));
 }
 

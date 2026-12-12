@@ -4,6 +4,9 @@
 #include "ow2ds/trigger_feel_tuning.h"
 
 #include <algorithm>
+#include <array>
+#include <initializer_list>
+#include <string>
 #include <cmath>
 #include <type_traits>
 #include <variant>
@@ -42,7 +45,47 @@ std::uint8_t end_zone(const TriggerArgs& a) {
     return start_zone(a);
 }
 
+std::string join(std::initializer_list<int> values) {
+    std::string out;
+    for (const int v : values) out += " " + std::to_string(v);
+    return out;
+}
+
+template <std::size_t N>
+std::string join(const std::array<std::uint8_t, N>& values) {
+    std::string out;
+    for (const int v : values) out += " " + std::to_string(v);
+    return out;
+}
+
 }  // namespace
+
+std::string describe_trigger(const TriggerArgs& args) {
+    return std::visit(
+        [](const auto& e) -> std::string {
+            using T = std::decay_t<decltype(e)>;
+            if constexpr (std::is_same_v<T, TriggerOff>) return "off";
+            else if constexpr (std::is_same_v<T, TriggerFeedback>)
+                return "feedback" + join({e.position, e.strength});
+            else if constexpr (std::is_same_v<T, TriggerWeapon>)
+                return "weapon" + join({e.start, e.end, e.strength});
+            else if constexpr (std::is_same_v<T, TriggerVibration>)
+                return "vibration" + join({e.position, e.amplitude, e.frequency});
+            else if constexpr (std::is_same_v<T, TriggerSlope>)
+                return "slope" + join({e.start_position, e.end_position, e.start_strength, e.end_strength});
+            else if constexpr (std::is_same_v<T, TriggerMultiFeedback>)
+                return "multifeedback" + join(e.strengths);
+            else return "multivibration" + join({e.frequency}) + join(e.amplitudes);
+        },
+        args);
+}
+
+std::string describe_feel(const FeelSpec& spec) {
+    static constexpr const char* kNames[] = {"semiautomatic", "automatic", "burst",
+                                             "charge", "burstcharge", "melee"};
+    return kNames[static_cast<int>(spec.mode)] +
+           join({spec.shot_interval_ms, spec.burst_count, spec.charge_ms});
+}
 
 void TriggerProgram::settle(bool down) {
     down_ = down;

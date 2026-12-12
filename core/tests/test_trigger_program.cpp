@@ -287,3 +287,15 @@ TEST_CASE("trigger program: kicks start no lower than zone 1") {
     CHECK(p.output(at(1)) ==
           TriggerArgs{TriggerVibration{feel::kMinVibrationZone, feel::kKickAmplitude, feel::kKickFrequency}});
 }
+
+TEST_CASE("trigger program: descriptions for the log and the tool") {
+    CHECK(describe_trigger(kOff) == "off");
+    CHECK(describe_trigger(kGun) == "weapon 4 6 4");
+    CHECK(describe_trigger(kKick) == "vibration 4 5 40");
+    CHECK(describe_trigger(TriggerFeedback{6, 3}) == "feedback 6 3");
+    CHECK(describe_trigger(TriggerSlope{1, 8, 2, 6}) == "slope 1 8 2 6");
+    CHECK(describe_trigger(TriggerMultiFeedback{}) == "multifeedback 0 0 0 0 0 0 0 0 0 0");
+    CHECK(describe_trigger(TriggerMultiVibration{30, {}}) == "multivibration 30 0 0 0 0 0 0 0 0 0 0");
+    CHECK(describe_feel(spec(FeelMode::BurstCharge, 90, 3, 1200)) == "burstcharge 90 3 1200");
+    CHECK(describe_feel(spec(FeelMode::Automatic, 100)) == "automatic 100 0 0");
+}

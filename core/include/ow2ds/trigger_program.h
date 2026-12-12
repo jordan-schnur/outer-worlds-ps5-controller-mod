@@ -3,6 +3,7 @@
 #include "ow2ds/trigger_args.h"
 
 #include <cstdint>
+#include <string>
 
 namespace ow2ds {
 
@@ -19,6 +20,11 @@ struct FeelSpec {
 
     bool operator==(const FeelSpec&) const = default;
 };
+
+// An effect and a firing description as their pipe lines would spell them,
+// after the side: "weapon 4 6 2", "automatic 100 0 0".
+std::string describe_trigger(const TriggerArgs& args);
+std::string describe_feel(const FeelSpec& spec);
 
 // One trigger's dynamic behaviour: from the game's base effect, the weapon's
 // firing description, the press the game is shown and the clock, which

@@ -448,6 +448,13 @@ bool Runtime::drain(Device& device, double now) {
     for (const auto& e : events) {
         if (e) {
             device.apply(*e, now);
+            if (const auto* f = std::get_if<TriggerFeelCommand>(&*e)) {
+                const char* side = f->side == TriggerSide::Left    ? "left"
+                                   : f->side == TriggerSide::Right ? "right"
+                                                                   : "both";
+                log().write("%s trigger feel: %s", side,
+                            f->spec ? describe_feel(*f->spec).c_str() : "off");
+            }
         } else {
             device.client_disconnected(now);
             log().write("pipe client disconnected; triggers and light bar reset");

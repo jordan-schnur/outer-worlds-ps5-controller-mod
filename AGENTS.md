@@ -4,6 +4,14 @@ A mod that gives The Outer Worlds 2 (PC, Steam) native DualSense support. Read `
 
 Before designing or tuning anything the player feels (adaptive triggers, rumble and haptics, the light bar, the controller speaker), read `docs/dualsense-design-guide.md`. It holds the rules for using those features well, taken from how other games use the controller, and a table of what this game's weapon types and states should do. Follow it, and update it when a playtest teaches us something. The owner's priorities are triggers, rumble, light bar, then speaker, and the speaker only ever plays specific sounds, never a copy of game audio.
 
+## Core tenet: in-game menus
+
+The IC's words (2026-12-12): "the #1 thing I hate about mods is all the stupid tweaking. a Core tenant of our project will be in game menus. Under our own heading."
+
+- Every setting a player is meant to change lives in the game's own Options menu, under our own heading, with correct labels in our own words.
+- External tools, `config.lua` and the DLL's ini are for development and testing. A player is never required to edit or run them.
+- A feature that has no menu row yet is not finished for players.
+
 ## Layout
 
 - `core/`: portable C++20, no Windows headers. Everything testable lives here.
@@ -27,5 +35,5 @@ Before designing or tuning anything the player feels (adaptive triggers, rumble 
   - The exception is the menu pak (`z_OW2DualSense_P.pak`, `.utoc`, `.ucas`). It carries edited copies of two of the game's assets, `CombinedSettingsList` and `DefaultSettings`, plus our own setting assets and tag ini, and ships prebuilt in the free public release by the IC's decision of 2026-12-12 ("We don't want people having to build the stuff themselves. It should be a one click mod install.").
   - It is a release artefact: built by `tools/menu-pak.py` from a fresh extraction, rebuilt after every game patch, put in the zip by `scripts/package.sh`, never committed.
   - Open caution: nobody has checked the publisher's policy on mods that redistribute edited game assets, and distributing it in a paid release (Patreon or otherwise) is not decided. Do not put it behind a paywall until both are settled.
-- Use the terms in `GLOSSARY.md` (and its Avoid lists) in code, docs and anything players read.
+- Use the terms in `GLOSSARY.md` (and its Avoid lists) in code, docs and anything players read. The working title is "Fifth Sense" (see `GLOSSARY.md`); do not rename files, the pipe, settings, tags or the repo after it.
 - Comments say why, not what.

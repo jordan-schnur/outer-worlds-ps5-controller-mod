@@ -32,12 +32,15 @@ core/   portable, unit-tested
   rumble_synth     XInput motor levels -> continuous waveforms for the actuators
   haptics_ring     lock-free frames from the capture thread to the haptics sender, decaying on underrun
   haptics_pattern  the haptics-test pattern
+  wwise_probe      bus name lists, Wwise IDs (FNV-1), settings plausibility, the lock-free bus meter
 win/    Windows only, thin
   hid_transport    find, open, read and write the DualSense
   proxy            the XInput exports and the forwarders to the system DLL
   runtime          the worker thread: discovery, input, state reports, haptics start and fallback
   pipe_server      \\.\pipe\ow2ds
   audio_capture    WASAPI loopback of the game's sound (process, else default endpoint)
+  wwise_api        the game's own Wwise 2021.1 API, from its executable's exports; SEH-guarded calls under MSVC
+  bus_probe        [haptics] wwise_probe: bus metering callbacks, logged levels
   haptics          the haptics senders: Bluetooth 0x32 reports, USB actuator channels
 lua/OW2DualSense/  UE4SS Lua mod
 ```
@@ -82,6 +85,7 @@ All of them are the mod's own; none is a game thread.
 | worker | Discovery, input reports, state reports (0x02/0x31), starting and stopping the haptics sender, the log's status line. |
 | pipe | Serves `\\.\pipe\ow2ds`, posts commands to the worker. |
 | capture | With `[haptics] mode = audio`: captures the game's sound, filters it to 3 kHz haptic frames, pushes them into the ring. |
+| wwise probe | With `[haptics] wwise_probe`, started by the worker the first time a DualSense attaches (with no pad the DLL stays a pass-through), MSVC builds only: waits for the game's Wwise sound engine, registers bus metering callbacks, logs the levels. If the game registered its own metering callback on one of these buses, ours would replace it (Wwise keeps one per bus); whether it does is unverified. Wwise calls its callback on Wwise's own audio thread, where it only copies levels into atomics. |
 | haptics sender | Per connection, in audio mode. Bluetooth: one 0x32 report every 10.667 ms, paced from the performance counter. USB: renders channels 3 and 4 of the pad's audio endpoint (1 and 2 stay silent). Mixes ring frames with the game's synthesized rumble. |
 
 **Who writes to the device.** Two threads write to the HID handle: the worker (state reports) and, over Bluetooth, the haptics sender (0x32 reports). `HidTransport::write` serializes them with a lock, so one write is in flight at a time with the transport's own OVERLAPPED and event. The worker stops the sender, waiting for its thread, before it closes the transport. The process-exit write in `DllMain` is the only other writer, and only once every other thread is gone.
@@ -111,6 +115,8 @@ capture (48 kHz) -> high-pass 25 Hz -> low-pass 150 Hz, 4th order -> decimate to
 **Audio haptics.** In audio mode the state report clears the two emulated-rumble flags (valid_flag0 bits 0 and 1) so the actuators play the stream, and the game's `XInputSetState` levels reach the actuators through the rumble synthesizer instead of the motor bytes. If capture cannot start the stream carries rumble only; if the stream itself fails (ten Bluetooth 0x32 writes refused in a row, or the USB endpoint lost or absent), that connection falls back to classic rumble. The Bluetooth 0x32 format is community-documented (SAxense, DualSenseY-v2), not Sony's. Confirmed on the owner's DualSense over Bluetooth (2026-12-11, `ow2ds_tool haptics-test`): about 497 reports in the 5.3 s run, no write failures, left, right and both felt distinctly and the sweep smooth. That confirms the layout as sent (sequence nibble 0, counter at byte 10) and the 10.667 ms pacing. Process loopback of the game's own process also works there.
 
 **Rumble carriers.** The heavy and light motors are synthesized at 70 and 180 Hz (`rumble_low_hz`, `rumble_high_hz`). Sources disagree: 34-50 and 85-110 Hz, 80 and 200, 60 and 180, 100 and 230 (research section 4 and 7.1), and none measured which pair feels like a DualShock 4. The research's own starting pair is 45 and 100 (section 6.3). We kept ours until there is evidence.
+
+**The game's Wwise.** The executable exports Wwise 2021.1's sound-engine API by decorated C++ name, so `GetProcAddress` on the game's module reaches it with no scanning or hooks (`win/wwise_api.h`). The declarations we use are written from the public 2021.1.5 SDK headers and checked against those manglings. The probe trusts the engine only after checks: every export it calls found, `IsInitialized`, `GetAudioSettings` and `GetSampleRate` sane and agreeing, `GetIDFromString` matching our FNV-1 on every name, and in each callback the metering flags we asked for coming back and the `IAkMetering` vtable lying inside the executable. Any failure turns it off and says why. Under MSVC every engine call and the callback sit behind `__try`/`__except`. mingw-w64's GCC has no SEH, so a mingw build logs the exports and stops there: it registers nothing. The weak point left is `IAkMetering`'s vtable: no export gives the SDK version, so a Wwise that reorders it would pass every check, and only the SEH guard stands between that and a fault.
 
 ## Rules for the DLL
 

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <optional>
+#include <utility>
 #include <string_view>
 
 namespace ow2ds {
@@ -213,6 +214,12 @@ void apply(Config& c, std::string_view section, std::string_view key, std::strin
             if (auto f = parse_float_in(value, 20.0f, 500.0f)) c.haptics_rumble_low_hz = *f;
         } else if (key == "rumble_high_hz") {
             if (auto f = parse_float_in(value, 20.0f, 500.0f)) c.haptics_rumble_high_hz = *f;
+        } else if (key == "wwise_probe") {
+            set_bool(c.haptics_wwise_probe);
+        } else if (key == "wwise_probe_buses") {
+            // Case kept: the log should show the names as written.
+            if (auto names = parse_bus_names(value); !names.empty())
+                c.haptics_wwise_probe_buses = std::move(names);
         } else {
             apply_tuning(c.haptics, key, value);
         }
@@ -400,7 +407,16 @@ std::string default_config_text() {
         "duck_attack_ms = 5\n"
         "duck_release_ms = 150\n"
         "; Fade used by the pipe's haptics pause and resume.\n"
-        "pause_fade_ms = 50\n";
+        "pause_fade_ms = 50\n"
+        ";\n"
+        "; Wwise probe: once the game's sound engine is running, log which of these\n"
+        "; mixer buses exist and, once a second, how loud each one is. It changes\n"
+        "; nothing you feel or hear; turn it off with wwise_probe = off.\n"
+        "wwise_probe = on\n"
+        "wwise_probe_buses = MasterAudioBus, New, SFX, BR, BroadcastRouter, VO, Vox, 2DVOX, "
+        "3DVOX, 2DV, PlayerHeadset, 3DV, Barks, Chatter, Conversation, LoudSpeaker, RDO, "
+        "WorldRadio, Multibands, MusicMB, Verb_wu, Verb, Master Audio Bus, Music, MUS, Weapons, "
+        "Weapon, Impacts, Foley, Ambience, AMB, UI\n";
 }
 
 }  // namespace ow2ds

@@ -159,6 +159,8 @@ The keys below decide which sounds reach the actuators. The defaults let through
 | `[haptics]` | `fatigue_window_s`, `fatigue_attack_s`, `fatigue_release_s` | `10`, `1`, `5` | The fatigue limiter's timing. |
 | `[haptics]` | `duck_db`, `duck_attack_ms`, `duck_release_ms` | `9`, `5`, `150` | While the game's own rumble plays, the sound drops by this much. |
 | `[haptics]` | `pause_fade_ms` | `50` | Fade for the pipe's `haptics pause` and `haptics resume`. |
+| `[haptics]` | `wwise_probe` | `on` | Logs which of the game's Wwise mixer buses exist and how loud each is, once a second for five minutes, then every 30 seconds. It starts once a DualSense is connected, and only in the MSVC build. It changes nothing you feel or hear (it only measures). Diagnostic, for choosing which sounds will drive the haptics. |
+| `[haptics]` | `wwise_probe_buses` | the game's mixer folder names, then common bus names | Comma-separated bus names to try, at most 48. |
 
 To get the T14 behaviour back: `gate = off`, `highpass_hz = 0`, `lowpass_order = 2`, `lowpass_hz = 200`, `gain = 1.0`.
 

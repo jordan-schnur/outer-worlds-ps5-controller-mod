@@ -1,6 +1,7 @@
 #include "runtime.h"
 
 #include "audio_capture.h"
+#include "bus_probe.h"
 #include "haptics.h"
 #include "hid_transport.h"
 #include "log.h"
@@ -84,16 +85,26 @@ const char* pad_name(USHORT product_id) {
 
 }  // namespace
 
-Runtime::Runtime(const Config& config) noexcept : config_(config) { InitializeSRWLock(&lock_); }
+Runtime::Runtime(const Config& config) : config_(config) { InitializeSRWLock(&lock_); }
 
 Runtime* Runtime::start(const Config& config) noexcept {
-    auto* rt = new (std::nothrow) Runtime(config);
-    if (rt == nullptr) return nullptr;
+    // The copies below allocate (the probe's bus list), so a failure must
+    // not escape this noexcept function.
+    Runtime* rt = nullptr;
+    try {
+        rt = new Runtime(config);
+    } catch (...) {
+        return nullptr;
+    }
     rt->exit_event_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     rt->first_discovery_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
     if (config.haptics_mode == HapticsMode::Audio) {
         // Without it the mod still works with classic rumble.
-        rt->haptics_ = new (std::nothrow) HapticsShared(config);
+        // Copies the config too; on failure haptics stay off as before.
+        try {
+            rt->haptics_ = new HapticsShared(config);
+        } catch (...) {
+        }
     }
     HANDLE worker = CreateThread(nullptr, 0, &Runtime::worker_main, rt, 0, nullptr);
     if (worker == nullptr) {
@@ -280,6 +291,10 @@ void Runtime::worker_loop() {
                                 pad_name(info.product_id), connection_name(info.connection),
                                 info.input_length, info.output_length);
                     haptics = start_haptics(device, *transport);
+                    // Only once a pad is here: with none, the DLL must stay a
+                    // pass-through and not touch the game's sound engine.
+                    // Starts once; later attaches do nothing.
+                    start_bus_probe(config_);
                     prepare_exit_report(device, *transport);
                     publish(device);
                     first_report_logged = false;

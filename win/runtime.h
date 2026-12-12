@@ -80,7 +80,7 @@ public:
     void write_exit_report() noexcept;
 
 private:
-    explicit Runtime(const Config& config) noexcept;
+    explicit Runtime(const Config& config);
 
     static DWORD WINAPI worker_main(void* self);
     static DWORD WINAPI pipe_main(void* self);

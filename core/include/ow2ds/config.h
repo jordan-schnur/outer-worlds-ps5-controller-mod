@@ -3,10 +3,12 @@
 #include "ow2ds/actuation.h"
 #include "ow2ds/haptics_tuning.h"
 #include "ow2ds/output_state.h"
+#include "ow2ds/wwise_probe.h"
 
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace ow2ds {
 
@@ -38,6 +40,9 @@ struct Config {
     float haptics_rumble_low_hz = 70.0f;                  // [haptics] rumble_low_hz, 20-500
     float haptics_rumble_high_hz = 180.0f;                // [haptics] rumble_high_hz, 20-500
     HapticsTuning haptics;                                // [haptics] the gate and the rest
+    // On while we find out which of the game's buses exist; it only logs.
+    bool haptics_wwise_probe = true;                      // [haptics] wwise_probe
+    std::vector<std::string> haptics_wwise_probe_buses = default_probe_buses();  // [haptics] wwise_probe_buses
 
     bool operator==(const Config&) const = default;
 };

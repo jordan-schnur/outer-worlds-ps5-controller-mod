@@ -18,7 +18,7 @@ local function run(stubs, opts)
   _G.print = function(s) env.printed[#env.printed + 1] = s end
   for k, v in pairs(stubs) do _G[k] = v or nil end
   if not stubs.LoopAsync and stubs.LoopAsync ~= false then _G.LoopAsync = function(ms, cb) env.loop = cb end end
-  if not stubs.ExecuteInGameThread then _G.ExecuteInGameThread = function(f) f() end end
+  if stubs.ExecuteInGameThread == nil then _G.ExecuteInGameThread = function(f) f() end end
   os.clock = function() return clock_now end
   _G.loadfile = function(p)
     if tostring(p):find("config.lua", 1, true) then
@@ -431,6 +431,56 @@ do
   H.truthy(sent():find("set game.adaptive_triggers no\n", 1, true), "and so is turning it back off")
   H.eq(sent():find("set game.rumble", 1, true), nil, "an unchanged row is never sent")
   H.eq(crumb(), "idle", "breadcrumb idle")
+end
+
+-- T35: the give command. Off by default: nothing registered, nothing looked up.
+do
+  local ITEM = "/Game/Blueprints/WEAP/Class_MR/Tactical/Base/Weapon_MR_Tactical_BASE.Weapon_MR_Tactical_BASE_C"
+  local SCRIPTS = "/Script/Arkansas.Default__Scripts"
+  local function give_world()
+    local w = world()
+    w.registered, w.gave, w.looked = {}, {}, 0
+    local scripts_cls = F.class("Class /Script/Arkansas.Scripts", {}, nil, { "GiveItemToPlayer" })
+    local cdo = F.object({ GiveItemToPlayer = function(self, cls, n) w.gave[#w.gave + 1] = n end }, { path = "Scripts " .. SCRIPTS, cls = scripts_cls })
+    local item = F.object({}, { path = "BlueprintGeneratedClass " .. ITEM, cls = F.class("Class /Script/CoreUObject.Class", {}) })
+    w.ue.StaticFindObject = function(p) w.looked = w.looked + 1; if p == SCRIPTS then return cdo end if p == ITEM then return item end end
+    w.ue.RegisterConsoleCommandHandler = function(name, cb) w.registered[name] = cb end
+    return w
+  end
+  local function replies() local r = {}; return r, { Log = function(_, m) r[#r + 1] = m end } end
+
+  clock_now = 1000
+  local w = give_world()
+  run(w.ue, { config = { glyphs = false }, files = { [DATA_PATH_KEY] = DATA_FILE } })
+  ticks(80, 0.25)
+  H.eq(next(w.registered), nil, "dev_give off: no console command is registered")
+  H.eq(w.looked, 0, "dev_give off: the item library is never looked up")
+
+  clock_now = 1000
+  w = give_world()
+  run(w.ue, { config = { glyphs = false, dev_give = true }, files = { [DATA_PATH_KEY] = DATA_FILE } })
+  H.truthy(w.registered.ow2ds_give, "dev_give on: ow2ds_give is registered")
+  H.eq(w.looked, 0, "registering reads nothing")
+  local out, dev = replies()
+  H.eq(w.registered.ow2ds_give("ow2ds_give tactical_rifle", { "tactical_rifle" }, dev), true, "the handler claims the command")
+  H.eq(#w.gave, 0, "before the world has settled nothing is given")
+  ticks(80, 0.25)
+  w.registered.ow2ds_give("ow2ds_give tactical_rifle 2", { "tactical_rifle", "2" }, dev)
+  H.eq(#w.gave, 1, "once the world is ready the item is given"); H.eq(w.gave[1], 2, "with the count")
+  w.registered.ow2ds_give("ow2ds_give nonsense", { "nonsense" }, dev)
+  H.eq(#w.gave, 1, "an unknown name gives nothing"); H.truthy(#out >= 2, "the console is told")
+  H.eq(crumb(), "idle", "breadcrumb idle after a give")
+
+  -- without a game-thread hop the command is not offered at all, rather than run on an unknown thread
+  clock_now = 1000
+  w = give_world(); w.ue.ExecuteInGameThread = false
+  run({ FindFirstOf = w.ue.FindFirstOf, FindAllOf = w.ue.FindAllOf, StaticFindObject = w.ue.StaticFindObject, LoopAsync = function(ms, cb) env.loop = cb end,
+    RegisterConsoleCommandHandler = w.ue.RegisterConsoleCommandHandler, ExecuteInGameThread = false }, { config = { glyphs = false, dev_give = true }, files = { [DATA_PATH_KEY] = DATA_FILE } })
+  ticks(80, 0.25)
+  H.eq(w.registered.ow2ds_give, nil, "no ExecuteInGameThread: the command is not registered")
+  H.eq(#w.gave, 0, "and nothing is given")
+  local warned = false; for _, l in ipairs(env.printed) do if l:find("not registered", 1, true) then warned = true end end
+  H.truthy(warned, "the log says why")
 end
 
 io.open, _G.print, os.clock, _G.loadfile = real_open, real_print, real_clock, real_loadfile

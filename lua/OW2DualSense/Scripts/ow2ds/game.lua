@@ -734,6 +734,35 @@ function M.new(env)
     return false, why or "write step was skipped or failed"
   end
 
+  -- The one call that changes the game's state, for the dev_give command (give.lua). Narrow like set():
+  -- one library function from names.give, called on that library's default object, with a class object
+  -- the caller's allowlist named and a count of 1-99. Every lookup is its own breadcrumb step; the call
+  -- is "give.call". Returns true, or false and a reason.
+  local MAX_GIVE_COUNT = 99
+  function self.give(path, count)
+    if type(path) ~= "string" or not path:find("^/Game/[%w_/]+%.[%w_]+_C$") then return false, "not a class path" end
+    if type(count) ~= "number" or count ~= math.floor(count) or count < 1 or count > MAX_GIVE_COUNT then return false, "count must be a whole number from 1 to " .. MAX_GIVE_COUNT end
+    local lib = self.static_find("give.cdo", names.paths.scripts_library)
+    if lib == nil or not M.is_real(lib) then return false, "the item library object was not found" end
+    local cls = self.static_find("give.class", path)
+    if cls == nil and type(ue.LoadAsset) == "function" then
+      acc("give.load", path, function() ue.LoadAsset(path) end)
+      cls = self.static_find("give.class", path)
+    end
+    if cls == nil then return false, "class not loaded" end
+    local result, why = acc("give.call", path, function()
+      if not raw_valid(lib) or not raw_valid(cls) or not M.is_real(cls) then return false, "object is not valid" end
+      local full = text(lib:GetFullName()) or ""
+      if not full:find("Default__" .. names.give.library, 1, true) then return false, "not the library's default object" end
+      local r = reflect(lib)
+      if r == nil or not r.fns[names.give.fn] then return false, names.give.fn .. " is not in the library's reflected function list" end
+      lib[names.give.fn](lib, cls, count)
+      return true
+    end)
+    if result == true then return true end
+    return false, why or "give step was skipped or failed"
+  end
+
   -- Probe support ---------------------------------------------------------------------------
 
   function self.set_trace(t) trace = t end

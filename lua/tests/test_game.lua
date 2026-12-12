@@ -681,4 +681,80 @@ do
   H.eq(s.weapon.feel.interval, 0, "another fire mode does not inherit the last value")
 end
 
+-- 20. give: the one guarded call into the game's item library (T35) ----------------------------------------
+do
+  local ITEM = "/Game/Blueprints/WEAP/Class_MR/Tactical/Base/Weapon_MR_Tactical_BASE.Weapon_MR_Tactical_BASE_C"
+  local SCRIPTS = "/Script/Arkansas.Default__Scripts"
+  local scripts_cls = F.class("Class /Script/Arkansas.Scripts", {}, nil, { "GiveItemToPlayer", "GiveLootToPlayer" })
+  local function give_world(o)
+    o = o or {}
+    local gw = { calls = {}, loads = 0, looked = {} }
+    local cdo = F.object({ GiveItemToPlayer = function(self, cls, n) gw.calls[#gw.calls + 1] = { cls, n } end },
+      { path = "Scripts " .. SCRIPTS, cls = o.cdo_cls or scripts_cls, invalid = o.cdo_invalid })
+    local item = F.object({}, { path = "BlueprintGeneratedClass " .. ITEM, cls = F.class("Class /Script/CoreUObject.Class", {}) })
+    gw.item, gw.cdo = item, cdo
+    local loaded = o.preloaded ~= false
+    gw.ue = {
+      StaticFindObject = function(p)
+        gw.looked[#gw.looked + 1] = p
+        if p == SCRIPTS then if o.no_cdo then return nil end return o.cdo_placeholder and F.placeholder() or cdo end
+        if p == ITEM and loaded then return o.item_placeholder and F.placeholder() or item end
+      end,
+    }
+    if not o.no_load then gw.ue.LoadAsset = function(p) gw.loads = gw.loads + 1; if p == ITEM then loaded = true end end end
+    return gw
+  end
+  local function ids_of(pred) local n = 0; for _, id in ipairs(crumb_ids()) do if pred(id) then n = n + 1 end end return n end
+  local function first_index(id) for i, c in ipairs(crumb_ids()) do if c == id then return i end end end
+
+  local gw = give_world()
+  local g = make(gw)
+  local ok, why = g.give(ITEM, 2)
+  H.eq(ok, true, "give succeeds on a loaded class"); H.eq(#gw.calls, 1, "exactly one call"); H.eq(gw.calls[1][1], gw.item, "the class object is the argument"); H.eq(gw.calls[1][2], 2, "count passed")
+  H.truthy(first_index("give.cdo") and first_index("give.class") and first_index("give.call"), "breadcrumbs for each give step")
+  H.truthy(first_index("give.cdo") < first_index("give.call"), "the lookups are crumbed before the call")
+  H.eq(gw.loads, 0, "a loaded class is not loaded again")
+
+  -- the class is not loaded yet: load it, then look it up again
+  gw = give_world{ preloaded = false }; g = make(gw)
+  ok = g.give(ITEM, 1)
+  H.eq(ok, true, "an unloaded class is loaded then given"); H.eq(gw.loads, 1, "LoadAsset called once"); H.truthy(first_index("give.load"), "the load has its own breadcrumb")
+  gw = give_world{ preloaded = false, no_load = true }; g = make(gw)
+  ok, why = g.give(ITEM, 1)
+  H.eq(ok, false, "no LoadAsset and not loaded: refused"); H.truthy(why and why:find("not loaded", 1, true), "reason says not loaded"); H.eq(#gw.calls, 0, "no call")
+  gw = give_world{ preloaded = false }; gw.ue.LoadAsset = function() gw.loads = gw.loads + 1 end; g = make(gw)
+  ok, why = g.give(ITEM, 1)
+  H.eq(ok, false, "a load that does not produce the class is refused"); H.eq(#gw.calls, 0, "no call after a failed load")
+
+  -- refusals, each with no call
+  local function refused(label, o, path, count, deny)
+    local w2 = give_world(o); local g2 = make(w2, deny)
+    local ok2, why2 = g2.give(path or ITEM, count or 1)
+    H.eq(ok2, false, label); H.eq(#w2.calls, 0, label .. ": no call"); H.truthy(why2, label .. ": a reason")
+  end
+  refused("library object missing", { no_cdo = true })
+  refused("library object is the placeholder", { cdo_placeholder = true })
+  refused("library object invalid", { cdo_invalid = true })
+  refused("function not in the reflected list", { cdo_cls = F.class("Class /Script/Arkansas.Scripts", {}, nil, { "GiveLootToPlayer" }) })
+  refused("class is the placeholder", { item_placeholder = true })
+  refused("count 0", nil, nil, 0)
+  refused("count 100", nil, nil, 100)
+  refused("fractional count", nil, nil, 1.5)
+  refused("non-number count", nil, nil, "2")
+  refused("path not a class path", nil, "/Game/Blueprints/Foo.Foo")
+  refused("path is not a string", nil, 7)
+  refused("denylisted step", nil, nil, nil, "give.call\n")
+  w = give_world(); g = make(w, "give.cdo\n"); g.give(ITEM, 1)
+  H.eq(#w.looked, 0, "a denylisted lookup step touches nothing")
+  -- a bad argument is refused before any lookup
+  w = give_world(); g = make(w); g.give(ITEM, 0)
+  H.eq(#w.looked, 0, "bad count: nothing looked up")
+  -- a Lua error inside the call is caught and reported
+  w = give_world(); w.cdo.GiveItemToPlayer = nil
+  local raiser = F.object({ GiveItemToPlayer = function() error("boom") end }, { path = "Scripts " .. SCRIPTS, cls = scripts_cls })
+  w.ue.StaticFindObject = function(p) if p == SCRIPTS then return raiser end if p == ITEM then return w.item end end
+  g = make(w); ok, why = g.give(ITEM, 1)
+  H.eq(ok, false, "an error in the call is a refusal, not a raise")
+end
+
 H.done("game")

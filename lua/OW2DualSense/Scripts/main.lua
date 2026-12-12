@@ -37,12 +37,26 @@ local function start()
   local bc = require("ow2ds.breadcrumb").new{ dir = report_dir, log = L }
   bc:start()
 
-  local state = require("ow2ds.state").new{ default_lightbar = cfg.default_lightbar, block_feel = cfg.block_feel }
+  -- The signal trace: every read result when it changes, and what observed features would have sent.
+  local signal
+  if cfg.trace then
+    local trace_mod = require("ow2ds.trace")
+    local function exists(p) local f = io.open(p, "r"); if f then f:close(); return true end return false end
+    local path = logic.numbered_path(report_dir .. "ow2ds_trace", ".txt", exists)
+    signal = trace_mod.new{ open = function(...) return io.open(...) end, path = path, now = os.clock,
+      wall = trace_mod.wall_clock(os.time, os.clock, os.date) }
+    if signal.on then L.info("trace: writing " .. path) else L.warn("trace: cannot write " .. path .. "; no trace this run"); signal = nil end
+  end
+
+  local state_opts = { default_lightbar = cfg.default_lightbar, block_feel = cfg.block_feel }
+  local state = require("ow2ds.state").new(state_opts)
+  -- Features set to "observe" make their reads and send nothing; the observer says what they would have sent.
+  local observer = require("ow2ds.observe").new{ modes = cfg, state_opts = state_opts }
   local mirror = require("ow2ds.game_settings").new()
   local poller_mod = require("ow2ds.poller")
   local poller = poller_mod.new()
   local game = require("ow2ds.game").new{ ue = ue, log = L, bc = bc, clock = os.clock, trigger_feel = cfg.trigger_feel, rechamber = cfg.rechamber, beam_continuous = cfg.beam_continuous,
-    lightbar_poison = cfg.lightbar_poison, lightbar_medkit = cfg.lightbar_medkit }
+    lightbar_poison = cfg.lightbar_poison, lightbar_medkit = cfg.lightbar_medkit, signal = signal }
   local tabledump = require("ow2ds.tabledump")
 
   local pipe
@@ -194,6 +208,8 @@ local function start()
   local KEEPALIVE_SECONDS = 2
   local busy = false
   local last_pc_id
+  -- Marker presses waiting for the poll: the key handler only counts them.
+  local marks_pending = 0
 
   local function merge(into, from) if type(from) == "table" then for k, v in pairs(from) do into[k] = v end end end
 
@@ -252,10 +268,22 @@ local function start()
       end
       bc:idle()
 
-      for _, ev in ipairs(poller:events(snap)) do
+      if marks_pending > 0 then
+        for _ = 1, marks_pending do
+          local n = signal and signal:mark()
+          if n then L.info("trace: MARK " .. n) end
+        end
+        marks_pending = 0
+      end
+
+      for _, ev in ipairs(poller:events(observer:split(snap))) do
         local hold, level = poller_mod.describe_hold(ev)
         if hold then L[level](hold) end
         for _, line in ipairs(state:handle(ev)) do pipe:send(line) end
+      end
+      for _, m in ipairs(observer:step(snap, state)) do
+        L.info("observe: " .. m)
+        if signal then signal:note("WOULD", "observe", m) end
       end
 
       if watch and not watch.fired then
@@ -309,6 +337,9 @@ local function start()
       probe.run(probe_base, "F8")
     end)
   end
+  if signal then
+    bind_key(cfg.trace_mark_key, "trace: press " .. cfg.trace_mark_key .. " to write a MARK into the trace", function() marks_pending = marks_pending + 1 end)
+  end
   if cfg.glyphs and glyphs then bind_key("F7", "glyphs: press F7 to restore the Xbox icons (again to swap)", function() glyphs.toggle(report_dir) end) end
 
   -- Developer command. Not built at all unless dev_give is on. It runs only when the player types it, hops to the
@@ -334,8 +365,9 @@ local function start()
     end
   end
 
-  L.info(("started (data=%s triggers=%s trigger_feel=%s release=%s lightbar=%s pause=%s rechamber=%s block_feel=%s glyphs=%s game_settings=%s probe=%s); stages activate 5 s apart; the glyph swap starts at once"):format(
-    tostring(cfg.data), tostring(cfg.triggers), tostring(cfg.trigger_feel), tostring(cfg.release), tostring(cfg.lightbar), tostring(cfg.pause), tostring(cfg.rechamber), tostring(cfg.block_feel), tostring(cfg.glyphs), tostring(cfg.game_settings), tostring(cfg.probe)))
+  L.info(("started (data=%s triggers=%s trigger_feel=%s release=%s lightbar=%s pause=%s rechamber=%s block_feel=%s glyphs=%s game_settings=%s probe=%s lightbar_poison=%s lightbar_medkit=%s trace=%s); stages activate 5 s apart; the glyph swap starts at once"):format(
+    tostring(cfg.data), tostring(cfg.triggers), tostring(cfg.trigger_feel), tostring(cfg.release), tostring(cfg.lightbar), tostring(cfg.pause), tostring(cfg.rechamber), tostring(cfg.block_feel), tostring(cfg.glyphs), tostring(cfg.game_settings), tostring(cfg.probe),
+    tostring(cfg.lightbar_poison), tostring(cfg.lightbar_medkit), tostring(cfg.trace)))
 end
 
 local ok, err = pcall(start)

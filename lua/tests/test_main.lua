@@ -268,6 +268,51 @@ do
   H.truthy(said, "its end is logged too")
 end
 
+-- 4c2. T39: pause = "observe" reads the flags and sends nothing; trace = true records the reads, what observe
+-- would have sent, and a MARK when the marker key is pressed (the key only sets a flag; the poll writes it)
+do
+  clock_now = 1000
+  local w = world()
+  local anim_cls = F.class("Class /Script/Arkansas.FPVAnimInstance", { { "bIsInConversation", "BoolProperty" }, { "bIsInPlayerConversation", "BoolProperty" }, { "bIsInTerminalConversation", "BoolProperty" } })
+  local skel_cls = F.class("Class /Script/Engine.SkeletalMeshComponent", { { "AnimScriptInstance", "ObjectProperty" } })
+  local equip_cls = F.class("Class /Script/Arkansas.EquipmentComponent", { { "EquippedWeapon", "ObjectProperty" } }, nil, { "IsUsingNRayScanner", "IsGadgetActivated" })
+  local pawn_cls = F.class("Class /Game/Pawn.Pawn_C", { { "EquipmentComponent", "ObjectProperty" }, { "FPVMesh", "ObjectProperty" }, { "Mesh", "ObjectProperty" } })
+  local pc_cls = F.class("Class /Game/PC.PC_C", { { "Pawn", "ObjectProperty" } })
+  local anim_data = setmetatable({}, { __index = function(_, k) if k == "bIsInPlayerConversation" then return w.pconv == true end end })
+  local anim = F.object(anim_data, { path = "ARK_P1P_AnimBP_C /a", cls = anim_cls })
+  local fpv = F.object({ AnimScriptInstance = anim }, { path = "FPVMesh /f", cls = skel_cls })
+  local pawn = F.object({ EquipmentComponent = F.object({ EquippedWeapon = w.weapon }, { path = "Eq /e", cls = equip_cls }), FPVMesh = fpv }, { path = "Pawn /p", cls = pawn_cls })
+  w.pc = F.object({ Pawn = pawn }, { path = "IndianaPlayerController_BP_C /Game/Maps/L.L:PersistentLevel.PC_1", cls = pc_cls })
+  local binds = {}
+  local stubs = {}
+  for k, v in pairs(w.ue) do stubs[k] = v end
+  stubs.Key = { F6 = 117, F7 = 118, F8 = 119 }
+  stubs.RegisterKeyBind = function(key, cb) binds[key] = cb end
+  run(stubs, { config = { probe = false, glyphs = false, pause = "observe", trace = true }, files = { [DATA_PATH_KEY] = DATA_FILE } })
+  local function trace_text() for p, t in pairs(env.files) do if p:find("ow2ds_trace_1.txt", 1, true) then return t end end return nil end
+  H.truthy(trace_text(), "trace = true writes ow2ds_trace_1.txt beside the reports")
+  ticks(160, 0.25)
+  H.truthy(table.concat(env.written, ""):find("trigger right weapon 4 6 6\n", 1, true), "playing: the trigger is armed")
+  local n = #env.written
+  w.pconv = true; ticks(12, 0.25)
+  local got = table.concat(env.written, "", n + 1)
+  H.eq(got:find("trigger right off\n", 1, true), nil, "observe: a conversation sends nothing")
+  H.eq(got:find("haptics pause\n", 1, true), nil, "nor a haptics pause")
+  local said = function(s) for _, m in ipairs(env.printed) do if m:find(s, 1, true) then return true end end return false end
+  H.truthy(said("info: observe: hold starts: pause"), "the log says the pause would start")
+  H.truthy(said("info: observe: would send: trigger right off"), "and what it would send")
+  local t = trace_text()
+  H.truthy(t:find("\tV\tpause.pconv\tbIsInPlayerConversation\tfalse\ttrue\n", 1, true), "the trace has the flag's change")
+  H.truthy(t:find("\tWOULD\tobserve\twould send: trigger right off\n", 1, true), "and the line observe held back")
+  H.truthy(binds[117], "the marker key is bound (F6)")
+  local before = #trace_text()
+  binds[117]()
+  H.eq(#trace_text(), before, "the key handler writes nothing itself")
+  ticks(1, 0.25)
+  H.truthy(trace_text():find("\tMARK\t1\n", 1, true), "the next poll writes MARK 1")
+  H.truthy(said("info: trace: MARK 1"), "and logs it")
+end
+
 -- 4d. a slow rechamber releases the fire trigger within a poll, and the click returns when the cycle ends
 do
   clock_now = 1000

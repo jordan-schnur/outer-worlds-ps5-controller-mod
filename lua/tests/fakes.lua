@@ -33,6 +33,7 @@ function F.object(data, opts)
       if k == "IsValid" then return function() return not opts.invalid end end
       if k == "GetClass" then return function() return opts.cls end end
       if k == "GetFullName" then return function() return opts.path end end
+      if k == "GetFName" then return function() return { ToString = function() return (opts.path or ""):match("([^.:/ ]+)$") end } end end
       if data[k] ~= nil then return data[k] end
       return F.placeholder()
     end,

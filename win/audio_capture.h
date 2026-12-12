@@ -2,6 +2,8 @@
 
 #include "haptics.h"
 
+#include "ow2ds/bus_drive.h"
+
 #include <functional>
 #include <memory>
 #include <string>
@@ -34,6 +36,8 @@ private:
     static DWORD WINAPI thread_main(void* self);
     void run();
     void capture(CaptureStream& s, const char* name, bool verbose);
+    // [haptics] drive = buses: the bus share gain on one block of output.
+    void apply_drive(BusShareGain& gain, bool& was_live, std::span<StereoFrame> out);
 
     HapticsShared& shared_;
     HapticsSource source_;

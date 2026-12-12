@@ -66,7 +66,9 @@ TEST_CASE("settings: the existing keys keep their names") {
           "haptics.beat_suppression", "haptics.fatigue_threshold", "haptics.fatigue_db",
           "haptics.fatigue_window_s", "haptics.fatigue_attack_s", "haptics.fatigue_release_s",
           "haptics.duck_db", "haptics.duck_attack_ms", "haptics.duck_release_ms",
-          "haptics.pause_fade_ms", "haptics.wwise_probe", "haptics.wwise_probe_buses"}) {
+          "haptics.pause_fade_ms", "haptics.wwise_probe", "haptics.wwise_probe_buses",
+          "haptics.drive", "haptics.drive_buses", "haptics.drive_share_floor",
+          "haptics.drive_share_full", "haptics.drive_attack_ms", "haptics.drive_release_ms"}) {
         CHECK_MESSAGE(find_setting(id) != nullptr, id);
     }
 }

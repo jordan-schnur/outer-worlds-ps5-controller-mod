@@ -74,6 +74,16 @@ public:
     bool trust_status(double now);
 
     bool active() const noexcept { return phase_ != Phase::Idle; }
+    // Edges into Firing (a press while armed) and out of it (the release),
+    // counted, with the time of the latest of each: the shot kick
+    // (shot_kick.h) reads them once per worker tick, so an edge between two
+    // ticks is not lost.
+    std::uint32_t presses() const noexcept { return presses_; }
+    std::uint32_t releases() const noexcept { return releases_; }
+    double pressed_at() const noexcept { return pressed_at_; }
+    double released_at() const noexcept { return released_at_; }
+    const FeelSpec& feel() const noexcept { return spec_; }
+    bool has_feel() const noexcept { return has_feel_; }
     Phase phase() const noexcept { return phase_; }
     const TriggerArgs& base() const noexcept { return base_; }
 
@@ -101,6 +111,10 @@ private:
     Phase phase_ = Phase::Idle;
     bool down_ = false;
     double since_ = 0.0;  // when Firing or Released began
+    std::uint32_t presses_ = 0;
+    std::uint32_t releases_ = 0;
+    double pressed_at_ = 0.0;
+    double released_at_ = 0.0;
 };
 
 }  // namespace ow2ds

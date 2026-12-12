@@ -98,10 +98,17 @@ bool wwise_settings_plausible(std::uint32_t samples_per_frame, std::uint32_t set
 
 void BusMeter::record(const float* peak, const float* rms, unsigned channels) noexcept {
     callbacks_.fetch_add(1, std::memory_order_relaxed);
-    if (channels == 0 || channels > kMaxMeterChannels) return;
+    const bool usable = channels != 0 && channels <= kMaxMeterChannels;
+    const float rms_now = usable ? loudest(rms, channels) : 0.0f;
+    const float peak_now = usable ? loudest(peak, channels) : 0.0f;
+    latest_rms_.store(rms_now, std::memory_order_relaxed);
+    latest_peak_.store(peak_now, std::memory_order_relaxed);
+    // After the level, so a reader that sees the new count sees its level.
+    frames_.fetch_add(1, std::memory_order_release);
+    if (!usable) return;
     channels_.store(channels, std::memory_order_relaxed);
-    store_max(peak_, loudest(peak, channels));
-    store_max(rms_, loudest(rms, channels));
+    store_max(peak_, peak_now);
+    store_max(rms_, rms_now);
 }
 
 BusMeter::Reading BusMeter::take() noexcept {

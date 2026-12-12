@@ -2,6 +2,8 @@
 
 A mod that gives The Outer Worlds 2 (PC, Steam) native DualSense support. Read `docs/architecture.md` before changing anything; it fixes the module boundaries and the pipe protocol.
 
+Before designing or tuning anything the player feels (adaptive triggers, rumble and haptics, the light bar, the controller speaker), read `docs/dualsense-design-guide.md`. It holds the rules for using those features well, taken from how other games use the controller, and a table of what this game's weapon types and states should do. Follow it, and update it when a playtest teaches us something. The owner's priorities are triggers, rumble, light bar, then speaker, and the speaker only ever plays specific sounds, never a copy of game audio.
+
 ## Layout
 
 - `core/`: portable C++20, no Windows headers. Everything testable lives here.
@@ -11,6 +13,8 @@ A mod that gives The Outer Worlds 2 (PC, Steam) native DualSense support. Read `
 - `win/`: the Windows-only layer (HID, the `xinput1_4.dll` proxy, the pipe server). Kept thin; logic belongs in `core/`.
 - `lua/OW2DualSense/`: the UE4SS Lua mod. Pure logic sits in modules that plain `lua` can test from `lua/tests/test_*.lua`.
 - `docs/game-recon.md`: names found in the game's executable and paks.
+- `docs/dualsense-design-guide.md`: how the controller features should feel, and why.
+- `docs/lua-mod.md`: what the Lua mod has confirmed in the running game and what is still a guess.
 
 ## Rules
 

@@ -94,6 +94,12 @@ public:
     const std::optional<ReportInfo>& last_failure() const noexcept { return last_failure_; }
 
     void apply(const Command& command, double now);
+    // Applies changed settings at once (docs/install.md says which are live):
+    // trigger effects are re-scaled from what the client last asked for, the
+    // light bar re-presented, a new [haptics] gain replaces a pipe `haptics
+    // gain`. Settings that need a restart are stored but change nothing here.
+    void set_config(const Config& config, double now);
+    const Config& config() const noexcept { return config_; }
     // request_time is when the game asked, so a queued request ages correctly
     // against Config::rumble_timeout_seconds (0: the rumble holds until
     // changed, as XInput's does).
@@ -109,6 +115,11 @@ public:
     // From the pipe: whether the audio-derived haptics are paused, and the
     // live strength that replaces [haptics] gain once one has been sent.
     bool haptics_paused() const noexcept { return haptics_paused_; }
+    // Paused, or switched off by [general] effects or the game's own
+    // vibration setting: the audio haptics should play silence.
+    bool haptics_silenced() const noexcept {
+        return haptics_paused_ || !config_.effects || !config_.game_rumble;
+    }
     std::optional<float> haptics_gain_override() const noexcept { return haptics_gain_; }
 
     // The game's rumble after the timeout, whichever way it is delivered.
@@ -143,12 +154,24 @@ private:
     // Rebuilds state_ from raw_ through the actuation rules; true on change.
     bool refresh_state();
     void set_trigger_args(bool left, bool right, const TriggerArgs& args);
+    // Re-derives the effect each side plays from what the client asked for
+    // and the current settings.
+    void refresh_triggers(bool left, bool right);
+    Rgb resting_color() const;
+    // What the light bar shows for a colour: off, dimmed or as is.
+    Rgb present(Rgb color) const;
 
     ControllerState raw_;
     ControllerState state_;
     // The effect each trigger carries, kept to rebuild the actuation on attach.
     TriggerArgs left_args_ = TriggerOff{};
     TriggerArgs right_args_ = TriggerOff{};
+    // What the client asked for, before scaling, so a settings change can
+    // re-derive the effect.
+    TriggerArgs left_requested_ = TriggerOff{};
+    TriggerArgs right_requested_ = TriggerOff{};
+    // From `lightbar resting`.
+    std::optional<Rgb> game_resting_;
     Actuation left_actuation_;
     Actuation right_actuation_;
     std::uint32_t packet_ = 0;

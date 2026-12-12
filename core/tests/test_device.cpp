@@ -729,3 +729,146 @@ TEST_CASE("device actuation: travel summary is available once a pull has been se
     REQUIRE(right.has_value());
     CHECK(right->by_status[1].min == 121);
 }
+
+// Live settings (set_config): every change applies to what the pad shows now.
+
+TEST_CASE("device settings: a new strength re-applies the current trigger effect") {
+    Device d(test_config());
+    d.apply(TriggerCommand{TriggerSide::Right, TriggerWeapon{2, 5, 8}}, 0.0);
+    CHECK(d.output_at(0.0).right_trigger == *encode_trigger(TriggerWeapon{2, 5, 8}));
+    Config c = test_config();
+    c.trigger_strength_scale = 0.5f;
+    d.set_config(c, 1.0);
+    CHECK(d.output_at(1.0).right_trigger == *encode_trigger(scale_trigger(TriggerWeapon{2, 5, 8}, 0.5f)));
+    CHECK(d.output_at(1.0).left_trigger == trigger_off());
+}
+
+TEST_CASE("device settings: resistance and vibration scale separately") {
+    Config c = test_config();
+    c.trigger_resistance_scale = 0.5f;
+    c.trigger_vibration_scale = 0.25f;
+    c.trigger_strength_scale = 0.5f;
+    Device d(c);
+    d.apply(TriggerCommand{TriggerSide::Right, TriggerWeapon{2, 5, 8}}, 0.0);
+    d.apply(TriggerCommand{TriggerSide::Left, TriggerVibration{2, 8, 40}}, 0.0);
+    CHECK(d.output_at(0.0).right_trigger == *encode_trigger(scale_trigger(TriggerWeapon{2, 5, 8}, 0.25f)));
+    CHECK(d.output_at(0.0).left_trigger == *encode_trigger(scale_trigger(TriggerVibration{2, 8, 40}, 0.125f)));
+}
+
+TEST_CASE("device settings: the effects switch and the game's toggles release the triggers") {
+    for (int which = 0; which < 3; ++which) {
+        Config c = test_config();
+        Device d(c);
+        d.apply(TriggerCommand{TriggerSide::Both, TriggerWeapon{2, 5, 8}}, 0.0);
+        d.set_rumble(Rumble{200, 100}, 0.0);
+        if (which == 0) c.effects = false;
+        if (which == 1) c.game_triggers = false;
+        if (which == 2) c.triggers_enabled = false;
+        d.set_config(c, 1.0);
+        CHECK(d.output_at(1.0).right_trigger == trigger_off());
+        CHECK(d.output_at(1.0).left_trigger == trigger_off());
+        // With no effect felt, the game must see the raw trigger.
+        CHECK(d.right_method() == ActuationMethod::Passthrough);
+        CHECK((d.effective_rumble(1.0).low == 0) == (which == 0));
+        CHECK(d.haptics_silenced() == (which == 0));
+        d.set_config(test_config(), 2.0);
+        CHECK(d.output_at(2.0).right_trigger == *encode_trigger(TriggerWeapon{2, 5, 8}));
+        CHECK(d.effective_rumble(2.0).low == 200);
+        CHECK_FALSE(d.haptics_silenced());
+    }
+}
+
+TEST_CASE("device settings: the game's rumble toggle silences rumble and haptics") {
+    Config c = test_config();
+    c.game_rumble = false;
+    Device d(c);
+    d.set_rumble(Rumble{200, 100}, 0.0);
+    CHECK(d.effective_rumble(0.0).low == 0);
+    CHECK(d.effective_rumble(0.0).high == 0);
+    CHECK(d.haptics_silenced());
+}
+
+TEST_CASE("device settings: light bar off, brightness and the game's toggle") {
+    Config c = test_config();
+    c.lightbar_color = Rgb{200, 100, 51};
+    Device d(c);
+    c.lightbar_brightness = 0.5f;
+    d.set_config(c, 0.0);
+    CHECK(d.output_at(0.0).lightbar == Rgb{100, 50, 26});
+    d.apply(LightbarSolid{Rgb{255, 255, 255}}, 0.0);
+    CHECK(d.output_at(0.0).lightbar == Rgb{128, 128, 128});
+    c.lightbar_enabled = false;
+    d.set_config(c, 0.0);
+    CHECK(d.output_at(0.0).lightbar == Rgb{0, 0, 0});
+    c.lightbar_enabled = true;
+    c.game_lightbar = false;
+    d.set_config(c, 0.0);
+    CHECK(d.output_at(0.0).lightbar == Rgb{0, 0, 0});
+    // The player LEDs are not the light bar.
+    CHECK(d.output_at(0.0).player_leds == c.player_leds);
+}
+
+TEST_CASE("device settings: flashing off holds cycles and rainbows still") {
+    Config c = test_config();
+    c.lightbar_flashing = false;
+    Device d(c);
+    d.apply(LightbarCycle{Rgb{255, 0, 0}, Rgb{0, 0, 255}, 2.0f}, 10.0);
+    CHECK(d.output_at(10.0).lightbar == Rgb{255, 0, 0});
+    CHECK(d.output_at(11.0).lightbar == Rgb{255, 0, 0});
+    d.apply(LightbarRainbow{1.0f}, 12.0);
+    CHECK(d.output_at(12.3).lightbar == c.lightbar_color);
+    c.lightbar_flashing = true;
+    d.set_config(c, 13.0);
+    CHECK_FALSE(d.output_at(12.3).lightbar == c.lightbar_color);
+}
+
+TEST_CASE("device settings: the resting colour follows the game unless custom") {
+    Config c = test_config();
+    Device d(c);
+    d.apply(LightbarResting{Rgb{1, 2, 3}}, 0.0);
+    CHECK(d.output_at(0.0).lightbar == Rgb{1, 2, 3});
+    d.apply(LightbarSolid{Rgb{9, 9, 9}}, 0.0);
+    CHECK(d.output_at(0.0).lightbar == Rgb{9, 9, 9});
+    d.apply(LightbarReset{}, 1.0);
+    CHECK(d.output_at(1.0).lightbar == Rgb{1, 2, 3});
+    c.lightbar_resting_custom = true;
+    d.set_config(c, 2.0);
+    CHECK(d.output_at(2.0).lightbar == c.lightbar_color);
+    c.lightbar_color = Rgb{4, 5, 6};
+    d.set_config(c, 3.0);
+    CHECK(d.output_at(3.0).lightbar == Rgb{4, 5, 6});
+    // A state showing is not disturbed by a new resting colour.
+    d.apply(LightbarSolid{Rgb{9, 9, 9}}, 4.0);
+    c.lightbar_color = Rgb{7, 7, 7};
+    d.set_config(c, 4.0);
+    CHECK(d.output_at(4.0).lightbar == Rgb{9, 9, 9});
+}
+
+TEST_CASE("device settings: player LEDs, rumble timeout and haptics gain apply live") {
+    Config c = test_config();
+    Device d(c);
+    d.apply(HapticsGainCommand{80}, 0.0);
+    REQUIRE(d.haptics_gain_override());
+    c.player_leds = 0x1F;
+    c.rumble_timeout_seconds = 1.0f;
+    d.set_config(c, 0.0);
+    CHECK(d.output_at(0.0).player_leds == 0x1F);
+    CHECK(d.haptics_gain_override());  // gain unchanged: the pipe's value stays
+    c.haptics_gain = 1.5f;
+    d.set_config(c, 0.0);
+    CHECK_FALSE(d.haptics_gain_override());  // a new gain setting replaces the pipe's
+    d.set_rumble(Rumble{100, 100}, 0.0);
+    CHECK(d.effective_rumble(2.0).low == 0);
+}
+
+TEST_CASE("device settings: the final report uses the presented resting colour") {
+    Config c = test_config();
+    c.lightbar_brightness = 0.0f;
+    Device d(c);
+    FakeTransport t(Connection::Usb);
+    double now = 0.0;
+    connect(d, t, now);
+    OutputState expected = default_output(c);
+    expected.lightbar = Rgb{0, 0, 0};
+    CHECK(d.final_report() == build_output_report(Connection::Usb, expected, 0));
+}

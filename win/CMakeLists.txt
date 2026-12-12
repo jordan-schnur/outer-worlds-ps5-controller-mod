@@ -29,6 +29,6 @@ target_link_libraries(ow2ds_xinput PRIVATE ow2ds_win)
 set_target_properties(ow2ds_xinput PROPERTIES OUTPUT_NAME xinput1_4 PREFIX "")
 ow2ds_win_target(ow2ds_xinput)
 
-add_executable(ow2ds_tool tool.cpp)
+add_executable(ow2ds_tool tool.cpp tool_config.cpp)
 target_link_libraries(ow2ds_tool PRIVATE ow2ds_win)
 ow2ds_win_target(ow2ds_tool)

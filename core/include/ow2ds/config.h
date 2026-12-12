@@ -18,6 +18,9 @@ enum class HapticsSource : std::uint8_t { Process, Endpoint, None };
 struct Config {
     bool enabled = true;                  // [general] enabled
     bool log = true;                      // [general] log
+    // Design guide O2: one switch for every trigger effect, the game's
+    // rumble and the audio haptics, for players who must avoid them.
+    bool effects = true;                  // [general] effects
     int slot = -1;                        // [input] slot: "auto" (-1) or 0-3
     bool touchpad_as_back = true;         // [input] touchpad_as_back
     bool rumble_enabled = true;           // [rumble] enabled
@@ -25,8 +28,19 @@ struct Config {
     float rumble_timeout_seconds = 0.0f;  // [rumble] timeout_seconds, 0 (never) to 60
     Rgb lightbar_color{0, 0, 255};        // [lightbar] color = r,g,b
     std::uint8_t player_leds = 0;         // [lightbar] player_leds, 0-31
+    // Design guide L10: an off switch, a brightness scale, flashing off.
+    bool lightbar_enabled = true;         // [lightbar] enabled
+    float lightbar_brightness = 1.0f;     // [lightbar] brightness, 0.0-1.0
+    bool lightbar_flashing = true;        // [lightbar] flashing
+    // false (game): with no state showing, the game's own resting colour
+    // when the Lua mod has sent one, else `color`; true (custom): `color`.
+    bool lightbar_resting_custom = false; // [lightbar] resting
     bool triggers_enabled = true;         // [triggers] enabled
     float trigger_strength_scale = 1.0f;  // [triggers] strength_scale, 0.0-1.0
+    // Design guide O5: resistance and vibration on separate scales, applied
+    // on top of strength_scale (Doom Eternal's split).
+    float trigger_resistance_scale = 1.0f;  // [triggers] resistance_scale, 0.0-1.0
+    float trigger_vibration_scale = 1.0f;   // [triggers] vibration_scale, 0.0-1.0
     ActuationConfig actuation;            // [triggers] fire_at_break and its tuning
     HapticsMode haptics_mode = HapticsMode::Audio;        // [haptics] mode
     // Strength of the audio path. Research 6.2 [8] starts at 0.7; 0.5 is
@@ -44,13 +58,22 @@ struct Config {
     bool haptics_wwise_probe = true;                      // [haptics] wwise_probe
     std::vector<std::string> haptics_wwise_probe_buses = default_probe_buses();  // [haptics] wwise_probe_buses
 
+    // The game's own toggles as the Lua mod last mirrored them (design guide
+    // O6: either one off means off). Runtime only: never read from or saved
+    // to ow2ds.ini, and on until the Lua mod says otherwise.
+    bool game_rumble = true;              // [game] rumble
+    bool game_triggers = true;            // [game] adaptive_triggers
+    bool game_lightbar = true;            // [game] lightbar
+
     bool operator==(const Config&) const = default;
 };
 
 // Never throws and never fails: a missing, malformed or out-of-range value
 // leaves that key at its default, since this runs inside the game process.
+// The keys and their rules are the table in settings.h.
 Config parse_config(std::string_view text);
 
+// Generated from the settings table.
 std::string default_config_text();
 
 }  // namespace ow2ds

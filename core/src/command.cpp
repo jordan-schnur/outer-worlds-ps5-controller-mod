@@ -161,6 +161,11 @@ std::optional<Command> parse_lightbar(const Tokens& t) {
         if (t.count != 2) return std::nullopt;
         return LightbarReset{};
     }
+    if (mode == "resting") {
+        LightbarResting r{};
+        if (t.count != 5 || !parse_rgb(t, 2, r.color)) return std::nullopt;
+        return r;
+    }
     if (mode == "solid") {
         LightbarSolid s{};
         if (t.count != 5 || !parse_rgb(t, 2, s.color)) return std::nullopt;

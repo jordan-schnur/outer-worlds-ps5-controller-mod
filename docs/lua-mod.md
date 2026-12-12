@@ -60,7 +60,7 @@ Run 4 crashed the game about a second after the player loaded in: an access viol
 
 | State | Path | Status |
 |---|---|---|
-| Default colour | `DefaultColour` of the loaded asset | Implemented: shown when no state is active (`default_lightbar` in config overrides it) |
+| Default colour | `DefaultColour` of the loaded asset | Implemented: sent as `lightbar resting r g b`, which the DLL shows when no state is active unless the player chose `[lightbar] resting = custom` in `ow2ds.ini` (`default_lightbar` in config overrides it) |
 | `TacticleTimeDilation` | `AIndianaPlayerCharacter.TacticalTimeDilationComponent` (header, dump) → `UTacticalTimeDilationComponent::IsTTDActive()` | Implemented |
 | `NRayScanner` | `UEquipmentComponent::IsUsingNRayScanner()` | Implemented |
 | `ShieldProjector` | `UEquipmentComponent::IsGadgetActivated()` while `EquippedGadget`'s class chain contains `Gadget_Shield` (`UGadget_Shield_C`) and the scanner is not active | Implemented; the class-name test is an inference |

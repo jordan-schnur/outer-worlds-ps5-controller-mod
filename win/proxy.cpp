@@ -13,6 +13,7 @@
 #include "runtime.h"
 #include "win_util.h"
 
+#include "ow2ds/settings.h"
 #include "ow2ds/slot.h"
 #include "ow2ds/version.h"
 #include "ow2ds/xinput_map.h"
@@ -199,7 +200,15 @@ void start_up() {
         log().write("could not pin the DLL (error %lu); pass-through only", GetLastError());
         return;
     }
-    Runtime* rt = Runtime::start(config);
+    if (!dir.empty()) {
+        // What parse_config silently ignored, so a typo in the ini shows.
+        if (const auto text = read_text_file(dir + L"ow2ds.ini")) {
+            const auto problems = validate_config_text(*text);
+            for (std::size_t i = 0; i < problems.size() && i < 20; ++i)
+                log().write("ow2ds.ini line %d: %s", problems[i].line, problems[i].message.c_str());
+        }
+    }
+    Runtime* rt = Runtime::start(config, dir.empty() ? std::wstring{} : dir + L"ow2ds.ini");
     if (rt == nullptr) {
         log().write("could not start the worker thread; pass-through only");
         return;
@@ -255,7 +264,7 @@ void fill_state(const Route& r, XState* out, bool with_guide) {
     out->dwPacketNumber = r.pad.packet;
     // XInputEnable(FALSE) means a neutral pad until the game enables input.
     if (!r.pad.xinput_enabled) return;
-    out->Gamepad = to_xinput(r.pad.state, r.rt->config());
+    out->Gamepad = to_xinput(r.pad.state, r.pad.touchpad_as_back);
     if (with_guide && (r.pad.state.buttons & kPs)) out->Gamepad.wButtons |= kXInputGuide;
 }
 

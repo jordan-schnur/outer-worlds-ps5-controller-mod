@@ -60,7 +60,7 @@ function H.valid_line(line)
   end
   if c == "lightbar" then
     if t[2] == "reset" then return #t == 2 end
-    if t[2] == "solid" then return #t == 5 and int(t[3], 0, 255) and int(t[4], 0, 255) and int(t[5], 0, 255) end
+    if t[2] == "solid" or t[2] == "resting" then return #t == 5 and int(t[3], 0, 255) and int(t[4], 0, 255) and int(t[5], 0, 255) end
     if t[2] == "cycle" then
       return #t == 9 and int(t[3], 0, 255) and int(t[4], 0, 255) and int(t[5], 0, 255)
         and int(t[6], 0, 255) and int(t[7], 0, 255) and int(t[8], 0, 255) and pos(t[9])

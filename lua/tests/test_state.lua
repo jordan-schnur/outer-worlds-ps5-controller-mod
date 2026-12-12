@@ -83,10 +83,14 @@ H.list_eq(feed(B, { type = "lightbar_enter", name = "X", data = nil }), {}, "ent
 H.list_eq(feed(B, { type = "pause" }), {}, "light bar unaffected by pause")
 
 local D = state.new()
-H.list_eq(feed(D, { type = "lightbar_default", rgb = { 10, 20, 30 } }), { "lightbar solid 10 20 30" }, "the game's default colour is shown when no state is active")
+-- The resting colour goes to the DLL as `lightbar resting`, which shows it on `lightbar reset`
+-- unless the player chose [lightbar] resting = custom there.
+H.list_eq(feed(D, { type = "lightbar_default", rgb = { 10, 20, 30 } }), { "lightbar resting 10 20 30" }, "the game's default colour is sent as the resting colour")
 H.list_eq(feed(D, { type = "lightbar_enter", name = "MedKit", data = green }), { "lightbar solid 0 255 0" }, "a state replaces it")
-H.list_eq(feed(D, { type = "lightbar_leave", name = "MedKit" }), { "lightbar solid 10 20 30" }, "and the default returns")
+H.list_eq(feed(D, { type = "lightbar_leave", name = "MedKit" }), { "lightbar reset" }, "and the light bar rests again")
+H.list_eq(D:replay(), { "lightbar resting 10 20 30" }, "a reconnect resends the resting colour")
 local C = state.new{ default_lightbar = { 1, 2, 3 } }
-H.list_eq(feed(C, { type = "lightbar_default", rgb = { 10, 20, 30 } }), { "lightbar solid 1 2 3" }, "the configured default wins over the game's")
+H.list_eq(feed(C, { type = "lightbar_default", rgb = { 10, 20, 30 } }), { "lightbar resting 1 2 3" }, "the configured default wins over the game's")
+H.list_eq(C:replay(), { "lightbar resting 1 2 3" }, "the configured default is the resting colour")
 H.truthy(#all > 10, "validated a meaningful number of lines")
 H.done("state")

@@ -158,3 +158,17 @@ TEST_CASE("xinput: battery over Bluetooth reports a rechargeable level") {
     CHECK(level(75) == kXInputBatteryLevelFull);
     CHECK(level(100) == kXInputBatteryLevelFull);
 }
+
+TEST_CASE("xinput map: the single-setting overloads match the Config ones") {
+    Config c;
+    c.rumble_scale = 1.5f;
+    c.touchpad_as_back = false;
+    const XInputVibration v{30000, 65535};
+    CHECK(to_rumble(v, c).low == to_rumble(v, true, 1.5f).low);
+    CHECK(to_rumble(v, c).high == to_rumble(v, true, 1.5f).high);
+    CHECK(to_rumble(v, false, 1.5f).low == 0);
+    ControllerState s{};
+    s.buttons = kTouchpad;
+    CHECK(to_xinput(s, c).wButtons == to_xinput(s, false).wButtons);
+    CHECK(to_xinput(s, true).wButtons == kXInputBack);
+}

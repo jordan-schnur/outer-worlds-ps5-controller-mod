@@ -14,6 +14,19 @@ namespace {
 // this is not a report we can parse anyway.
 constexpr std::size_t kMaxInputReport = 128;
 
+bool is_vibration(const TriggerArgs& a) {
+    return std::holds_alternative<TriggerVibration>(a) ||
+           std::holds_alternative<TriggerMultiVibration>(a);
+}
+
+bool trigger_settings_differ(const Config& a, const Config& b) {
+    return a.effects != b.effects || a.game_triggers != b.game_triggers ||
+           a.triggers_enabled != b.triggers_enabled ||
+           a.trigger_strength_scale != b.trigger_strength_scale ||
+           a.trigger_resistance_scale != b.trigger_resistance_scale ||
+           a.trigger_vibration_scale != b.trigger_vibration_scale || !(a.actuation == b.actuation);
+}
+
 }  // namespace
 
 std::string describe(const ReportInfo& report) {
@@ -25,7 +38,58 @@ std::string describe(const ReportInfo& report) {
 }
 
 Device::Device(const Config& config)
-    : config_(config), lightbar_(config.lightbar_color), player_leds_(config.player_leds) {}
+    : config_(config), lightbar_(config.lightbar_color), player_leds_(config.player_leds) {
+    lightbar_.set_flashing(config.lightbar_flashing);
+}
+
+Rgb Device::resting_color() const {
+    if (!config_.lightbar_resting_custom && game_resting_) return *game_resting_;
+    return config_.lightbar_color;
+}
+
+Rgb Device::present(Rgb c) const {
+    if (!config_.lightbar_enabled || !config_.game_lightbar) return Rgb{0, 0, 0};
+    const float b = config_.lightbar_brightness;
+    if (b >= 1.0f) return c;
+    // NaN and negatives are dark, the safe side for a player who dimmed it.
+    const float f = b > 0.0f ? b : 0.0f;
+    const auto dim = [f](std::uint8_t v) {
+        return static_cast<std::uint8_t>(static_cast<float>(v) * f + 0.5f);
+    };
+    return Rgb{dim(c.r), dim(c.g), dim(c.b)};
+}
+
+void Device::set_config(const Config& config, double) {
+    const Config old = config_;
+    config_ = config;
+    lightbar_.set_default(resting_color());
+    lightbar_.set_flashing(config.lightbar_flashing);
+    if (old.player_leds != config.player_leds) player_leds_ = config.player_leds;
+    if (old.haptics_gain != config.haptics_gain) haptics_gain_.reset();
+    if (trigger_settings_differ(old, config)) refresh_triggers(true, true);
+}
+
+void Device::refresh_triggers(bool left, bool right) {
+    for (const bool is_left : {true, false}) {
+        if (is_left ? !left : !right) continue;
+        const TriggerArgs& requested = is_left ? left_requested_ : right_requested_;
+        TriggerEffect effect = trigger_off();
+        TriggerArgs args = TriggerOff{};
+        if (config_.triggers_enabled && config_.effects && config_.game_triggers) {
+            const float kind = is_vibration(requested) ? config_.trigger_vibration_scale
+                                                       : config_.trigger_resistance_scale;
+            args = scale_trigger(requested, config_.trigger_strength_scale * kind);
+            const auto encoded = encode_trigger(args);
+            // The parser has already range-checked the arguments, so this
+            // only guards against a future mismatch between the two; an
+            // unencodable effect changes nothing.
+            if (!encoded) continue;
+            effect = *encoded;
+        }
+        (is_left ? left_trigger_ : right_trigger_) = effect;
+        set_trigger_args(is_left, !is_left, args);
+    }
+}
 
 void Device::attach(IHidTransport& transport, double) {
     transport_ = &transport;
@@ -107,26 +171,20 @@ void Device::apply(const Command& command, double now) {
         [&](const auto& c) {
             using T = std::decay_t<decltype(c)>;
             if constexpr (std::is_same_v<T, TriggerCommand>) {
-                TriggerEffect effect = trigger_off();
-                TriggerArgs args = TriggerOff{};
-                if (config_.triggers_enabled) {
-                    args = scale_trigger(c.args, config_.trigger_strength_scale);
-                    const auto encoded = encode_trigger(args);
-                    // The parser has already range-checked the arguments, so
-                    // this only guards against a future mismatch between the
-                    // two; an unencodable effect changes nothing.
-                    if (!encoded) return;
-                    effect = *encoded;
-                }
-                if (c.side != TriggerSide::Right) left_trigger_ = effect;
-                if (c.side != TriggerSide::Left) right_trigger_ = effect;
-                set_trigger_args(c.side != TriggerSide::Right, c.side != TriggerSide::Left, args);
+                const bool left = c.side != TriggerSide::Right;
+                const bool right = c.side != TriggerSide::Left;
+                if (left) left_requested_ = c.args;
+                if (right) right_requested_ = c.args;
+                refresh_triggers(left, right);
             } else if constexpr (std::is_same_v<T, LightbarSolid> ||
                                  std::is_same_v<T, LightbarCycle> ||
                                  std::is_same_v<T, LightbarRainbow>) {
                 lightbar_.set(c, now);
             } else if constexpr (std::is_same_v<T, LightbarReset>) {
                 lightbar_.reset(now);
+            } else if constexpr (std::is_same_v<T, LightbarResting>) {
+                game_resting_ = c.color;
+                lightbar_.set_default(resting_color());
             } else if constexpr (std::is_same_v<T, PlayerLedsCommand>) {
                 player_leds_ = c.mask;
             } else if constexpr (std::is_same_v<T, MicLedCommand>) {
@@ -136,9 +194,9 @@ void Device::apply(const Command& command, double now) {
             } else if constexpr (std::is_same_v<T, HapticsGainCommand>) {
                 haptics_gain_ = static_cast<float>(c.percent) / 100.0f;
             } else if constexpr (std::is_same_v<T, ResetCommand>) {
-                left_trigger_ = trigger_off();
-                right_trigger_ = trigger_off();
-                set_trigger_args(true, true, TriggerOff{});
+                left_requested_ = TriggerOff{};
+                right_requested_ = TriggerOff{};
+                refresh_triggers(true, true);
                 lightbar_.reset(now);
                 // A client that paused haptics for a menu and then reset (or
                 // left) must not leave them silent for good.
@@ -157,6 +215,7 @@ void Device::set_rumble(Rumble rumble, double request_time) {
 void Device::client_disconnected(double now) { apply(ResetCommand{}, now); }
 
 Rumble Device::effective_rumble(double now) const {
+    if (!config_.effects || !config_.game_rumble) return Rumble{0, 0};
     const bool rumbling = rumble_.low != 0 || rumble_.high != 0;
     const double timeout = config_.rumble_timeout_seconds;
     if (rumbling && (!(timeout > 0.0) || now - rumble_time_ <= timeout)) return rumble_;
@@ -171,7 +230,7 @@ OutputState Device::output_at(double now) const {
         s.rumble_low = r.low;
         s.rumble_high = r.high;
     }
-    s.lightbar = lightbar_.color_at(now);
+    s.lightbar = present(lightbar_.color_at(now));
     s.player_leds = player_leds_;
     s.mic_led = mic_led_;
     s.left_trigger = left_trigger_;
@@ -207,7 +266,7 @@ void Device::update(double now) {
 
 OutputState Device::final_state() const {
     OutputState s;
-    s.lightbar = config_.lightbar_color;
+    s.lightbar = present(resting_color());
     s.player_leds = player_leds_;
     s.mic_led = mic_led_;
     return s;

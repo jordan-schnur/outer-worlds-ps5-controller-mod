@@ -227,3 +227,11 @@ TEST_CASE("command: haptics pause, resume and gain") {
     CHECK_FALSE(parse_command("haptics"));
     CHECK_FALSE(parse_command("haptics stop"));
 }
+
+TEST_CASE("command: lightbar resting") {
+    auto c = parse_command("lightbar resting 1 2 3");
+    REQUIRE(c);
+    CHECK(std::get<LightbarResting>(*c) == LightbarResting{Rgb{1, 2, 3}});
+    CHECK_FALSE(parse_command("lightbar resting 1 2"));
+    CHECK_FALSE(parse_command("lightbar resting 1 2 256"));
+}

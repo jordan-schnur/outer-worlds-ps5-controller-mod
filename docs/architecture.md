@@ -21,7 +21,10 @@ core/   portable, unit-tested
   trigger_effects  Sony-style trigger effects -> the 11-byte TriggerEffect block
   actuation        raw trigger + current effect -> the trigger value the game sees (fire at the break)
   xinput_map       ControllerState -> XInput gamepad; XInput vibration -> rumble bytes
-  config           ow2ds.ini
+  config           the Config struct; parse_config and default_config_text come from settings
+  settings         the one table of user settings: ini parsing, defaults text, validation,
+                   values as text, menu steps, saving into an existing ini, the install.md table
+  settings_protocol  set/get/list/save/reload lines and their answers
   command          one pipe line -> a Command
   lightbar         Solid, TwoStateCycle and Rainbow light bar animation over time
   device           one controller: reads reports, holds the latest ControllerState, sends OutputState changes
@@ -37,7 +40,7 @@ win/    Windows only, thin
   hid_transport    find, open, read and write the DualSense
   proxy            the XInput exports and the forwarders to the system DLL
   runtime          the worker thread: discovery, input, state reports, haptics start and fallback
-  pipe_server      \\.\pipe\ow2ds
+  pipe_server      \\.\pipe\ow2ds and \\.\pipe\ow2ds-settings
   audio_capture    WASAPI loopback of the game's sound (process, else default endpoint)
   wwise_api        the game's own Wwise 2021.1 API, from its executable's exports; SEH-guarded calls under MSVC
   bus_probe        [haptics] wwise_probe: bus metering callbacks, logged levels
@@ -49,7 +52,7 @@ Shared types are `ControllerState` (`ow2ds/controller_state.h`) and `OutputState
 
 ## The pipe protocol
 
-The DLL serves the named pipe `\\.\pipe\ow2ds`. A client writes ASCII lines ending in `\n`. Traffic is one-way, client to DLL. Tokens are separated by single spaces. Numbers are decimal. A line the DLL cannot parse is logged and ignored; it never changes state and never fails the connection. When the client disconnects, the DLL behaves as if it received `reset`.
+The DLL serves the named pipe `\\.\pipe\ow2ds`. A client writes ASCII lines ending in `\n`. Traffic is one-way, client to DLL; the settings lines below can also be sent on a second pipe, which answers them (see "Settings over the pipe"). Tokens are separated by single spaces. Numbers are decimal. A line the DLL cannot parse is logged and ignored; it never changes state and never fails the connection. When the client disconnects, the DLL behaves as if it received `reset`.
 
 | Line | Meaning |
 |---|---|
@@ -64,15 +67,37 @@ The DLL serves the named pipe `\\.\pipe\ow2ds`. A client writes ASCII lines endi
 | `lightbar solid <r> <g> <b>` | 0-255 each. |
 | `lightbar cycle <r1> <g1> <b1> <r2> <g2> <b2> <seconds>` | Fades between two colours; one full cycle takes `seconds` (decimal, greater than 0). |
 | `lightbar rainbow <seconds>` | Hue cycle. |
-| `lightbar reset` | Back to the configured default colour. |
+| `lightbar reset` | Back to the resting colour. |
+| `lightbar resting <r> <g> <b>` | The game's own resting colour, 0-255 each, shown on `lightbar reset` (and at once if the bar is resting) unless `[lightbar] resting = custom`, in which case `[lightbar] color` rests. |
 | `playerleds <mask>` | 0-31. |
 | `micled <off|on|pulse>` | |
 | `haptics pause` | Silences the audio-derived haptics (fade over `pause_fade_ms`), for menus, conversations and loading. The game's own rumble is unaffected. |
 | `haptics resume` | Undoes `haptics pause`. |
 | `haptics gain <percent>` | Strength of the audio-derived haptics, `0`-`400` percent, replacing `[haptics] gain` until the game restarts. For live tuning. |
 | `reset` | Both triggers off, light bar reset, haptics resumed. |
+| `set <section>.<key> <value>` | Changes a setting of `ow2ds.ini` (the table in `docs/install.md`): live ones apply at once, restart ones are stored for `save`. The value runs to the end of the line and may hold spaces. An invalid value changes nothing. Not saved to the file until `save`. |
+| `get <section>.<key>` | Answered on the settings pipe only. |
+| `list` | Answered on the settings pipe only. |
+| `save` | Writes the current settings into `ow2ds.ini`, keeping its comments and unknown lines. |
+| `reload` | Re-reads `ow2ds.ini` (the DLL also does this by itself within a second of the file changing). |
 
 `<side>` is `left`, `right` or `both`.
+
+### Settings over the pipe
+
+`\\.\pipe\ow2ds-settings` is a second, duplex pipe for `ow2ds_tool config` and its menu. It exists because the command pipe takes one client at a time and the Lua mod holds it for the whole session; and the command pipe stays one-way because its client, the Lua mod, never reads, so replies there would fill the pipe and stall it. The settings pipe is local only, one client at a time, and accepts only the settings lines (`set`, `get`, `list`, `save`, `reload`) and `hello <n>`; a device command gets `error device commands go to \\.\pipe\ow2ds`, and a disconnect changes nothing. Each line gets answers, one per line:
+
+| Request | Answer |
+|---|---|
+| `hello <n>` | `hello 2` |
+| `get <id>` | `value <id> <value>` or `error <id> <reason>` |
+| `set <id> <value>` | `ok <id> <value as stored> live` or `... restart`, or `error <id> <reason>` (nothing changed) |
+| `list` | one `value <id> <value>` per setting, in table order, then `end` |
+| `save` | `ok save` or `error save <reason>` |
+| `reload` | `ok reload <number of settings changed>` or `error reload <reason>` |
+| anything else | `error ...` |
+
+On the command pipe the same settings lines are applied without an answer, and errors go to `ow2ds.log`. That is how the Lua mod mirrors the game's own toggles (`set game.rumble no`).
 
 The trigger effects are the six Sony effects (Feedback, Weapon, Vibration, SlopeFeedback, MultiplePositionFeedback, MultiplePositionVibration). They match the game's `EAdaptiveTriggerProfileType` one for one, so the Lua mod forwards the game's own numbers unchanged. An out-of-range argument makes the whole line invalid.
 
@@ -83,10 +108,13 @@ All of them are the mod's own; none is a game thread.
 | Thread | Does |
 |---|---|
 | worker | Discovery, input reports, state reports (0x02/0x31), starting and stopping the haptics sender, the log's status line. |
-| pipe | Serves `\\.\pipe\ow2ds`, posts commands to the worker. |
+| pipe | Serves `\\.\pipe\ow2ds`, posts commands to the worker, applies settings lines. |
+| settings pipe | Serves `\\.\pipe\ow2ds-settings`: answers settings lines, writes `ow2ds.ini` on `save`. |
 | capture | With `[haptics] mode = audio`: captures the game's sound, filters it to 3 kHz haptic frames, pushes them into the ring. |
 | wwise probe | With `[haptics] wwise_probe`, started by the worker the first time a DualSense attaches (with no pad the DLL stays a pass-through), MSVC builds only: waits for the game's Wwise sound engine, registers bus metering callbacks, logs the levels. If the game registered its own metering callback on one of these buses, ours would replace it (Wwise keeps one per bus); whether it does is unverified. Wwise calls its callback on Wwise's own audio thread, where it only copies levels into atomics. |
 | haptics sender | Per connection, in audio mode. Bluetooth: one 0x32 report every 10.667 ms, paced from the performance counter. USB: renders channels 3 and 4 of the pad's audio endpoint (1 and 2 stay silent). Mixes ring frames with the game's synthesized rumble. |
+
+**Live settings.** The `Runtime` holds the current settings under their own lock, which no game thread takes. The two pipe threads change them (`set`, `reload`, `save` reads them); the worker re-reads `ow2ds.ini` when its write time changes (checked once a second). Each change bumps a generation counter; the worker, on its next tick, copies the settings and hands them to `Device::set_config`, which re-scales the current trigger effects from what the client last asked for, re-presents the light bar and takes the new rumble timeout and haptics gain, and publishes the two settings game threads need (`touchpad_as_back`, rumble enabled and scale) under the pad lock. Settings marked "restart" in the table (slot, haptics mode and source, the haptics chain's filters and gate, the Wwise probe) are stored and saved but only read at start-up from the `Runtime`'s start-up copy: the capture and sender threads build their filters from them once.
 
 **Who writes to the device.** Two threads write to the HID handle: the worker (state reports) and, over Bluetooth, the haptics sender (0x32 reports). `HidTransport::write` serializes them with a lock, so one write is in flight at a time with the transport's own OVERLAPPED and event. The worker stops the sender, waiting for its thread, before it closes the transport. The process-exit write in `DllMain` is the only other writer, and only once every other thread is gone.
 

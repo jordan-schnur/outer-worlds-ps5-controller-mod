@@ -24,6 +24,7 @@
 #include <cstring>
 #include <iostream>
 #include <string>
+#include <string_view>
 #include <variant>
 
 using namespace ow2ds;
@@ -55,11 +56,16 @@ int usage() {
                  "                              example: trigger-cal right weapon 4 6 4) and\n"
                  "                              print the raw trigger live with the press and\n"
                  "                              release points marked (Ctrl+C stops)\n"
-                 "  ow2ds_tool trigger-feel <mode> <interval_ms> [burst_count] [charge_ms]\n"
+                 "  ow2ds_tool trigger-feel <mode> <interval_ms> [burst_count [charge_ms\n"
+                 "                              [amp freq kick_ms strength start end]]]\n"
+                 "                              [--base <effect>]\n"
                  "                              run the trigger program on the right trigger as\n"
                  "                              the game would (mode: semiautomatic, automatic,\n"
-                 "                              burst, charge, burstcharge, melee; 0 = unknown)\n"
-                 "                              and print each effect it applies (Ctrl+C stops)\n"
+                 "                              burst, charge, burstcharge, melee; 0 = unknown;\n"
+                 "                              tools/trigger-feel.py line prints the numbers for\n"
+                 "                              a weapon's stats) over the base effect (default\n"
+                 "                              weapon 4 6 4, or feedback 4 2 for melee) and print\n"
+                 "                              each effect it applies (Ctrl+C stops)\n"
                  "  ow2ds_tool haptics-test     play a 5 s pattern on the actuators: 60 Hz left,\n"
                  "                              right, both, then a 30-300 Hz sweep\n"
                  "  ow2ds_tool haptics-capture [seconds]\n"
@@ -303,21 +309,30 @@ int trigger_cal(int argc, char** argv) {
     return device.connected() ? 1 : 0;
 }
 
-// `trigger-feel <mode> <interval_ms> [burst_count] [charge_ms]`: the game's
-// own effect for the mode (Weapon 4 6 4 on every gun, Feedback 4 2 on melee)
-// plus the triggerfeel line the Lua mod would send, on the real pad, so each
-// mode can be felt without the game.
+// `trigger-feel <triggerfeel arguments> [--base <effect>]`: a base effect (a
+// mid click, or a light held resistance for melee, unless --base names one)
+// plus the triggerfeel line a game pack would send, on the real pad, so a
+// shape and a weapon's numbers can be felt without any game.
 int trigger_feel(int argc, char** argv) {
     std::string feel_line = "triggerfeel right";
-    for (int i = 2; i < argc; ++i) feel_line += std::string(" ") + argv[i];
+    std::string base_args;
+    int i = 2;
+    for (; i < argc && std::string_view(argv[i]) != "--base"; ++i) feel_line += std::string(" ") + argv[i];
+    for (++i; i < argc; ++i) base_args += std::string(" ") + argv[i];
     const auto feel = parse_command(feel_line);
     const auto* spec = feel ? std::get_if<TriggerFeelCommand>(&*feel) : nullptr;
     if (spec == nullptr || !spec->spec) {
         std::fprintf(stderr, "rejected: %s\n", feel_line.c_str());
         return 2;
     }
-    const std::string base_line = spec->spec->mode == FeelMode::Melee ? "trigger right feedback 4 2"
-                                                                      : "trigger right weapon 4 6 4";
+    if (base_args.empty())
+        base_args = spec->spec->mode == FeelMode::Melee ? " feedback 4 2" : " weapon 4 6 4";
+    const std::string base_line = "trigger right" + base_args;
+    const auto base = parse_command(base_line);
+    if (!base || !std::holds_alternative<TriggerCommand>(*base)) {
+        std::fprintf(stderr, "rejected: %s\n", base_line.c_str());
+        return 2;
+    }
     auto transport = open_or_complain();
     if (!transport) return 1;
     SetConsoleCtrlHandler(on_ctrl, TRUE);
@@ -325,7 +340,7 @@ int trigger_feel(int argc, char** argv) {
     Device device(config);
     device.attach(*transport, now_seconds());
     pump(device, 0.05);
-    device.apply(*parse_command(base_line), now_seconds());
+    device.apply(*base, now_seconds());
     device.apply(*feel, now_seconds());
     pump(device, 0.05);
     std::printf("%s + %s (strength scale %.2f). Pull the right trigger; each change of the\n"
@@ -337,8 +352,8 @@ int trigger_feel(int argc, char** argv) {
     bool was_down = false;
     double pressed_at = now_seconds();
     while (device.connected() && !g_stop.load()) {
+        device.poll(4, &now_seconds);
         const double now = now_seconds();
-        device.poll(4, now);
         device.update(now);
         const bool down = device.state().r2 > 0;
         if (down && !was_down) {

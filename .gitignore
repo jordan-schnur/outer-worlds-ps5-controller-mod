@@ -9,3 +9,4 @@ tools/extract-data/bin/
 tools/extract-data/obj/
 AdaptiveTriggerProfiles.json
 ArkansasLightBar_DA.json
+ow2ds_feel.lua

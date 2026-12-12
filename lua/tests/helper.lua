@@ -63,9 +63,13 @@ function H.valid_line(line)
     if side ~= "left" and side ~= "right" and side ~= "both" then return false end
     if mode == "off" then return #t == 3 end
     local MODES = { semiautomatic = true, automatic = true, burst = true, charge = true, burstcharge = true, melee = true }
-    if not MODES[mode] or #t < 4 or #t > 6 or not int(t[4], 0, 10000) then return false end
+    if not MODES[mode] or #t < 4 or (#t > 6 and #t ~= 12) or not int(t[4], 0, 10000) then return false end
     if #t >= 5 and not int(t[5], 0, 20) then return false end
-    if #t == 6 and not int(t[6], 0, 30000) then return false end
+    if #t >= 6 and not int(t[6], 0, 30000) then return false end
+    if #t == 12 then
+      local max = { 8, 255, 100, 8, 9, 9 }
+      for i = 1, 6 do if not int(t[6 + i], 0, max[i]) then return false end end
+    end
     return true
   end
   if c == "lightbar" then

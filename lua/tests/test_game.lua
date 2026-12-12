@@ -414,6 +414,36 @@ do
   w3.equip = obj("E /x", equip_cls, { EquippedWeapon = w3.weapon }); w3.pawn = obj("Pawn /x", pawn_cls, { EquipmentComponent = w3.equip }); w3.pc = obj("PC /x", pc_cls, { Pawn = w3.pawn })
   s = run(w3, true)
   H.eq(s.weapon.feel.mode, "melee", "melee"); H.eq(touched("ShotTime"), false, "melee: nothing read")
+
+  -- the per-weapon table: looked up by the weapon's name key, numbers added to the live timing
+  local entry = { mode = "automatic", interval = 133, count = 0, charge = 0, amp = 5, freq = 38, kick_ms = 46, strength = 6, start = 4, ["end"] = 6 }
+  local function run_table(w, weapons)
+    crumbs, files, printed, accessed = {}, {}, {}, {}
+    local g = game_mod.new{ ue = w.ue, log = L, clock = function() return 0 end, trigger_feel = true }
+    with_data(g, { triggers = trig })
+    g.inject_feel(weapons)
+    return g, g.group_weapon((g.controller()))
+  end
+  local wt = feel_world({ FireMode = 1, ShotTime = 0.1, ShotsPerBurst = 0, BurstDuration = 0, ChargeDuration = 0 })
+  local g
+  g, s = run_table(wt, { ["1:1"] = entry })
+  H.eq(s.weapon.feel.interval, 100, "table: the live interval stands"); H.eq(s.weapon.feel.strength, 6, "table: strength")
+  H.eq(s.weapon.feel.amp, 5, "table: amp"); H.truthy(s.weapon.feel.tuned, "table: tuned")
+  g, s = run_table(wt, { ["9:9"] = entry })
+  H.eq(s.weapon.feel.tuned, nil, "table without this weapon: timing only")
+  -- the default world's weapon has the game's own profile (custom 7:99): its break stands
+  local wc = world()
+  g, s = run_table(wc, { ["7:99"] = entry })
+  H.eq(s.weapon.feel.strength, 0, "game profile: break kept"); H.eq(s.weapon.feel.amp, 5, "game profile: kick from the table")
+
+  -- one failed read of a member keeps the last value read for the same weapon (no flicker)
+  local vals = { FireMode = 1, ShotTime = 0.1, ShotsPerBurst = 0, BurstDuration = 0, ChargeDuration = 0 }
+  local wf = feel_world(vals)
+  g, s = run_table(wf, {})
+  H.eq(s.weapon.feel.interval, 100, "first read")
+  vals.ShotTime = nil
+  s = g.group_weapon((g.controller()))
+  H.eq(s.weapon.feel.interval, 100, "a failed read keeps the last value")
 end
 
 H.done("game")

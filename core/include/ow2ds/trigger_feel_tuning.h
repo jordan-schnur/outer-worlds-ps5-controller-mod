@@ -19,9 +19,6 @@ inline constexpr int kWriteIntervalMs = 17;
 // write intervals, or a write may never carry it.
 inline constexpr int kKickMs = 35;
 static_assert(kKickMs >= 2 * kWriteIntervalMs, "a kick shorter than two writes may never be sent");
-// The profiles' unused vibration values, position 4, amplitude 5, 40 Hz
-// (res. 7.1); the kick starts at the click's start zone, never below 1
-// (a vibration from zone 0 runs at rest, res. 1.5).
 // Bounds on a per-weapon kick length (a feel table's kick_ms): at least two
 // writes so one always lands inside it, never past the slack before the next
 // round, and never longer than the parser accepts.
@@ -31,6 +28,10 @@ inline constexpr unsigned kMaxKickMs = 100;
 // pad's status byte still describes that for up to a write interval plus the
 // pad's own latency: the actuation judges by the raw rule until then.
 inline constexpr int kStatusSettleMs = 2 * kWriteIntervalMs;
+// The default kick (no per-weapon numbers): amplitude 5 at 40 Hz, the
+// vibration values a shipped profile set carries unused (res. 7.1). The kick
+// starts at the click's start zone, never below 1 (a vibration from zone 0
+// runs at rest, res. 1.5).
 inline constexpr std::uint8_t kKickAmplitude = 5;
 inline constexpr std::uint8_t kKickFrequency = 40;
 inline constexpr std::uint8_t kMinVibrationZone = 1;
@@ -40,7 +41,8 @@ inline constexpr std::uint8_t kMinVibrationZone = 1;
 // [GP8]). Set to kKickMs to try one. OURS.
 inline constexpr int kSemiKickMs = 0;
 
-// Automatic: the break at this share of the game's strength, never below 1.
+// Automatic with no per-weapon strength: the break at this share of the
+// base's strength, never below 1.
 // Light feedback at the break (T5, R2); fatigue scales with force times pulls
 // (res. 4.11). The factor is OURS.
 inline constexpr float kAutoBreakFactor = 0.5f;

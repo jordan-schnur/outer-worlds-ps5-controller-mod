@@ -106,6 +106,8 @@ local function start()
   local datafile = require("ow2ds.datafile")
   local data_path = DIR .. "ow2ds_data.lua"
   local file_tried, file_ok = false, false
+  local feel_path = DIR .. "ow2ds_feel.lua"
+  local feel_tried = false
 
   -- Data source, in order: ow2ds_data.lua beside config.lua; then, only if load_assets_in_game is on, the running game.
   local function stage_data()
@@ -133,6 +135,25 @@ local function start()
       end
       if not file_ok and not cfg.load_assets_in_game then
         L.warn("data: no data source: ow2ds_data.lua is missing or invalid and load_assets_in_game is off, so no trigger lines or light bar states will be sent")
+      end
+    end
+    if cfg.trigger_feel and not feel_tried then
+      feel_tried = true
+      -- Optional: without it the trigger feel uses the fire mode's live timing alone.
+      local tbl, err = datafile.read(feel_path, nil, "ow2ds_feel.lua")
+      local errs = tbl and require("ow2ds.feel").validate(tbl) or nil
+      if tbl and #errs == 0 then
+        local n = 0
+        for _ in pairs(tbl.weapons) do n = n + 1 end
+        game.inject_feel(tbl.weapons)
+        L.info(("feel: loaded %d weapons from %s"):format(n, feel_path))
+      elseif tbl then
+        L.warn(("feel: %s is invalid and was not used (%d problems); first ones:"):format(feel_path, #errs))
+        for i = 1, math.min(#errs, 10) do L.warn("feel:   " .. errs[i]) end
+      elseif err == "not found" then
+        L.info("feel: no ow2ds_feel.lua beside config.lua; the trigger feel uses the fire mode's timing alone")
+      else
+        L.warn("feel: ow2ds_feel.lua could not be read: " .. tostring(err))
       end
     end
     if not file_ok and cfg.load_assets_in_game then

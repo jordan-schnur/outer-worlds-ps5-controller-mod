@@ -29,4 +29,34 @@ H.eq(feel.line("right", nil), "triggerfeel right off", "off")
 H.eq(feel.line("middle", nil), nil, "bad side")
 H.all_valid({ feel.line("right", feel.describe("Charge", { ChargeDuration = 1.5 })), feel.line("left", nil) }, "feel")
 
+
+-- the per-weapon table (ow2ds_feel.lua, from tools/trigger-feel.py)
+local good = { format = 1, weapons = {
+  ["2:4754"] = { mode = "automatic", interval = 133, count = 0, charge = 0, amp = 5, freq = 38, kick_ms = 46, strength = 6, start = 4, ["end"] = 6, family = "F" },
+  ["2:10"] = { mode = "melee", interval = 0, count = 0, charge = 0, amp = 0, freq = 0, kick_ms = 0, strength = 3, start = 0, ["end"] = 0 },
+} }
+H.eq(#feel.validate(good), 0, "a good table is valid")
+local bad = { format = 1, weapons = { ["x"] = { mode = "automatic" }, ["2:1"] = { mode = "fast", interval = -1, amp = 99 }, ["2:2"] = "no" } }
+local errs = feel.validate(bad)
+H.truthy(#errs >= 4, "bad key, bad mode, bad numbers, bad entry: " .. #errs)
+H.truthy(errs[1]:find("weapons", 1, true) ~= nil, "errors name the path")
+H.truthy(#feel.validate({ format = 2, weapons = {} }) > 0, "wrong format")
+H.truthy(#feel.validate(nil) > 0, "not a table")
+
+-- apply: the live timing stands, the table fills in what was not read and adds the per-weapon numbers
+local live = feel.describe("Automatic", { ShotTime = 0.12 })
+local t = feel.apply(live, good.weapons["2:4754"], false)
+H.eq(t.interval, 120, "the live interval wins"); H.eq(t.amp, 5, "amp"); H.eq(t.freq, 38, "freq"); H.eq(t.kick_ms, 46, "kick")
+H.eq(t.strength, 6, "strength"); H.eq(t.start, 4, "start"); H.eq(t["end"], 6, "end")
+H.eq(feel.line("right", t), "triggerfeel right automatic 120 0 0 5 38 46 6 4 6", "a line with per-weapon numbers")
+t = feel.apply(feel.describe("Automatic", {}), good.weapons["2:4754"], false)
+H.eq(t.interval, 133, "an unread interval comes from the table")
+t = feel.apply(feel.describe("Automatic", { ShotTime = 0.12 }), good.weapons["2:4754"], true)
+H.eq(t.strength, 0, "a game's own per-weapon profile keeps its break"); H.eq(t.start, 0, "start"); H.eq(t["end"], 0, "end")
+H.eq(t.amp, 5, "but the kick is still the table's")
+H.eq(feel.line("right", feel.apply(live, nil, false)), "triggerfeel right automatic 120 0 0", "no entry: timing only")
+H.eq(feel.apply(nil, good.weapons["2:4754"], false), nil, "no description: nothing")
+H.eq(feel.line("right", feel.apply(feel.describe("Melee", nil), good.weapons["2:10"], false)), "triggerfeel right melee 0 0 0 0 0 0 3 0 0", "melee strength")
+H.all_valid({ feel.line("right", feel.apply(live, good.weapons["2:4754"], false)) }, "feel")
+
 H.done("test_feel")

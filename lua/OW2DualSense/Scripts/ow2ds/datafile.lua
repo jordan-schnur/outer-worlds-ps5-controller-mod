@@ -11,9 +11,9 @@ local M = {}
 M.FORMAT = 1
 
 -- Evaluates the text as a Lua chunk with an empty environment, so a data file cannot call anything.
-function M.parse(text)
+function M.parse(text, name)
   if type(text) ~= "string" then return nil, "no text" end
-  local chunk, err = load(text, "=ow2ds_data.lua", "t", {})
+  local chunk, err = load(text, "=" .. (name or "ow2ds_data.lua"), "t", {})
   if not chunk then return nil, err end
   local ok, res = pcall(chunk)
   if not ok then return nil, tostring(res) end
@@ -21,12 +21,12 @@ function M.parse(text)
   return res
 end
 
-function M.read(path, open)
+function M.read(path, open, name)
   local f = (open or io.open)(path, "r")
   if not f then return nil, "not found" end
   local text = f:read("a")
   f:close()
-  return M.parse(text)
+  return M.parse(text, name)
 end
 
 local function isint(v) return type(v) == "number" and v == math.floor(v) end

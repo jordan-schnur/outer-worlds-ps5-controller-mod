@@ -1,0 +1,297 @@
+{
+ "generator": "invented for tests",
+ "weapons": [
+  {
+   "class": "Light_C",
+   "family": "Pistols/Light",
+   "tier": "Base",
+   "flags": {
+    "npc": false
+   },
+   "name": {
+    "string_table_id": 9,
+    "string_id": 1
+   },
+   "stats": {
+    "fire_mode": {
+     "value": "SemiAutomatic"
+    },
+    "shot_time": {
+     "value": 0.2
+    },
+    "damage": {
+     "value": 10
+    },
+    "recoil_speed_multiplier": {
+     "value": 0.4
+    },
+    "weight": {
+     "value": 1
+    }
+   }
+  },
+  {
+   "class": "Mid_C",
+   "family": "Rifles/Mid",
+   "tier": "Base",
+   "flags": {
+    "npc": false
+   },
+   "name": {
+    "string_table_id": 9,
+    "string_id": 2
+   },
+   "stats": {
+    "fire_mode": {
+     "value": "Automatic"
+    },
+    "shot_time": {
+     "value": 0.1
+    },
+    "damage": {
+     "value": 30
+    },
+    "recoil_speed_multiplier": {
+     "value": 1.0
+    },
+    "weight": {
+     "value": 3
+    }
+   }
+  },
+  {
+   "class": "Heavy_C",
+   "family": "Cannons/Heavy",
+   "tier": "Base",
+   "flags": {
+    "npc": false
+   },
+   "name": {
+    "string_table_id": 9,
+    "string_id": 3
+   },
+   "stats": {
+    "fire_mode": {
+     "value": "SemiAutomatic"
+    },
+    "shot_time": {
+     "value": 0.8
+    },
+    "damage": {
+     "value": 200
+    },
+    "recoil_speed_multiplier": {
+     "value": 1.5
+    },
+    "weight": {
+     "value": 5
+    }
+   }
+  },
+  {
+   "class": "Burst_C",
+   "family": "Rifles/Burst",
+   "tier": "Base",
+   "flags": {
+    "npc": false
+   },
+   "name": {
+    "string_table_id": 9,
+    "string_id": 4
+   },
+   "stats": {
+    "fire_mode": {
+     "value": "Burst"
+    },
+    "shot_time": {
+     "value": 0.3
+    },
+    "shots_per_burst": {
+     "value": 3
+    },
+    "burst_duration": {
+     "value": 0.24
+    },
+    "damage": {
+     "value": 20
+    },
+    "recoil_speed_multiplier": {
+     "value": 0.8
+    },
+    "weight": {
+     "value": 3
+    }
+   }
+  },
+  {
+   "class": "Charge_C",
+   "family": "Beams/Charge",
+   "tier": "Base",
+   "flags": {
+    "npc": false
+   },
+   "name": {
+    "string_table_id": 9,
+    "string_id": 5
+   },
+   "stats": {
+    "fire_mode": {
+     "value": "Charge"
+    },
+    "shot_time": {
+     "value": 0.2
+    },
+    "charge_duration": {
+     "value": 1.5
+    },
+    "damage": {
+     "value": 60
+    }
+   }
+  },
+  {
+   "class": "Bare_C",
+   "family": "Odd/Bare",
+   "tier": "Base",
+   "flags": {
+    "npc": false
+   },
+   "name": {
+    "string_table_id": 9,
+    "string_id": 6
+   },
+   "stats": {
+    "fire_mode": {
+     "value": "Automatic"
+    }
+   }
+  },
+  {
+   "class": "Knife_C",
+   "family": "Melee/Light",
+   "tier": "Base",
+   "flags": {
+    "npc": false
+   },
+   "name": {
+    "string_table_id": 9,
+    "string_id": 7
+   },
+   "stats": {
+    "melee_swing_time": {
+     "value": 0.5
+    },
+    "damage": {
+     "value": 20
+    }
+   }
+  },
+  {
+   "class": "Hammer_C",
+   "family": "Melee/Heavy",
+   "tier": "Base",
+   "flags": {
+    "npc": false
+   },
+   "name": {
+    "string_table_id": 9,
+    "string_id": 8
+   },
+   "stats": {
+    "melee_swing_time": {
+     "value": 1.0
+    },
+    "damage": {
+     "value": 90
+    }
+   }
+  },
+  {
+   "class": "Boss_C",
+   "family": "Cannons/Heavy",
+   "tier": "NPC",
+   "flags": {
+    "npc": true
+   },
+   "name": {
+    "string_table_id": 9,
+    "string_id": 9
+   },
+   "stats": {
+    "fire_mode": {
+     "value": "SemiAutomatic"
+    },
+    "shot_time": {
+     "value": 5.0
+    },
+    "damage": {
+     "value": 9999
+    },
+    "recoil_speed_multiplier": {
+     "value": 9
+    },
+    "weight": {
+     "value": 99
+    }
+   }
+  },
+  {
+   "class": "Mid_Modded_C",
+   "family": "Rifles/Mid",
+   "tier": "Modded",
+   "flags": {
+    "npc": false
+   },
+   "name": {
+    "string_table_id": 9,
+    "string_id": 2
+   },
+   "stats": {
+    "fire_mode": {
+     "value": "Automatic"
+    },
+    "shot_time": {
+     "value": 0.05
+    },
+    "damage": {
+     "value": 30
+    },
+    "recoil_speed_multiplier": {
+     "value": 1.0
+    },
+    "weight": {
+     "value": 3
+    }
+   }
+  },
+  {
+   "class": "Base_C",
+   "family": "Base",
+   "tier": "Base",
+   "flags": {
+    "npc": false
+   },
+   "name": {
+    "string_table_id": 9,
+    "string_id": null
+   },
+   "stats": {}
+  },
+  {
+   "class": "Strange_C",
+   "family": "Odd/Strange",
+   "tier": "Base",
+   "flags": {},
+   "name": {
+    "string_table_id": 9,
+    "string_id": 10
+   },
+   "stats": {
+    "fire_mode": "Automatic",
+    "shot_time": "fast",
+    "damage": -5,
+    "recoil_speed_multiplier": null
+   }
+  }
+ ]
+}

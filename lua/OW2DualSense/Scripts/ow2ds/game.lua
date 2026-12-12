@@ -403,6 +403,12 @@ function M.new(env)
   function self.data() return data end
 
   -- Data from the local file: plain tables, no game access at all. Returns the labels set.
+  -- The per-weapon feel table (feel.lua, ow2ds_feel.lua): { ["table:string"] = entry }.
+  local feel_weapons = nil
+  function self.inject_feel(weapons)
+    feel_weapons = type(weapons) == "table" and weapons or nil
+  end
+
   function self.inject_data(d)
     local set = {}
     for _, label in ipairs{ "triggers", "lightbar" } do
@@ -466,6 +472,7 @@ function M.new(env)
   end
 
   local waiting_logged = false
+  local last_feel = { id = nil, values = {} }
 
   -- The equipped weapon and the trigger profiles that go with it.
   function self.group_weapon(pc)
@@ -501,12 +508,19 @@ function M.new(env)
       local fm = nil
       if fire_mode ~= nil then
         fm = {}
+        -- A member whose read fails keeps the value last read for this same weapon, so one bad
+        -- poll cannot change the line (and drop the kicks of a pull in progress).
+        if last_feel.id ~= id then last_feel = { id = id, values = {} } end
         for _, m in ipairs(names.feel_members) do
           local v = self.read("weapon.feel." .. m, mode, m)
-          if type(v) == "number" then fm[m] = v end
+          if type(v) == "number" then last_feel.values[m] = v else v = last_feel.values[m] end
+          fm[m] = v
         end
       end
-      snap.weapon.feel = feel.describe(mode_name, fm)
+      local key = datatables.loc_key(loc)
+      local entry = feel_weapons and key and feel_weapons[key] or nil
+      local game_profile = sel and type(sel.source) == "string" and sel.source:find("^custom") ~= nil
+      snap.weapon.feel = feel.apply(feel.describe(mode_name, fm), entry, game_profile)
       log.once("info", ("weapon %s: trigger feel %s"):format(tostring(id), tostring(feel.line("right", snap.weapon.feel))))
     end
     return snap

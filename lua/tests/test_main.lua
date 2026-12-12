@@ -129,6 +129,23 @@ local function world()
   return w
 end
 local DATA_PATH_KEY = (arg[0]:match("^(.*)[/\\]") or ".") .. "/../OW2DualSense/Scripts/ow2ds_data.lua"
+local FEEL_PATH_KEY = (arg[0]:match("^(.*)[/\\]") or ".") .. "/../OW2DualSense/Scripts/ow2ds_feel.lua"
+
+-- the per-weapon feel table: read with the flag on, reported, never read with it off
+for _, case in ipairs{
+  { flag = true, file = 'return { format = 1, weapons = { ["7:99"] = { mode = "automatic", interval = 100, amp = 4 } } }', want = "feel: loaded 1 weapons" },
+  { flag = true, file = 'return { format = 1, weapons = { ["7:99"] = { mode = "fast" } } }', want = "is invalid and was not used" },
+  { flag = true, file = nil, want = "no ow2ds_feel.lua beside config.lua" },
+  { flag = false, file = 'return { format = 1, weapons = {} }', want = nil },
+} do
+  clock_now = 1000
+  local w = world()
+  run(w.ue, { config = { probe = false, glyphs = false, trigger_feel = case.flag }, files = { [DATA_PATH_KEY] = DATA_FILE, [FEEL_PATH_KEY] = case.file } })
+  ticks(24, 0.25)
+  local found = false
+  for _, m in ipairs(env.printed) do if m:find("feel:", 1, true) and (case.want == nil or m:find(case.want, 1, true)) then found = true end end
+  H.eq(found, case.want ~= nil, ("feel file (flag %s): %s"):format(tostring(case.flag), tostring(case.want)))
+end
 
 do
   clock_now = 1000

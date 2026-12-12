@@ -38,11 +38,66 @@ function M.describe(mode_name, fm)
   return d
 end
 
+-- The per-weapon table, ow2ds_feel.lua beside config.lua, written by tools/trigger-feel.py from the
+-- player's own weapon stats: { format = 1, weapons = { ["table:string"] = { mode, interval, count,
+-- charge, amp, freq, kick_ms, strength, start, ["end"] } } }, keyed like datatables.loc_key.
+M.FORMAT = 1
+local MODE_TOKENS = {}
+for _, v in pairs(TOKENS) do MODE_TOKENS[v] = true end
+-- Each number's range: what the DLL's parser accepts (docs/architecture.md, triggerfeel).
+local RANGES = { interval = 10000, count = 20, charge = 30000, amp = 8, freq = 255, kick_ms = 100, strength = 8, start = 9, ["end"] = 9 }
+local TUNED = { "amp", "freq", "kick_ms", "strength", "start", "end" }
+
+local function isint(v) return type(v) == "number" and v == math.floor(v) end
+
+-- Returns a list of error strings naming the field at fault; empty when valid.
+function M.validate(t)
+  if type(t) ~= "table" then return { "the file must return a table" } end
+  local errs = {}
+  if t.format ~= M.FORMAT then errs[#errs + 1] = ("format: must be %d, got %s"):format(M.FORMAT, tostring(t.format)) end
+  if type(t.weapons) ~= "table" then errs[#errs + 1] = "weapons: must be a table"; return errs end
+  for k, e in pairs(t.weapons) do
+    local path = ("weapons[%s]"):format(tostring(k))
+    if type(k) ~= "string" or not k:match("^%d+:%d+$") then errs[#errs + 1] = path .. ": the key must be \"table:string\""
+    elseif type(e) ~= "table" then errs[#errs + 1] = path .. ": must be a table"
+    else
+      if not MODE_TOKENS[e.mode] then errs[#errs + 1] = path .. ".mode: not a firing shape: " .. tostring(e.mode) end
+      for f, max in pairs(RANGES) do
+        local v = e[f]
+        if v ~= nil and not (isint(v) and v >= 0 and v <= max) then errs[#errs + 1] = ("%s.%s: must be an integer 0-%d, got %s"):format(path, f, max, tostring(v)) end
+      end
+    end
+  end
+  table.sort(errs)
+  return errs
+end
+
+-- d (from describe) with the weapon's table entry: timing the live read left unknown is taken from
+-- the table, and the per-weapon numbers are added. When the game has its own profile for this
+-- weapon (game_profile), its break stands: strength and zones stay 0 (keep the base). Pure.
+function M.apply(d, entry, game_profile)
+  if type(d) ~= "table" then return nil end
+  if type(entry) ~= "table" then return d end
+  local out = {}
+  for k, v in pairs(d) do out[k] = v end
+  for _, f in ipairs{ "interval", "count", "charge" } do
+    if (out[f] or 0) == 0 and isint(entry[f]) then out[f] = entry[f] end
+  end
+  for _, f in ipairs(TUNED) do out[f] = isint(entry[f]) and entry[f] or 0 end
+  if game_profile then out.strength, out.start, out["end"] = 0, 0, 0 end
+  out.tuned = true
+  return out
+end
+
 -- Returns nil only for a bad side.
 function M.line(side, d)
   if not SIDES[side] then return nil end
   if type(d) ~= "table" or not d.mode then return "triggerfeel " .. side .. " off" end
-  return ("triggerfeel %s %s %d %d %d"):format(side, d.mode, d.interval, d.count, d.charge)
+  local line = ("triggerfeel %s %s %d %d %d"):format(side, d.mode, d.interval, d.count, d.charge)
+  if d.tuned then
+    for _, f in ipairs(TUNED) do line = line .. " " .. tostring(d[f]) end
+  end
+  return line
 end
 
 return M

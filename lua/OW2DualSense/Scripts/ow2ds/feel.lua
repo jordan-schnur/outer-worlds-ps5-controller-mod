@@ -90,6 +90,31 @@ function M.apply(d, entry, game_profile)
   return out
 end
 
+-- Beam weapons (the spin beam family, the slow beam LMGs, the zyranium ray and the chainspark cannon)
+-- are ordinary automatic fire modes in the game's data: their ShotTime is the damage tick, not a round
+-- the player should feel (0.16 s for the spin beam, 0.075 s for the slow beam). docs/trigger-feel.md has
+-- no separate continuous shape; an automatic whose interval is under 100 ms already plays one continuous
+-- buzz (kAutoPulseMinIntervalMs), so a beam is described with a 50 ms interval. The class names are
+-- from the weapon stats: Class_SPCL/Spinbeam and Class_LMG/LMG_Slowbeam.
+M.BEAM_INTERVAL_MS = 50
+local BEAM_NAMES = { "Spinbeam", "Slowbeam" }
+function M.is_beam(weapon_id)
+  if type(weapon_id) ~= "string" then return false end
+  for _, n in ipairs(BEAM_NAMES) do
+    if weapon_id:find(n, 1, true) then return true end
+  end
+  return false
+end
+
+-- d (from describe or apply) as a continuous buzz for a beam weapon; d itself otherwise. Pure.
+function M.beam(d, weapon_id)
+  if type(d) ~= "table" or d.mode ~= "automatic" or not M.is_beam(weapon_id) then return d end
+  local out = {}
+  for k, v in pairs(d) do out[k] = v end
+  out.interval = M.BEAM_INTERVAL_MS
+  return out
+end
+
 -- Returns nil only for a bad side.
 function M.line(side, d)
   if not SIDES[side] then return nil end

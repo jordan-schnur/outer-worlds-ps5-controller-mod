@@ -41,6 +41,7 @@ function M.new(env)
   local ue, log, bc = env.ue or {}, env.log, env.bc
   local trigger_feel = env.trigger_feel == true
   local follow_rechamber = env.rechamber == true
+  local beam_continuous = env.beam_continuous == true
   local follow_poison, follow_medkit = env.lightbar_poison == true, env.lightbar_medkit == true
   local poison, medkit = signals.new_poison(), signals.new_medkit()
   local clock = env.clock or os.clock
@@ -589,6 +590,7 @@ function M.new(env)
       local entry = feel_weapons and key and feel_weapons[key] or nil
       local game_profile = sel and type(sel.source) == "string" and sel.source:find("^custom") ~= nil
       snap.weapon.feel = feel.apply(feel.describe(mode_name, fm), entry, game_profile)
+      if beam_continuous then snap.weapon.feel = feel.beam(snap.weapon.feel, id) end
       log.once("info", ("weapon %s: trigger feel %s"):format(tostring(id), tostring(feel.line("right", snap.weapon.feel))))
     end
     return snap

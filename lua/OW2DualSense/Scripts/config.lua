@@ -7,6 +7,7 @@ return {
   triggers = true,    -- (b) adaptive triggers: follow the equipped weapon
   release = true,     -- (c) release the triggers when paused, reloading, holstered or dead
   trigger_feel = false, -- (b) also: weapons feel different by how they fire (a kick per round on automatics, a ramp on charge weapons); needs triggers
+  beam_continuous = true, -- (b) within trigger_feel: the beam weapons (spin beam, slow beam) buzz continuously instead of pulsing per damage tick
   lightbar = true,    -- (d) light bar default colour and states
   block_feel = false, -- (i) light left-trigger resistance while blocking with a melee weapon (untested; the design guide keeps the left trigger light)
   lightbar_poison = true, -- (d) within lightbar: radiation exposure shows the zyranium poisoning state (a guess that they are the same quantity)

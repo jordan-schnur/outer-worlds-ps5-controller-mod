@@ -647,6 +647,19 @@ do
   g, s = run_table(wc, { ["7:99"] = entry })
   H.eq(s.weapon.feel.strength, 0, "game profile: break kept"); H.eq(s.weapon.feel.amp, 5, "game profile: kick from the table")
 
+  -- a beam weapon: one continuous buzz (an interval under 100 ms), only with beam_continuous
+  do
+    local wb = feel_world({ FireMode = 1, ShotTime = 0.16, ShotsPerBurst = 0, BurstDuration = 0, ChargeDuration = 0 })
+    wb.weapon = obj("Weapon_SPCL_Spinbeam_Base_C /Game/Maps/L.L:PersistentLevel.Pawn.Weapon_SPCL_Spinbeam_Base_C_0", weapon_cls, { Name = { StringTableID = 1, StringID = 1, StringTableName = "Other" }, PrimaryMode = obj("m", leaf, { FireMode = 1, ShotTime = 0.16, ShotsPerBurst = 0, BurstDuration = 0, ChargeDuration = 0 }) })
+    wb.equip = obj("E /x", equip_cls, { EquippedWeapon = wb.weapon }); wb.pawn = obj("Pawn /x", pawn_cls, { EquipmentComponent = wb.equip }); wb.pc = obj("PC /x", pc_cls, { Pawn = wb.pawn })
+    for _, case in ipairs{ { true, 50 }, { false, 160 }, { nil, 160 } } do
+      crumbs, files, printed, accessed = {}, {}, {}, {}
+      local gb = game_mod.new{ ue = wb.ue, log = L, clock = function() return 0 end, trigger_feel = true, beam_continuous = case[1] }
+      with_data(gb, { triggers = trig })
+      H.eq(gb.group_weapon((gb.controller())).weapon.feel.interval, case[2], "beam_continuous " .. tostring(case[1]))
+    end
+  end
+
   -- one failed read of a member keeps the last value read for the same weapon (no flicker)
   local vals = { FireMode = 1, ShotTime = 0.1, ShotsPerBurst = 0, BurstDuration = 0, ChargeDuration = 0 }
   local wf = feel_world(vals)

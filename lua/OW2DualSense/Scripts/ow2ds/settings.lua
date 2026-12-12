@@ -9,6 +9,8 @@ M.DEFAULTS = {
   -- Per-weapon trigger feel (docs/trigger-feel.md): kicks per round, charge ramps. Off until the
   -- break point is confirmed in play, so that can be tested alone first.
   trigger_feel = false,
+  -- Within trigger_feel: beam weapons (spin beam, slow beam) get one continuous buzz, not a pulse per damage tick.
+  beam_continuous = true,
   lightbar = true,  -- (d) light bar default colour and states
   -- (g) release the triggers, pause the audio haptics and hold the light bar steady during conversations
   -- and cutscenes (docs/lua-mod.md, "Pause and conversations"). A new read of the player's animation instances.
@@ -50,7 +52,7 @@ function M.resolve(user)
   for k, v in pairs(M.DEFAULTS) do s[k] = v end
   if type(user) ~= "table" then return s end
 
-  for _, k in ipairs{ "data", "triggers", "release", "trigger_feel", "lightbar", "pause", "pause_cinematic", "rechamber", "lightbar_poison", "lightbar_medkit", "block_feel", "glyphs", "game_settings", "probe", "load_assets_in_game" } do
+  for _, k in ipairs{ "data", "triggers", "release", "trigger_feel", "beam_continuous", "lightbar", "pause", "pause_cinematic", "rechamber", "lightbar_poison", "lightbar_medkit", "block_feel", "glyphs", "game_settings", "probe", "load_assets_in_game" } do
     if type(user[k]) == "boolean" then s[k] = user[k] end
   end
   if type(user.probe_path) == "string" and user.probe_path ~= "" then s.probe_path = user.probe_path end

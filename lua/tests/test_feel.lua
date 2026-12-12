@@ -60,4 +60,23 @@ H.eq(feel.apply(nil, good.weapons["2:4754"], false), nil, "no description: nothi
 H.eq(feel.line("right", feel.apply(feel.describe("Melee", nil), good.weapons["2:10"], false)), "triggerfeel right melee 0 0 0 0 0 0 3 0 0", "melee strength")
 H.all_valid({ feel.line("right", feel.apply(live, good.weapons["2:4754"], false)) }, "feel")
 
+-- beam weapons: a continuous buzz, not a pulse per round
+do
+  local auto = feel.describe("Automatic", { ShotTime = 0.16 })
+  H.eq(feel.line("right", auto), "triggerfeel right automatic 160 0 0", "the spin beam's own 0.16 s interval would pulse")
+  for _, id in ipairs{ "Weapon_SPCL_Spinbeam_Base_C /Game/Maps/L.L:PersistentLevel.Pawn.Weapon_SPCL_Spinbeam_Base_C_0", "Weapon_SPCL_Spinbeam_Unique_ZyraniumRay_C /Game/x", "Weapon_LMG_Slowbeam_Unique_ChainsparkCannon_C /Game/x" } do
+    H.eq(feel.line("right", feel.beam(auto, id)), "triggerfeel right automatic 50 0 0", "continuous: " .. id:match("^(%S+)"))
+  end
+  H.eq(feel.line("right", feel.beam(auto, "Weapon_AR_Standard_BASE_C /Game/x")), "triggerfeel right automatic 160 0 0", "a rifle keeps its interval")
+  H.eq(feel.line("right", feel.beam(auto, "Weapon_SPCL_Minigun_Unique_Base_C /Game/x")), "triggerfeel right automatic 160 0 0", "the minigun is not a beam")
+  H.eq(auto.interval, 160, "the description is not changed")
+  local tuned = feel.apply(auto, good.weapons["2:4754"], false)
+  H.eq(feel.line("right", feel.beam(tuned, "Weapon_SPCL_Spinbeam_Base_C /x")), "triggerfeel right automatic 50 0 0 5 38 46 6 4 6", "the per-weapon numbers are kept")
+  H.eq(feel.beam(nil, "Weapon_SPCL_Spinbeam_Base_C /x"), nil, "no description")
+  H.eq(feel.beam(auto, nil), auto, "no id")
+  local semi = feel.describe("SemiAutomatic", { ShotTime = 0.2 })
+  H.eq(feel.beam(semi, "Weapon_SPCL_Spinbeam_Base_C /x").interval, 200, "only an automatic is made continuous")
+  H.all_valid({ feel.line("right", feel.beam(auto, "Weapon_SPCL_Spinbeam_Base_C /x")) }, "beam")
+end
+
 H.done("test_feel")

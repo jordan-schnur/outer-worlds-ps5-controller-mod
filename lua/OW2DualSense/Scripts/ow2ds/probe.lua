@@ -3,8 +3,9 @@
 -- (breadcrumb, denylist, reflection checks). The settings menu's nested row lists are the
 -- exception: struct fields have no reflection to check against, so each list is walked as one
 -- breadcrumbed step (a crash anywhere in it denies that whole walk next time), reading only the
--- header fields named in names.settings_fields. It never raises, and caps its own run time and
--- file size. No scans of the object array.
+-- header fields named in names.settings_fields, through a bounded walk (probe_logic.new_walk). It
+-- never raises, caps its own run time and file size, and writes each line as it goes so a run that
+-- never ends still leaves a partial report. No scans of the object array.
 local names = require("ow2ds.names")
 local logic = require("ow2ds.probe_logic")
 local tabledump = require("ow2ds.tabledump")
@@ -13,6 +14,9 @@ local M = {}
 
 local MAX_BYTES = 2 * 1024 * 1024
 local MAX_SECONDS = 15
+-- Settings-menu walk caps, per F8. The real asset list is 6 categories, about 20 groups and under
+-- 100 rows (ow2ds_probe_4.txt, 2026-12-12), so these leave room without letting a bad size run on.
+local WALK = { max_entries = 256, max_depth = 3, max_nodes = 1500, max_seconds = 5 }
 
 function M.new(env)
   local g, log, ue, bc = env.game, env.log, env.ue or {}, env.bc
@@ -41,7 +45,6 @@ function M.new(env)
   -- play session cannot see: whether the PC row list holds the PS5 rows (ESetting 110 rumble, 209
   -- adaptive triggers, 210 light bar), and whether the open menu's own copy of the list drops them.
   local WATCH = { [110] = "ControllerRumble", [209] = "EnableAdaptiveTriggers", [210] = "EnableLightbar" }
-  local MAX_ITEMS = 400
 
   local function field(s, k)
     local ok, v = pcall(function() return g.unwrap(s[k]) end)
@@ -55,32 +58,32 @@ function M.new(env)
     local ok, s = pcall(function() return g.text(o:GetFullName()) end)
     return ok and s or "?"
   end
-  -- UE4SS arrays: ForEach(index, element), with :get() on each element.
-  local function each(arr, budget, fn)
-    pcall(function()
-      arr:ForEach(function(_, e)
-        budget.n = budget.n + 1
-        if budget.n > MAX_ITEMS then return true end
-        fn(g.unwrap(e))
-      end)
-    end)
+  -- Every element handed over is unwrapped again through game.lua (UE4SS :get()).
+  local function each(w, arr, depth, label, fn)
+    w:each(arr, depth, label, function(e) fn(g.unwrap(e)) end)
+  end
+  -- The cuts added since `from`, as report lines; returns whether there were any.
+  local function report_cuts(w, from, out, depth)
+    local list = w:cuts()
+    for i = from + 1, #list do out(depth, "cut: " .. list[i]) end
+    return #list > from
   end
 
-  local function rows(id, list_obj, out, depth)
+  local function rows(w, id, list_obj, out, depth)
     local arr = g.read(id, list_obj, "CombinedSettingsList")
     if arr == nil then out(depth, "CombinedSettingsList: not readable"); return end
-    local budget, found, numeric = { n = 0 }, {}, 0
+    local from, found, numeric = #w:cuts(), {}, 0
     g.acc(id .. ".walk", "CombinedSettingsList", function()
-      each(arr, budget, function(cat)
+      each(w, arr, 1, "CombinedSettingsList", function(cat)
         out(depth, "category " .. tostring(field(cat, "SettingCategory")))
         local groups = field(cat, "SubcategoryGroups")
         if groups == nil then return end
-        each(groups, budget, function(grp)
+        each(w, groups, 2, "SubcategoryGroups", function(grp)
           out(depth + 1, ("group: subcategory %s (bUseSubcategoryEnum %s)"):format(
             tostring(field(grp, "SubcategoryEnum")), tostring(field(grp, "bUseSubcategoryEnum"))))
           local items = field(grp, "SettingItemsInGroup")
           if items == nil then return end
-          each(items, budget, function(item)
+          each(w, items, 3, "SettingItemsInGroup", function(item)
             local st = field(item, "SettingToBuild")
             if st == nil then out(depth + 2, "item: SettingToBuild not readable"); return end
             local us = tonumber(field(st, "UserSettingToBuild"))
@@ -93,11 +96,10 @@ function M.new(env)
         end)
       end)
     end)
-    local truncated = budget.n > MAX_ITEMS
-    if truncated then out(depth, "(stopped after " .. MAX_ITEMS .. " entries)") end
+    local truncated = report_cuts(w, from, out, depth)
     -- "NOT listed" only when every entry was seen and the ESetting values read as numbers; otherwise
     -- a missing row may just be one the walk could not read.
-    local unsure = truncated and "unknown (the walk stopped early)"
+    local unsure = truncated and "unknown (the walk was cut)"
       or (numeric == 0 and "unknown (no ESetting value read as a number)") or nil
     for _, v in ipairs{ 110, 209, 210 } do
       out(depth, ("%s (%d): %s"):format(WATCH[v], v, found[v] and "listed" or unsure or "NOT listed"))
@@ -116,8 +118,12 @@ function M.new(env)
     return list
   end
 
-  local function settings_menu(out)
+  local function settings_menu(out, seconds)
     out(0, "== settings menu (read only)")
+    local w = logic.new_walk{ max_entries = WALK.max_entries, max_depth = WALK.max_depth, max_nodes = WALK.max_nodes,
+      max_seconds = math.min(WALK.max_seconds, seconds), clock = clock }
+    out(1, ("walk caps: %d entries per array, depth %d, %d elements in all, %g s"):format(
+      WALK.max_entries, WALK.max_depth, WALK.max_nodes, math.min(WALK.max_seconds, seconds)))
     local toggles = g.group_game_settings()
     if toggles then
       out(1, ("game's toggles now: rumble=%s adaptive_triggers=%s lightbar=%s"):format(
@@ -127,18 +133,18 @@ function M.new(env)
     end
     local list = g.static_find("probe.settings.list", names.settings_list)
     out(1, names.settings_list .. ": " .. (list and "found" or "not found"))
-    if list then rows("probe.settings.rows", list, out, 2) end
+    if list then rows(w, "probe.settings.rows", list, out, 2) end
     -- The live subsystem: its hidden tags hide OEI asset rows only (they carry the tags).
     for _, s in ipairs(live("probe.settings.subsystem", { "SettingsSubsystem_C", "OwSettingsSubsystem" })) do
       out(1, "subsystem " .. s.name)
       out(2, "CombinedSettingsList -> " .. name_of(g.read("probe.settings.subsystem.list", s.o, "CombinedSettingsList")))
       local tags = g.read("probe.settings.subsystem.hidden", s.o, "HiddenTags")
       if tags ~= nil then
-        local budget = { n = 0 }
+        local from, n = #w:cuts(), 0
         g.acc("probe.settings.subsystem.hidden.walk", "HiddenTags", function()
-          each(tags, budget, function(t) out(2, "hidden tag " .. tostring(g.text(field(t, "TagName")))) end)
+          each(w, tags, 1, "HiddenTags", function(t) n = n + 1; out(2, "hidden tag " .. tostring(g.text(field(t, "TagName")))) end)
         end)
-        out(2, ("%d hidden tags"):format(math.min(budget.n, MAX_ITEMS)))
+        out(2, ("%d hidden tags%s"):format(n, report_cuts(w, from, out, 2) and " (cut)" or ""))
       end
     end
     -- Only while the settings menu is open: the widget's own list and how many rows it built.
@@ -154,14 +160,22 @@ function M.new(env)
       end
       local rl = g.read("probe.settings.widget.list", wdg.o, "RuntimeCombinedSettingsList")
       out(2, "RuntimeCombinedSettingsList -> " .. name_of(rl))
-      if rl then rows("probe.settings.widget.rows", rl, out, 3) end
+      if rl then rows(w, "probe.settings.widget.rows", rl, out, 3) end
     end
   end
 
   -- base_path: first report path; later ones are numbered beside it. Returns the path written, or nil.
   function self.run(base_path, reason)
+    -- The file is opened first and written line by line: a run that hangs or dies leaves what it saw.
+    local path = logic.next_path(base_path, exists)
+    local f, err = open(path, "w")
+    if not f then log.warn("probe: cannot write " .. tostring(path) .. ": " .. tostring(err)); return nil end
+    local function sink(line)
+      pcall(f.write, f, line .. "\n")
+      if f.flush then pcall(f.flush, f) end
+    end
+    local budget = logic.new_budget{ max_bytes = MAX_BYTES, max_seconds = MAX_SECONDS, clock = clock, sink = sink }
     local ok, result = pcall(function()
-      local budget = logic.new_budget{ max_bytes = MAX_BYTES, max_seconds = MAX_SECONDS, clock = clock }
       local function out(indent, text) return budget:add(string.rep("  ", indent) .. text) end
 
       out(0, "OW2DualSense probe report v4 (header-defined members only)")
@@ -217,23 +231,21 @@ function M.new(env)
       for _, t in ipairs(trace) do out(1, ("%s  %s  ->  %s"):format(t.id, t.detail, t.result)) end
 
       out(0, "")
-      settings_menu(out)
+      settings_menu(out, budget:remaining())
       if bc then bc:idle() end
 
       out(0, "")
       if glyphs then glyphs.report(out) end
 
-      local path = logic.next_path(base_path, exists)
-      local f, err = open(path, "w")
-      if not f then log.warn("probe: cannot write " .. tostring(path) .. ": " .. tostring(err)); return nil end
-      pcall(f.write, f, budget:text())
-      pcall(f.close, f)
-      log.info("probe: report written to " .. path)
-      return path
     end)
     if bc then bc:idle() end
-    if not ok then log.warn("probe: run failed: " .. tostring(result)); return nil end
-    return result
+    local footer = budget:footer()
+    if footer then sink(footer) end
+    if not ok then sink("-- report ended early: the run failed: " .. tostring(result)) end
+    pcall(f.close, f)
+    if not ok then log.warn("probe: run failed (partial report in " .. path .. "): " .. tostring(result)); return nil end
+    log.info("probe: report written to " .. path)
+    return path
   end
 
   return self

@@ -78,7 +78,9 @@ private:
 class Ducker {
 public:
     Ducker(double rate, const HapticsTuning& t);
-    StereoFrame process(StereoFrame in, bool rumble_active);
+    // `floor_gain`: a second, deeper target the caller may ask for (the
+    // shot's duck); the lower of the two wins, so the two never stack.
+    StereoFrame process(StereoFrame in, bool rumble_active, double floor_gain = 1.0);
     float gain() const { return static_cast<float>(gain_); }
 
 private:
@@ -93,7 +95,9 @@ public:
     AudioPathMixer(double rate, const HapticsTuning& t, float gain, float rumble_mix);
     void set_gain(float gain) { gain_ = gain; }
     void set_paused(bool paused) { paused_ = paused; }
-    StereoFrame process(StereoFrame audio, StereoFrame rumble, bool rumble_active);
+    // `duck_gain`: Ducker's second target, 1 for none.
+    StereoFrame process(StereoFrame audio, StereoFrame rumble, bool rumble_active,
+                        double duck_gain = 1.0);
     float fatigue_gain() const { return fatigue_.gain(); }
 
 private:

@@ -495,3 +495,143 @@ TEST_CASE("shot kick: UI ticks are planned exactly when the bus plan has the UI 
         }
     }
 }
+
+TEST_CASE("shot kick: a level floor lifts the light weapons, and is off by default") {
+    FeelSpec light = spec(FeelMode::SemiAutomatic);
+    light.kick_amplitude = 2;
+    FeelSpec hard = light;
+    hard.kick_amplitude = 8;
+    ShotKickTuning t;  // gain 0.6, floor 0: gain * a / 8, as before
+    CHECK(shot_train(light, ShotEdge::Press, 0.0, t)->amplitude == doctest::Approx(0.15f));
+    t.gain = 1.0f;
+    t.floor = 0.5f;
+    // floor + (1 - floor) * a / 8, all times the gain.
+    CHECK(shot_train(light, ShotEdge::Press, 0.0, t)->amplitude == doctest::Approx(0.625f));
+    CHECK(shot_train(hard, ShotEdge::Press, 0.0, t)->amplitude == doctest::Approx(1.0f));
+}
+
+TEST_CASE("shot kick: a lowest frequency raises the weapon's kick, off by default") {
+    FeelSpec s = spec(FeelMode::SemiAutomatic);
+    s.kick_frequency = 36;
+    ShotKickTuning t;
+    CHECK(shot_train(s, ShotEdge::Press, 0.0, t)->hz == doctest::Approx(36.0f));
+    t.min_hz = 70.0f;
+    CHECK(shot_train(s, ShotEdge::Press, 0.0, t)->hz == doctest::Approx(70.0f));
+    s.kick_frequency = 120;
+    CHECK(shot_train(s, ShotEdge::Press, 0.0, t)->hz == doctest::Approx(120.0f));
+}
+
+TEST_CASE("shot kick: the train carries the duck depths") {
+    ShotKickTuning t;
+    t.duck_db = 30.0f;
+    t.rumble_duck_db = 12.0f;
+    const auto tr = shot_train(spec(FeelMode::SemiAutomatic), ShotEdge::Press, 0.0, t);
+    CHECK(tr->duck_db == doctest::Approx(30.0f));
+    CHECK(tr->rumble_duck_db == doctest::Approx(12.0f));
+    const ShotKickTuning d;
+    CHECK(d.duck_db == doctest::Approx(9.0f));  // the depth the shared ducker had
+    CHECK(d.rumble_duck_db == 0.0f);            // the game's rumble untouched
+}
+
+TEST_CASE("shot kick: the box carries every field") {
+    ShotTrain t;
+    t.id = 7;
+    t.count = 3;
+    t.start = 1.25;
+    t.stop = 2.5;
+    t.interval_ms = 60;
+    t.hz = 58.0f;
+    t.amplitude = 0.4f;
+    t.length_ms = 36.0f;
+    t.duck_tail_ms = 120.0f;
+    t.duck_db = 60.0f;
+    t.rumble_duck_db = 18.0f;
+    ShotTrainBox box;
+    box.store(t);
+    ShotTrain out;
+    REQUIRE(box.load(out));
+    CHECK(out == t);
+}
+
+TEST_CASE("shot kick: new tuning applies to the next train, live") {
+    ShotKickTuning t;
+    t.enabled = true;
+    ShotTracker tr(t);
+    ShotInputs in = inputs(spec(FeelMode::SemiAutomatic));
+    tr.update(in);
+    t.gain = 1.0f;
+    t.duck_tail_ms = 300.0f;
+    tr.set_tuning(t);
+    in.presses = 1;
+    in.pressed_at = 1.0;
+    const auto train = tr.update(in);
+    REQUIRE(train.has_value());
+    CHECK(train->amplitude == doctest::Approx(0.625f));  // default amplitude 5 at gain 1
+    CHECK(train->duck_tail_ms == doctest::Approx(300.0f));
+}
+
+TEST_CASE("shot kick: turning it off live stops a running train and starts no more") {
+    ShotKickTuning t;
+    t.enabled = true;
+    ShotTracker tr(t);
+    ShotInputs in = inputs(spec(FeelMode::Automatic, 100));
+    tr.update(in);
+    in.presses = 1;
+    in.pressed_at = 1.0;
+    in.firing = true;
+    in.now = 1.0;
+    REQUIRE(tr.update(in).has_value());
+    t.enabled = false;
+    tr.set_tuning(t);
+    in.now = 1.3;
+    const auto stopped = tr.update(in);
+    REQUIRE(stopped.has_value());
+    CHECK(stopped->stop == doctest::Approx(1.3));
+    in.presses = 2;
+    in.pressed_at = 2.0;
+    in.now = 2.0;
+    CHECK_FALSE(tr.update(in).has_value());
+    // Back on: a press from while it was off is not replayed, the next one kicks.
+    t.enabled = true;
+    tr.set_tuning(t);
+    in.now = 2.1;
+    CHECK_FALSE(tr.update(in).has_value());
+    in.presses = 3;
+    in.pressed_at = 2.2;
+    in.now = 2.2;
+    CHECK(tr.update(in).has_value());
+}
+
+TEST_CASE("shot kick: the tracker's inputs come from the fire trigger's program") {
+    TriggerProgram p;
+    p.set_base(TriggerWeapon{4, 6, 4}, false);
+    p.set_feel(spec(FeelMode::Automatic, 100), 1.0f, false);
+    p.on_report(true, 1.0);
+    const ShotInputs in = shot_inputs(p, true, 1.01);
+    CHECK(in.presses == 1);
+    CHECK(in.pressed_at == 1.0);
+    CHECK(in.firing);
+    CHECK(in.has_feel);
+    CHECK(in.feel.mode == FeelMode::Automatic);
+    CHECK(in.allowed);
+    CHECK(in.now == 1.01);
+}
+
+TEST_CASE("shot kick: the new settings, live") {
+    Config c;
+    CHECK(assign_setting(c, "haptics.shot_kick_floor", "0.5"));
+    CHECK(c.haptics_shot_kick.floor == doctest::Approx(0.5f));
+    CHECK(assign_setting(c, "haptics.shot_kick_min_hz", "70"));
+    CHECK(c.haptics_shot_kick.min_hz == doctest::Approx(70.0f));
+    CHECK(assign_setting(c, "haptics.shot_kick_duck_db", "60"));
+    CHECK(c.haptics_shot_kick.duck_db == doctest::Approx(60.0f));
+    CHECK(assign_setting(c, "haptics.shot_kick_rumble_duck_db", "12"));
+    CHECK(c.haptics_shot_kick.rumble_duck_db == doctest::Approx(12.0f));
+    for (const char* id : {"haptics.shot_kick", "haptics.shot_kick_gain", "haptics.shot_kick_floor",
+                           "haptics.shot_kick_min_hz", "haptics.shot_kick_duck_ms",
+                           "haptics.shot_kick_duck_db", "haptics.shot_kick_rumble_duck_db"}) {
+        const SettingDef* d = find_setting(id);
+        REQUIRE(d != nullptr);
+        CHECK(d->apply == SettingApply::Live);
+    }
+}

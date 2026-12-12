@@ -65,6 +65,10 @@ struct Config {
     float haptics_rumble_low_hz = 70.0f;                  // [haptics] rumble_low_hz, 20-500
     float haptics_rumble_high_hz = 180.0f;                // [haptics] rumble_high_hz, 20-500
     HapticsTuning haptics;                                // [haptics] the gate and the rest
+    // How much captured sound may wait for the sender, in ms. 32 is the
+    // sender's constants from before T40; see docs/architecture.md before
+    // lowering it.
+    float haptics_ring_ms = 32.0f;                        // [haptics] ring_ms, 16-64
     // On while we find out which of the game's buses exist; it only logs.
     bool haptics_wwise_probe = true;                      // [haptics] wwise_probe
     std::vector<std::string> haptics_wwise_probe_buses = default_probe_buses();  // [haptics] wwise_probe_buses

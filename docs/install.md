@@ -92,6 +92,7 @@ echo trigger right weapon 2 5 8 | ow2ds_tool send
 - `list` shows the controllers it can find.
 - `monitor` shows the controller's input as you press buttons and move sticks.
 - `send` reads command lines from standard input and sends them on. The example above gives the right trigger a click. Command lines are described in [architecture.md](architecture.md#the-pipe-protocol).
+- `trigger-feel <mode> <interval_ms> [burst_count] [charge_ms]` puts the game's own effect for that mode on the right trigger (a click at zones 4 to 6 for guns, light resistance for melee) with the per-weapon feel on top, and prints each effect it applies as you pull, with the time since the press. Try `ow2ds_tool trigger-feel automatic 100` (a kick per round at 600 rounds a minute), `automatic 66` (900 a minute: a continuous buzz), `semiautomatic 0`, `burst 80 3` and `charge 0 0 1500`. `0` means the game gave no value. Ctrl+C releases the trigger. See [trigger-feel.md](trigger-feel.md) for what each mode should feel like.
 - `haptics-test` plays a 5-second pattern on the actuators (60 Hz left, right, both, then a sweep) through the same path the game uses, and reports what it sent.
 - `haptics-capture [seconds]` captures the default output device (60 seconds by default) and prints, every second, the level before the gate, the level after it and how long the gate was open. Play a video or the game while it runs to tune the `[haptics]` keys.
 - `haptics-file <file.wav>` runs a recording (16-bit or float, 48 kHz or another multiple of 3 kHz) through the whole chain to the controller, printing the gate per second first.
@@ -179,6 +180,10 @@ ow2ds_tool trigger-cal right weapon 4 6 4
 ```
 
 That applies the effect (the same arguments as on the pipe; `left` works too) and prints the raw trigger as you pull, one line per few units or per change of the pad's status, with the pad's status byte and the raw press and release points marked. Pull slowly, then let go and press Ctrl+C. It releases the trigger and prints a summary: the raw range each status and zone was seen over. That is the measured zone-to-travel mapping; if it differs from `zone_width` and `zone_offset` in `ow2ds.ini` (raw = offset + zone * width), tell us the numbers. `ow2ds_tool monitor` shows the same status bytes beside L2 and R2. In the game, `ow2ds.log` records, once per effect, the actuation method, the raw fallback points, and after a pull the same summary (`right trigger travel: ...`), so a play session also calibrates the fallback.
+
+### Per-weapon trigger feel
+
+Off by default. In the Lua mod's `config.lua` (`Mods/OW2DualSense/Scripts/config.lua`) set `trigger_feel = true` to have automatics kick once per round at their real fire rate, bursts kick once per round of the burst, and charge weapons build resistance and give a cue at full charge and on release; semi-automatics keep the game's click. It needs `triggers = true`. Confirm the break point first (the shot should land on the click) with it off, then turn it on. Feel each mode first without the game with `ow2ds_tool trigger-feel` (above). The design and every number with its source are in [trigger-feel.md](trigger-feel.md); `ow2ds.log` records each weapon's `trigger feel` line. `[triggers] strength_scale` scales it too; `[triggers] enabled = no` turns it off with the rest.
 
 The game has its own settings for adaptive triggers, light bar and rumble (`bControllerAdaptiveTriggersEnabled`, `bControllerLightBarEnabled`, `bControllerRumbleEnabled` in its `GameUserSettings.ini`). If a feature does nothing, check those too.
 

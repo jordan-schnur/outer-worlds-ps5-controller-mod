@@ -24,6 +24,7 @@ Run 4 crashed the game about a second after the player loaded in: an access viol
 | `Scripts/ow2ds/modes.lua` | The header's enums (`EAdaptiveTriggerMode`, `EFireMode`, `EAdaptiveTriggerProfileType`, `ELightBarEffectType`, `ELightBarStateName`, `EStateOfBeing`) and the fire-mode mapping. Pure. |
 | `Scripts/ow2ds/profile.lua` | `FAdaptiveTriggerProfile` table to a `trigger` line, with clamping. Pure. |
 | `Scripts/ow2ds/lightbar.lua` | `FLightBarStateData` to a `lightbar` line. Pure. |
+| `Scripts/ow2ds/feel.lua` | The fire mode's timing to a `triggerfeel` line (`docs/trigger-feel.md`). Pure. |
 | `Scripts/ow2ds/datatables.lua` | Plain-table form of the two assets, and the weapon-to-profile selection. Pure. |
 | `Scripts/ow2ds/state.lua`, `poller.lua` | Event state machine and snapshot diffing. Pure. |
 | `Scripts/ow2ds/breadcrumb.lua`, `stager.lua` | Crash attribution and denylist; stage timing. Pure with injected IO. |
@@ -54,6 +55,8 @@ Run 4 crashed the game about a second after the player loaded in: an access viol
 
 **Empty magazine.** `UWeapon::IsEmptyAndNeedsReload()` (header; the dump shows a bool `ReturnValue` and no other parameter) releases the fire (right) trigger only, per design guide rule 2, with its own step id `release.empty`. Whether it is true for melee weapons, which ignore ammo, is unknown.
 
+**Trigger feel (flag `trigger_feel`, off by default).** With the flag on, the weapon group also reads four members of the same fire mode object, right after `FireMode` and only when that read succeeded: `ShotTime`, `BurstDuration`, `ChargeDuration` (floats) and `ShotsPerBurst` (uint8), all declared on `UFireMode` in `Arkansas.hpp` and listed as reflected properties in the run 5 dump. Each goes through `game.read` (reflection-checked, one breadcrumb per member: `weapon.feel.ShotTime` and so on). `BurstShotTimes` (a `TArray<float>` on the same class) is not read: how UE4SS exposes that array is untested. They become one `triggerfeel right <mode> <interval_ms> <count> <charge_ms>` line per weapon, sent when the weapon or its values change and not held back by reload or pause (the right trigger's own `off` makes the DLL yield). Times are taken as seconds, which is a reading of the names; anything outside 0 to 5 s (30 s for a charge) counts as unknown and the DLL uses its default. A burst's interval is `BurstDuration / ShotsPerBurst`, else `ShotTime`. Melee sends `melee` and reads nothing.
+
 **Loading and level transitions.** No reflected state found. When no player controller can be found (a loading screen) the mod sees no weapon and releases the triggers, which is the only signal it has for this.
 
 **Light bar.** `UArkansasLightBarData` has `DefaultColour`, `DamageLightBarData`, `LightBarStates`; the soft pointer to it is `ULightBarSettings.LightBarDataAsset` (on `/Script/ArkansasLightBar.Default__LightBarSettings`; dump confirmed; it is not on the subsystem). Signals:
@@ -80,7 +83,7 @@ Hazard: anything reached through `FindAllOf` or `FindFirstOf` on a world-owned c
 
 - **Removed:** the pause read and the `FindAllOf` of `IndianaWorldSettings`. Nothing calls `FindAllOf` on a world-owned class any more (a test checks it). `FindAllOf` remains only for the two asset classes, and only when `load_assets_in_game` is on and no valid data file exists; assets are not world-owned.
 - **Settle guard (`settle.lua`, `settle_seconds`, default 5):** each poll finds the player controller and reads its full name, and that is all. When the controller is missing, or its full name differs from the previous poll's, nothing else is read until the same controller has been seen for `settle_seconds`, and the triggers are held released through the game's own level-transition reason. A test checks that during the wait only the controller's `IsValid` and `GetFullName` are touched.
-- **Everything else is reached from the controller downward within one poll**, with no handle kept between polls: `Pawn`, `EquipmentComponent`, `HealthComponent`, `TacticalTimeDilationComponent`, `EquippedWeapon`, `EquippedGadget`, the weapon's `Name`, `PrimaryMode`, `FireMode`, and the six getters. They are safe from the hazard only while the controller is the same settled object: they are owned by the pawn, which dies with the level.
+- **Everything else is reached from the controller downward within one poll**, with no handle kept between polls: `Pawn`, `EquipmentComponent`, `HealthComponent`, `TacticalTimeDilationComponent`, `EquippedWeapon`, `EquippedGadget`, the weapon's `Name`, `PrimaryMode`, `FireMode` (and, with `trigger_feel`, `ShotTime`, `ShotsPerBurst`, `BurstDuration`, `ChargeDuration` on the same object), and the six getters. They are safe from the hazard only while the controller is the same settled object: they are owned by the pawn, which dies with the level.
 - **Remaining exposure.** (1) `FindFirstOf("IndianaPlayerController")` itself, and `GetFullName` on its result, run every poll including the poll in which a load begins; a controller that is being destroyed could still be returned once. Nothing in the API shows a load starting before the controller changes. (2) A load that starts and finishes between two polls (250 ms) cannot be seen except through the changed name. (3) The pawn's children, read after the settle period, are safe unless the pawn changes without the controller changing (a respawn); a different pawn is read fresh next poll, but the one poll in which the old pawn is being destroyed is not guarded.
 - **Not world-owned, so not subject to this:** the settings default objects, the data assets, the enums and classes (`StaticFindObject` by path), and `/Game/UI/GlobalUIData.GlobalUIData` for the icon swap. The swap runs only after the world has settled and 25 seconds in.
 
@@ -119,7 +122,7 @@ return {
 
 ## Staging and flags
 
-`config.lua` has `data`, `triggers`, `release`, `lightbar`, `glyphs`, `probe`, `load_assets_in_game` (default false) and `settle_seconds` (default 5). At 5, 10, 15, 20 and 25 seconds after start the stages activate: (a) read the data file and write `ow2ds_data_<n>.txt` (and, if `load_assets_in_game`, load the assets); (b) read the weapon and send trigger lines; (c) release both triggers when reloading, holstered, dead, or with no settled player, and the fire trigger when the magazine is empty; (d) light bar; (e) the icon swap, which has no delay and no wait for the probe: it runs from the first poll (see The icon swap). The controller is watched from 5 seconds, so the world has settled by the time stage (b) starts. The triggers are scaled and capped by the DLL.
+`config.lua` has `data`, `triggers`, `trigger_feel` (default false; part of stage b), `release`, `lightbar`, `glyphs`, `probe`, `load_assets_in_game` (default false) and `settle_seconds` (default 5). At 5, 10, 15, 20 and 25 seconds after start the stages activate: (a) read the data file and write `ow2ds_data_<n>.txt` (and, if `load_assets_in_game`, load the assets); (b) read the weapon and send trigger lines; (c) release both triggers when reloading, holstered, dead, or with no settled player, and the fire trigger when the magazine is empty; (d) light bar; (e) the icon swap, which has no delay and no wait for the probe: it runs from the first poll (see The icon swap). The controller is watched from 5 seconds, so the world has settled by the time stage (b) starts. The triggers are scaled and capped by the DLL.
 
 ## The icon swap
 
@@ -168,6 +171,7 @@ From the headers and dump but never run:
 - `IsEmptyAndNeedsReload()` on a melee weapon (it may read true, which would release the right trigger for melee); the mod does not special-case it.
 - Pause releases nothing (see "Pause. Not read."). Poisoning, proximity, med kit and damage light bar states are still not read.
 - Whether the profiles' unused vibration fields mean the PS5 code switches effect type on attack: not acted on.
+- With `trigger_feel` on: that the four fire mode floats and the byte read as Lua numbers, that the times are seconds, and that `ShotTime` is the time between rounds. None has been read in game.
 - The custom-table match uses weapon names read in game (run 6: `2:4740`, `2:8372`, `2:8365`) against the single custom entry in the extracted data (`2:4754`), which none of those three weapons matched, so the common table is what applied.
 
 ## UE4SS APIs, against docs.ue4ss.com

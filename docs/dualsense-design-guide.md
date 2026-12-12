@@ -34,9 +34,9 @@ Evidence pointers in this subsection are to `research/triggers.md` unless named.
 - **T3.** Release the fire trigger during reload and while holstered, and restore it when the reload ends or is interrupted. Why: the game pauses triggers for both. Evidence: moderate, section 5 (R9).
 - **T4.** Give SemiAutomatic weapons one break with a release, early in the pull. Why: single-shot weapons fire before full travel. Evidence: strong for break and release, weak for positions, section 5 (R1).
 - **T5.** Give Automatic weapons light feedback at the break plus a per-round vibration, with no sustained heavy resistance. Why: fatigue complaints concentrate on sustained resistance. Evidence: strong, section 5 (R2).
-- **T6.** Build a per-shot kick as a short vibration burst, then restore the base effect. Why: the hardware cannot layer two effects. Evidence: moderate, section 5 (R3).
+- **T6.** Build a per-shot kick as a short vibration burst, then restore the base effect. Why: the hardware cannot layer two effects. Evidence: moderate, section 5 (R3). While the trigger is still held past the click, restore Off rather than the click, and the click only once the trigger is back before it: a Weapon re-arms only below its start, and whether re-sending it under a finger past its end brings the wall back is unmeasured (`research/triggers-craft.md` 0 item 5, 4.3, 4.7, section 5 test B). Make a kick at least 30 ms, the shortest burst a fingertip feels as a buzz rather than a tap (`research/triggers-craft.md` 4.3, [CR12], a different actuator).
 - **T7.** Give Charge weapons a rising resistance ramp, a felt cue at full charge, and a release on fire. Why: Metro, Doom Eternal and Horizon show charge this way. Evidence: strong for ramp and cue, weak for slope numbers, section 5 (R4).
-- **T8.** Give Burst weapons one break per burst, and BurstCharge a charge ramp then one break per burst. Why: no shipped game describes these modes, so this builds on T4 and T7. Evidence: weak, section 5 (R5, R6).
+- **T8.** Give Burst weapons one break per burst, and BurstCharge a charge ramp then one break per burst. Why: no shipped game describes these modes, so this builds on T4 and T7. Evidence: weak, section 5 (R5, R6). A kick per round of the burst rides on the one break (`research/triggers-craft.md` 7.3, weak).
 - **T9.** Give Melee a brief resistance or kick tied to the swing, and never hold resistance. Why: Avowed and Callisto use swing-length effects. Evidence: moderate, weak on values, section 5 (R7). The first version said Off, which the research does not support.
 - **T10.** Keep the aim or alternative-fire trigger light or unmodified unless the weapon has a second stage. Why: no source says players like L2 resistance. Evidence: moderate, section 5 (R11).
 - **T11.** Signal alternative-fire or recharge readiness with a brief trigger pulse where such a state exists. Why: Returnal and Rift Apart do. Evidence: moderate, section 5 (R17).
@@ -107,6 +107,8 @@ Evidence pointers in this subsection are to `research/lightbar-speaker-options.m
 - **O7.** Test each strength level by feel so a lower level is lower. Why: one Battlefield 6 report says it was not. Evidence: weak, not re-verified (O4).
 
 ## 4. This game
+
+The per-weapon feel the mod adds on top of the game's data (kicks, ramps, cues), with every parameter and its source, is in `docs/trigger-feel.md`.
 
 The game's data was authored on PS5. Trust it for which effect a weapon uses and where. Apply our own scale, cap and release rules on top.
 

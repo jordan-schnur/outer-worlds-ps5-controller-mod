@@ -14,7 +14,9 @@
 #include "ow2ds/controller_state.h"
 #include "ow2ds/pipe_events.h"
 #include "ow2ds/presence_notifier.h"
+#include "ow2ds/rate_limit.h"
 #include "ow2ds/settings_protocol.h"
+#include "ow2ds/trigger_line_log.h"
 #include "ow2ds/rumble_requests.h"
 #include "ow2ds/xinput_map.h"
 
@@ -179,6 +181,10 @@ private:
     HapticsShared* haptics_ = nullptr;
     // Worker only: the actuation method last written to the log, [left, right].
     ActuationMethod logged_method_[2]{};
+    // Pipe lines that change a trigger or pause the haptics, each logged once
+    // per change; a client that sends them in a loop is counted, not listed.
+    TriggerLineLog trigger_lines_;
+    RateLimit trigger_line_limit_{20, 10.0};
     // Worker only: bases for the status line's differences.
     std::uint64_t haptics_sent_base_ = 0;
     std::uint64_t haptics_failures_base_ = 0;

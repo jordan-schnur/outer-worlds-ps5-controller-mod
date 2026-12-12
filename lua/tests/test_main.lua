@@ -235,7 +235,7 @@ do
   local equip_cls = F.class("Class /Script/Arkansas.EquipmentComponent", { { "EquippedWeapon", "ObjectProperty" } }, nil, { "IsUsingNRayScanner", "IsGadgetActivated" })
   local pawn_cls = F.class("Class /Game/Pawn.Pawn_C", { { "EquipmentComponent", "ObjectProperty" }, { "FPVMesh", "ObjectProperty" }, { "Mesh", "ObjectProperty" } })
   local pc_cls = F.class("Class /Game/PC.PC_C", { { "Pawn", "ObjectProperty" } })
-  local anim_data = setmetatable({}, { __index = function(_, k) if k == "bIsInConversation" then return w.conv end end })
+  local anim_data = setmetatable({}, { __index = function(_, k) if k == "bIsInConversation" then return w.conv elseif k == "bIsInPlayerConversation" then return w.pconv end end })
   local anim = F.object(anim_data, { path = "ARK_P1P_AnimBP_C /a", cls = anim_cls })
   local fpv = F.object({ AnimScriptInstance = anim }, { path = "FPVMesh /f", cls = skel_cls })
   local pawn = F.object({ EquipmentComponent = F.object({ EquippedWeapon = w.weapon }, { path = "Eq /e", cls = equip_cls }), FPVMesh = fpv }, { path = "Pawn /p", cls = pawn_cls })
@@ -245,15 +245,27 @@ do
   H.truthy(table.concat(env.written, ""):find("trigger right weapon 4 6 6\n", 1, true), "playing: the trigger is armed")
   H.eq(table.concat(env.written, ""):find("haptics", 1, true), nil, "playing: no haptics line")
   local n = #env.written
+  -- T37: bIsInConversation is set through ordinary play on PC; on its own it must leave the trigger armed.
   w.conv = true; ticks(12, 0.25)
   local got = table.concat(env.written, "", n + 1)
+  H.eq(got:find("trigger right off\n", 1, true), nil, "bIsInConversation alone keeps the trigger armed")
+  H.eq(got:find("haptics pause\n", 1, true), nil, "and the haptics running")
+  n = #env.written
+  w.pconv = true; ticks(12, 0.25)
+  got = table.concat(env.written, "", n + 1)
   H.truthy(got:find("trigger right off\n", 1, true), "a conversation releases the trigger")
   H.truthy(got:find("haptics pause\n", 1, true), "and pauses the haptics")
+  local said = false
+  for _, m in ipairs(env.printed) do if m:find("info: hold starts: pause", 1, true) then said = true end end
+  H.truthy(said, "the hold is logged at info by name")
   n = #env.written
-  w.conv = false; ticks(12, 0.25)
+  w.conv, w.pconv = false, false; ticks(12, 0.25)
   got = table.concat(env.written, "", n + 1)
   H.truthy(got:find("trigger right weapon 4 6 6\n", 1, true), "its end restores the trigger")
   H.truthy(got:find("haptics resume\n", 1, true), "and the haptics")
+  said = false
+  for _, m in ipairs(env.printed) do if m:find("info: hold ends: pause", 1, true) then said = true end end
+  H.truthy(said, "its end is logged too")
 end
 
 -- 4d. a slow rechamber releases the fire trigger within a poll, and the click returns when the cycle ends

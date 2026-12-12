@@ -31,6 +31,19 @@ local FLAGS = {
   { "loading", "level_change", "level_entered" },
 }
 
+-- The log line for an event that starts or ends a hold, by the hold's name; nil for any other event.
+-- A hold that never ends is the first thing to look for when a trigger goes quiet.
+local HOLD_NAMES = {
+  reloading = "reload", holstered = "holster", empty = "empty", rechambering = "rechamber",
+  blocking = "block", paused = "pause", dead = "dead", loading = "loading",
+}
+local HOLD_EVENTS = {}
+for _, f in ipairs(FLAGS) do
+  HOLD_EVENTS[f[2]] = "hold starts: " .. HOLD_NAMES[f[1]]
+  HOLD_EVENTS[f[3]] = "hold ends: " .. HOLD_NAMES[f[1]]
+end
+function M.describe_hold(ev) return HOLD_EVENTS[ev.type] end
+
 -- snapshot: { weapon = { id, fire, aim, disabled, feel, melee }|nil, reloading, holstered, empty, rechambering, blocking, paused, dead, loading,
 --             bars = { name = data }|nil, default = rgb|nil, weapon_known = bool }
 -- weapon_known false means the weapon lookup itself failed this poll (kept distinct from "no weapon").

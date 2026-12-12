@@ -59,4 +59,21 @@ do
   H.list_eq(types(evs), { "equip" }, "feel change re-equips")
   H.eq(evs[1].feel.interval, 80, "the event carries the feel")
 end
+-- every hold that starts or ends has a log line naming it; other events have none (T37)
+do
+  local d = poller.describe_hold
+  H.eq(d({ type = "reload_start" }), "hold starts: reload", "reload starts")
+  H.eq(d({ type = "reload_end" }), "hold ends: reload", "reload ends")
+  H.eq(d({ type = "empty_start" }), "hold starts: empty", "empty")
+  H.eq(d({ type = "rechamber_end" }), "hold ends: rechamber", "rechamber")
+  H.eq(d({ type = "pause" }), "hold starts: pause", "pause")
+  H.eq(d({ type = "unpause" }), "hold ends: pause", "unpause")
+  H.eq(d({ type = "holster" }), "hold starts: holster", "holster")
+  H.eq(d({ type = "unholster" }), "hold ends: holster", "unholster")
+  H.eq(d({ type = "block_start" }), "hold starts: block", "block")
+  H.eq(d({ type = "death" }), "hold starts: dead", "death")
+  H.eq(d({ type = "level_entered" }), "hold ends: loading", "level")
+  H.eq(d({ type = "equip" }), nil, "equip is not a hold")
+  H.eq(d({ type = "lightbar_enter", name = "x" }), nil, "nor a light bar state")
+end
 H.done("poller")

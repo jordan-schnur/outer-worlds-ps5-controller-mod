@@ -39,7 +39,8 @@ local function start()
 
   local state = require("ow2ds.state").new{ default_lightbar = cfg.default_lightbar, block_feel = cfg.block_feel }
   local mirror = require("ow2ds.game_settings").new()
-  local poller = require("ow2ds.poller").new()
+  local poller_mod = require("ow2ds.poller")
+  local poller = poller_mod.new()
   local game = require("ow2ds.game").new{ ue = ue, log = L, bc = bc, clock = os.clock, trigger_feel = cfg.trigger_feel, rechamber = cfg.rechamber, beam_continuous = cfg.beam_continuous,
     lightbar_poison = cfg.lightbar_poison, lightbar_medkit = cfg.lightbar_medkit }
   local tabledump = require("ow2ds.tabledump")
@@ -252,6 +253,8 @@ local function start()
       bc:idle()
 
       for _, ev in ipairs(poller:events(snap)) do
+        local hold = poller_mod.describe_hold(ev)
+        if hold then L.info(hold) end
         for _, line in ipairs(state:handle(ev)) do pipe:send(line) end
       end
 

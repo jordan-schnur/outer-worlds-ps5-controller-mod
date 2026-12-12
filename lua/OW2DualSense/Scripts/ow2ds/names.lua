@@ -94,6 +94,23 @@ M.probe_classes = {
 -- The settings menu's row list, read only by the probe (dump line 176554).
 M.settings_list = "/Game/UI/Menus/SettingsMenu/CombinedSettingsList.CombinedSettingsList"
 
+-- What the probe reads of the settings menu (docs/settings-integration.md, Level B). Properties are
+-- read through game.read (reflection-checked); struct fields inside the walk are not.
+M.settings_props = {
+  CombinedSettingsList = "Arkansas.hpp:31760 UOwSettingsList (TArray<FCombinedSettingCategory>); :31785 UOwSettingsSubsystem (UOwSettingsList*)",
+  HiddenTags = "Arkansas.hpp:31784 UOwSettingsSubsystem (TArray<FGameplayTag>); dump 66896",
+  UserSettings = "Arkansas.hpp:36089 USettingsMenuWidget (TArray<UUserSetting*>)",
+  DisplayUserSettings = "Arkansas.hpp:36090 USettingsMenuWidget (TArray<UUserSetting*>); dump 71691",
+  RuntimeCombinedSettingsList = "Arkansas.hpp:36111 USettingsMenuWidget (UOwSettingsList*); dump 71724",
+}
+M.settings_fields = {
+  category = { "SettingCategory", "SubcategoryGroups" },                  -- Arkansas.hpp:2051 FCombinedSettingCategory; dump 140379
+  group = { "bUseSubcategoryEnum", "SubcategoryEnum", "SettingItemsInGroup" }, -- :2056 FCombinedSettingGroup; dump 140364
+  item = { "SettingToBuild" },                                            -- :6557 FSettingItemToBuild; dump 140360
+  setting = { "SettingType", "UserSettingToBuild", "SettingAssetToBuild" }, -- :6578 FSettingToBuild; dump 140349
+  tag = { "TagName" },                                                    -- GameplayTags FGameplayTag
+}
+
 M.enums = {
   "/Script/D11AdaptiveTriggers.EAdaptiveTriggerProfileType", "/Script/ArkansasAdaptiveTriggers.EAdaptiveTriggerMode",
   "/Script/ArkansasAdaptiveTriggers.EPausedTriggerReason", "/Script/ArkansasLightBar.ELightBarEffectType",

@@ -1,6 +1,10 @@
 -- Writes numbered text reports of what the game exposes, restricted to members the SDK headers
--- define. Strictly read-only. Every step goes through game.lua (breadcrumb, denylist, reflection
--- checks). It never raises, and caps its own run time and file size. No scans of the object array.
+-- define. Strictly read-only. Every object lookup and property read goes through game.lua
+-- (breadcrumb, denylist, reflection checks). The settings menu's nested row lists are the
+-- exception: struct fields have no reflection to check against, so each list is walked as one
+-- breadcrumbed step (a crash anywhere in it denies that whole walk next time), reading only the
+-- header fields named in names.settings_fields. It never raises, and caps its own run time and
+-- file size. No scans of the object array.
 local names = require("ow2ds.names")
 local logic = require("ow2ds.probe_logic")
 local tabledump = require("ow2ds.tabledump")
@@ -43,8 +47,11 @@ function M.new(env)
     local ok, v = pcall(function() return g.unwrap(s[k]) end)
     if ok and v ~= nil then return v end
   end
+  -- A legacy ESetting row has a null asset pointer: never ask a null or invalid object its name.
   local function name_of(o)
     if o == nil then return "none" end
+    local vok, valid = pcall(function() return o:IsValid() end)
+    if not vok or valid ~= true then return "none" end
     local ok, s = pcall(function() return g.text(o:GetFullName()) end)
     return ok and s or "?"
   end
@@ -62,7 +69,7 @@ function M.new(env)
   local function rows(id, list_obj, out, depth)
     local arr = g.read(id, list_obj, "CombinedSettingsList")
     if arr == nil then out(depth, "CombinedSettingsList: not readable"); return end
-    local budget, found = { n = 0 }, {}
+    local budget, found, numeric = { n = 0 }, {}, 0
     g.acc(id .. ".walk", "CombinedSettingsList", function()
       each(arr, budget, function(cat)
         out(depth, "category " .. tostring(field(cat, "SettingCategory")))
@@ -77,6 +84,7 @@ function M.new(env)
             local st = field(item, "SettingToBuild")
             if st == nil then out(depth + 2, "item: SettingToBuild not readable"); return end
             local us = tonumber(field(st, "UserSettingToBuild"))
+            if us then numeric = numeric + 1 end
             local mark = us and WATCH[us]
             if mark then found[us] = true end
             out(depth + 2, ("item: type %s, ESetting %s%s, asset %s"):format(tostring(field(st, "SettingType")),
@@ -85,9 +93,14 @@ function M.new(env)
         end)
       end)
     end)
-    if budget.n > MAX_ITEMS then out(depth, "(stopped after " .. MAX_ITEMS .. " entries)") end
-    for v, label in pairs(WATCH) do
-      out(depth, ("%s (%d): %s"):format(label, v, found[v] and "listed" or "NOT listed"))
+    local truncated = budget.n > MAX_ITEMS
+    if truncated then out(depth, "(stopped after " .. MAX_ITEMS .. " entries)") end
+    -- "NOT listed" only when every entry was seen and the ESetting values read as numbers; otherwise
+    -- a missing row may just be one the walk could not read.
+    local unsure = truncated and "unknown (the walk stopped early)"
+      or (numeric == 0 and "unknown (no ESetting value read as a number)") or nil
+    for _, v in ipairs{ 110, 209, 210 } do
+      out(depth, ("%s (%d): %s"):format(WATCH[v], v, found[v] and "listed" or unsure or "NOT listed"))
     end
   end
 

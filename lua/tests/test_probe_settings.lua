@@ -79,4 +79,35 @@ path = p.run("R/probe.txt", "closed")
 has = function(s, label) H.truthy((files[path] or ""):find(s, 1, true), label or s) end
 has("settings menu widget: none", "with the menu closed it says how to capture it")
 
+-- ESetting values that do not read as numbers: "unknown", never a false "NOT listed"
+do
+  local named = settings_list("OwSettingsList " .. names.settings_list, { item("EnableLightbar"), item("ControllerRumble") })
+  local u2 = {
+    FindFirstOf = function() return nil end, FindAllOf = function() return {} end,
+    StaticFindObject = function(pp) if pp == names.settings_list then return named end end,
+  }
+  local g2 = game_mod.new{ ue = u2, log = L, clock = function() return 0 end }
+  files = {}
+  local p2 = probe_mod.new{ game = g2, log = L, ue = u2, clock = function() return 0 end, open = open }
+  local t = files[p2.run("R/probe.txt", "names")] or ""
+  H.truthy(t:find("EnableLightbar (210): unknown (no ESetting value read as a number)", 1, true), "unreadable values say unknown")
+  H.eq(t:find("NOT listed", 1, true), nil, "and never NOT listed")
+end
+
+-- a null asset pointer is never asked its name
+do
+  local asked = false
+  local null_asset = { IsValid = function() return false end, GetFullName = function() asked = true; error("null") end }
+  local l3 = settings_list("OwSettingsList " .. names.settings_list, { item(209, 0, null_asset) })
+  local u3 = {
+    FindFirstOf = function() return nil end, FindAllOf = function() return {} end,
+    StaticFindObject = function(pp) if pp == names.settings_list then return l3 end end,
+  }
+  local g3 = game_mod.new{ ue = u3, log = L, clock = function() return 0 end }
+  files = {}
+  local t = files[probe_mod.new{ game = g3, log = L, ue = u3, clock = function() return 0 end, open = open }.run("R/probe.txt", "null")] or ""
+  H.eq(asked, false, "GetFullName is not called on an invalid object")
+  H.truthy(t:find("ESetting 209 <- EnableAdaptiveTriggers, asset none", 1, true), "shown as none")
+end
+
 H.done("probe_settings")

@@ -1,0 +1,26 @@
+package.path = (arg[0]:match("^(.*)[/\\]") or ".") .. "/?.lua;" .. package.path
+local H = require("helper")
+local lightbar = require("ow2ds.lightbar")
+
+local function C(r, g, b) return { R = r, G = g, B = b, A = 1 } end
+
+H.eq(lightbar.to_line{ PresentationEffect = "Solid", BaseColour = C(1, 0, 0.5) }, "lightbar solid 255 0 128", "solid float")
+H.eq(lightbar.to_line{ PresentationEffect = "Solid", BaseColour = C(10, 200, 255) }, "lightbar solid 10 200 255", "solid byte")
+H.eq(lightbar.to_line{ PresentationEffect = "Solid", BaseColour = C(1, 1, 1) }, "lightbar solid 255 255 255", "ambiguous 1,1,1 is float by default")
+H.eq(lightbar.to_line({ PresentationEffect = "Solid", BaseColour = C(1, 1, 1) }, { colour = "byte" }), "lightbar solid 1 1 1", "explicit byte")
+H.eq(lightbar.to_line({ PresentationEffect = "Solid", BaseColour = C(200, 3, 4) }, { colour = "float" }), "lightbar solid 255 255 255", "explicit float clamps")
+H.eq(lightbar.to_line{ PresentationEffect = "Solid", BaseColour = { r = 0, g = 1, b = 0 } }, "lightbar solid 0 255 0", "lowercase keys")
+H.eq(lightbar.to_line{ PresentationEffect = "Solid", BaseColour = C(-3, 0, 0) }, "lightbar solid 0 0 0", "negative clamps")
+H.eq(lightbar.to_line{ PresentationEffect = "TwoStateCycle", BaseColour = C(1, 0, 0), SecondaryColour = C(0, 0, 1), ColorCycleDuration = 2 }, "lightbar cycle 255 0 0 0 0 255 2", "cycle")
+H.eq(lightbar.to_line{ PresentationEffect = "TwoStateCycle", BaseColour = C(255, 0, 0), SecondaryColour = C(0, 0, 255), ColorCycleDuration = 1.25 }, "lightbar cycle 255 0 0 0 0 255 1.25", "cycle byte and decimal")
+H.eq(lightbar.to_line{ PresentationEffect = "TwoStateCycle", BaseColour = C(255, 0, 0), SecondaryColour = C(0, 0, 255), ColorCycleDuration = 0 }, "lightbar solid 255 0 0", "cycle without duration is solid")
+H.eq(lightbar.to_line{ PresentationEffect = "Rainbow", ColorCycleDuration = 4 }, "lightbar rainbow 4", "rainbow")
+H.eq(lightbar.to_line{ PresentationEffect = "Rainbow" }, "lightbar reset", "rainbow without duration")
+H.eq(lightbar.to_line(nil), "lightbar reset", "nil")
+H.eq(lightbar.to_line{ PresentationEffect = "Solid" }, "lightbar reset", "solid without colour")
+H.eq(lightbar.to_line{ PresentationEffect = "Bogus", BaseColour = C(1, 0, 0) }, "lightbar reset", "bad effect")
+H.eq(lightbar.to_line{ PresentationEffect = lightbar.EFFECT_NUMBERS.Rainbow, ColorCycleDuration = 3 }, "lightbar rainbow 3", "numeric effect")
+H.eq(lightbar.to_line{ PresentationEffect = "ELightBarEffectType::Solid", BaseColour = C(0, 0, 1) }, "lightbar solid 0 0 255", "qualified effect")
+H.eq(lightbar.to_line({ PresentationEffect = "Solid", BaseColour = C(0.5, 0.5, 0.5) }, { srgb = true }), "lightbar solid 188 188 188", "optional sRGB encode of linear floats")
+H.eq(lightbar.to_line{ PresentationEffect = "TwoStateCycle", BaseColour = C(1, 0, 0), SecondaryColour = C(0, 0, 1), ColorCycleDuration = 0.0001 }, "lightbar solid 255 0 0", "tiny duration is solid")
+H.done("lightbar")

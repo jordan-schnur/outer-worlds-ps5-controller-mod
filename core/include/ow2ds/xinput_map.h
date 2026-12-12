@@ -50,4 +50,21 @@ struct Rumble {
 
 Rumble to_rumble(const XInputVibration& vibration, const Config& config);
 
+// XINPUT_BATTERY_INFORMATION's two fields, with the Windows values.
+inline constexpr std::uint8_t kXInputBatteryTypeWired = 0x01;
+inline constexpr std::uint8_t kXInputBatteryTypeNimh = 0x03;
+inline constexpr std::uint8_t kXInputBatteryLevelEmpty = 0x00;
+inline constexpr std::uint8_t kXInputBatteryLevelLow = 0x01;
+inline constexpr std::uint8_t kXInputBatteryLevelMedium = 0x02;
+inline constexpr std::uint8_t kXInputBatteryLevelFull = 0x03;
+
+struct XInputBattery {
+    std::uint8_t type;
+    std::uint8_t level;
+};
+
+// A pad on a cable reports as wired, as an Xbox pad on USB does, so games do
+// not warn about a low battery that is charging.
+XInputBattery to_xinput_battery(const ControllerState& state, Connection connection);
+
 }  // namespace ow2ds

@@ -66,4 +66,13 @@ Rumble to_rumble(const XInputVibration& v, const Config& config) {
     return {motor(v.wLeftMotorSpeed, config), motor(v.wRightMotorSpeed, config)};
 }
 
+XInputBattery to_xinput_battery(const ControllerState& s, Connection connection) {
+    if (connection == Connection::Usb) return {kXInputBatteryTypeWired, kXInputBatteryLevelFull};
+    std::uint8_t level = kXInputBatteryLevelFull;
+    if (s.battery_percent < 10) level = kXInputBatteryLevelEmpty;
+    else if (s.battery_percent < 40) level = kXInputBatteryLevelLow;
+    else if (s.battery_percent < 70) level = kXInputBatteryLevelMedium;
+    return {kXInputBatteryTypeNimh, level};
+}
+
 }  // namespace ow2ds

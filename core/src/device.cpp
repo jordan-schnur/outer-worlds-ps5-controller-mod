@@ -1,0 +1,174 @@
+#include "ow2ds/device.h"
+
+#include "ow2ds/protocol.h"
+#include "ow2ds/trigger_effects.h"
+
+#include <array>
+#include <type_traits>
+
+namespace ow2ds {
+namespace {
+
+// Bluetooth full reports are 78 bytes; anything a driver hands back beyond
+// this is not a report we can parse anyway.
+constexpr std::size_t kMaxInputReport = 128;
+
+}  // namespace
+
+Device::Device(const Config& config)
+    : config_(config), lightbar_(config.lightbar_color), player_leds_(config.player_leds) {}
+
+void Device::attach(IHidTransport& transport, double) {
+    transport_ = &transport;
+    connection_ = transport.connection();
+    needs_setup_ = true;
+    has_written_state_ = false;
+    has_written_ = false;
+    // Buttons held when the old connection dropped must not stay latched.
+    if (!(state_ == ControllerState{})) {
+        state_ = ControllerState{};
+        ++packet_;
+    }
+}
+
+void Device::detach() noexcept { transport_ = nullptr; }
+
+bool Device::poll(int timeout_ms) {
+    if (transport_ == nullptr) return false;
+    std::array<std::uint8_t, kMaxInputReport> buffer{};
+    std::size_t size = 0;
+    const ReadResult result = transport_->read(buffer, size, timeout_ms);
+    if (result == ReadResult::Failed) {
+        detach();
+        return false;
+    }
+    if (result != ReadResult::Data || size > buffer.size()) return false;
+    const auto parsed =
+        parse_input_report(connection_, std::span<const std::uint8_t>(buffer.data(), size));
+    if (!parsed || *parsed == state_) return false;
+    state_ = *parsed;
+    ++packet_;
+    return true;
+}
+
+void Device::apply(const Command& command, double now) {
+    std::visit(
+        [&](const auto& c) {
+            using T = std::decay_t<decltype(c)>;
+            if constexpr (std::is_same_v<T, TriggerCommand>) {
+                TriggerEffect effect = trigger_off();
+                if (config_.triggers_enabled) {
+                    const auto encoded =
+                        encode_trigger(scale_trigger(c.args, config_.trigger_strength_scale));
+                    // The parser has already range-checked the arguments, so
+                    // this only guards against a future mismatch between the
+                    // two; an unencodable effect changes nothing.
+                    if (!encoded) return;
+                    effect = *encoded;
+                }
+                if (c.side != TriggerSide::Right) left_trigger_ = effect;
+                if (c.side != TriggerSide::Left) right_trigger_ = effect;
+            } else if constexpr (std::is_same_v<T, LightbarSolid> ||
+                                 std::is_same_v<T, LightbarCycle> ||
+                                 std::is_same_v<T, LightbarRainbow>) {
+                lightbar_.set(c, now);
+            } else if constexpr (std::is_same_v<T, LightbarReset>) {
+                lightbar_.reset(now);
+            } else if constexpr (std::is_same_v<T, PlayerLedsCommand>) {
+                player_leds_ = c.mask;
+            } else if constexpr (std::is_same_v<T, MicLedCommand>) {
+                mic_led_ = c.led;
+            } else if constexpr (std::is_same_v<T, ResetCommand>) {
+                left_trigger_ = trigger_off();
+                right_trigger_ = trigger_off();
+                lightbar_.reset(now);
+            }
+            // HelloCommand carries nothing to act on.
+        },
+        command);
+}
+
+void Device::set_rumble(Rumble rumble, double request_time) {
+    rumble_ = rumble;
+    rumble_time_ = request_time;
+}
+
+void Device::client_disconnected(double now) { apply(ResetCommand{}, now); }
+
+OutputState Device::output_at(double now) const {
+    OutputState s;
+    const bool rumbling = rumble_.low != 0 || rumble_.high != 0;
+    if (rumbling && now - rumble_time_ <= kRumbleTimeout) {
+        s.rumble_low = rumble_.low;
+        s.rumble_high = rumble_.high;
+    }
+    s.lightbar = lightbar_.color_at(now);
+    s.player_leds = player_leds_;
+    s.mic_led = mic_led_;
+    s.left_trigger = left_trigger_;
+    s.right_trigger = right_trigger_;
+    return s;
+}
+
+void Device::update(double now) {
+    if (transport_ == nullptr) return;
+    // A clock that steps backwards must not stall output for good. The slack
+    // keeps a caller ticking at exactly the interval from losing every other
+    // write to rounding.
+    constexpr double kSlack = 1e-9;
+    if (has_written_ && now >= last_write_time_ &&
+        now - last_write_time_ < kWriteInterval - kSlack) {
+        return;
+    }
+
+    if (needs_setup_) {
+        if (write(build_lightbar_setup_report(connection_, next_sequence()), now)) {
+            needs_setup_ = false;
+        }
+        return;
+    }
+
+    const OutputState out = output_at(now);
+    if (has_written_state_ && out == last_written_) return;
+    if (write(build_output_report(connection_, out, next_sequence()), now)) {
+        last_written_ = out;
+        has_written_state_ = true;
+    }
+}
+
+OutputState Device::final_state() const {
+    OutputState s;
+    s.lightbar = config_.lightbar_color;
+    s.player_leds = player_leds_;
+    s.mic_led = mic_led_;
+    return s;
+}
+
+std::vector<std::uint8_t> Device::final_report() const {
+    if (transport_ == nullptr) return {};
+    return build_output_report(connection_, final_state(), sequence_);
+}
+
+void Device::shutdown() {
+    if (transport_ == nullptr) return;
+    transport_->write(build_output_report(connection_, final_state(), next_sequence()));
+    detach();
+}
+
+bool Device::write(const std::vector<std::uint8_t>& report, double now) {
+    if (!transport_->write(report)) {
+        detach();
+        return false;
+    }
+    has_written_ = true;
+    last_write_time_ = now;
+    return true;
+}
+
+std::uint8_t Device::next_sequence() {
+    const std::uint8_t s = sequence_;
+    sequence_ = static_cast<std::uint8_t>((sequence_ + 1) & 0x0F);
+    return s;
+}
+
+}  // namespace ow2ds

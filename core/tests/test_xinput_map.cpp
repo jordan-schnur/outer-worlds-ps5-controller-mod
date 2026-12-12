@@ -133,3 +133,28 @@ TEST_CASE("xinput rumble is silent when disabled") {
     CHECK(r.low == 0);
     CHECK(r.high == 0);
 }
+
+TEST_CASE("xinput: battery over USB reports wired and full") {
+    ControllerState s;
+    s.battery_percent = 15;
+    const XInputBattery b = to_xinput_battery(s, Connection::Usb);
+    CHECK(b.type == kXInputBatteryTypeWired);
+    CHECK(b.level == kXInputBatteryLevelFull);
+}
+
+TEST_CASE("xinput: battery over Bluetooth reports a rechargeable level") {
+    ControllerState s;
+    const auto level = [&](std::uint8_t percent) {
+        s.battery_percent = percent;
+        const XInputBattery b = to_xinput_battery(s, Connection::Bluetooth);
+        CHECK(b.type == kXInputBatteryTypeNimh);
+        return b.level;
+    };
+    CHECK(level(5) == kXInputBatteryLevelEmpty);
+    CHECK(level(15) == kXInputBatteryLevelLow);
+    CHECK(level(35) == kXInputBatteryLevelLow);
+    CHECK(level(45) == kXInputBatteryLevelMedium);
+    CHECK(level(65) == kXInputBatteryLevelMedium);
+    CHECK(level(75) == kXInputBatteryLevelFull);
+    CHECK(level(100) == kXInputBatteryLevelFull);
+}

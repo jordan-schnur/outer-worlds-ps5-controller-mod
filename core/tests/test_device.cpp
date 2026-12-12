@@ -1,0 +1,396 @@
+#include "doctest.h"
+
+#include <algorithm>
+#include <deque>
+#include <vector>
+
+#include "ow2ds/device.h"
+#include "ow2ds/protocol.h"
+#include "ow2ds/trigger_effects.h"
+
+using namespace ow2ds;
+using Bytes = std::vector<std::uint8_t>;
+
+namespace {
+
+constexpr double kStep = Device::kWriteInterval;
+
+struct FakeTransport : IHidTransport {
+    explicit FakeTransport(Connection c) : conn(c) {}
+
+    Connection connection() const noexcept override { return conn; }
+
+    ReadResult read(std::span<std::uint8_t> buffer, std::size_t& size, int) noexcept override {
+        if (reads.empty()) return ReadResult::Timeout;
+        auto [result, bytes] = reads.front();
+        reads.pop_front();
+        if (result != ReadResult::Data) return result;
+        size = std::min(bytes.size(), buffer.size());
+        std::copy_n(bytes.begin(), size, buffer.begin());
+        return ReadResult::Data;
+    }
+
+    bool write(std::span<const std::uint8_t> report) noexcept override {
+        if (fail_writes) return false;
+        writes.emplace_back(report.begin(), report.end());
+        return true;
+    }
+
+    void queue(const Bytes& report) { reads.push_back({ReadResult::Data, report}); }
+
+    Connection conn;
+    std::deque<std::pair<ReadResult, Bytes>> reads;
+    std::vector<Bytes> writes;
+    bool fail_writes = false;
+};
+
+// A USB input report with the d-pad at rest (hat 8) unless told otherwise.
+Bytes usb_input(std::uint8_t left_x, std::uint8_t face_buttons = 0) {
+    Bytes r(64, 0);
+    r[0] = 0x01;
+    r[1] = left_x;
+    r[2] = r[3] = r[4] = 0x80;
+    r[8] = static_cast<std::uint8_t>(0x08 | face_buttons);
+    return r;
+}
+
+std::uint8_t bt_sequence(const Bytes& report) { return report[1] >> 4; }
+
+OutputState default_output(const Config& c) {
+    OutputState s;
+    s.lightbar = c.lightbar_color;
+    s.player_leds = c.player_leds;
+    return s;
+}
+
+Config test_config() {
+    Config c;
+    c.lightbar_color = Rgb{10, 20, 30};
+    c.player_leds = 0x04;
+    return c;
+}
+
+// Attaches and runs the setup write and the first state write.
+void connect(Device& d, FakeTransport& t, double& now) {
+    d.attach(t, now);
+    d.update(now);
+    now += kStep;
+    d.update(now);
+}
+
+}  // namespace
+
+TEST_CASE("device: parses input and counts packets only on change") {
+    Device d(test_config());
+    FakeTransport t(Connection::Usb);
+    d.attach(t, 0.0);
+    const std::uint32_t start = d.packet();
+
+    t.queue(usb_input(0x10));
+    CHECK(d.poll(5));
+    CHECK(d.state().left_x == 0x10);
+    CHECK(d.packet() == start + 1);
+
+    t.queue(usb_input(0x10));
+    CHECK_FALSE(d.poll(5));
+    CHECK(d.packet() == start + 1);
+
+    t.queue(usb_input(0x10, 0x20));  // cross
+    CHECK(d.poll(5));
+    CHECK((d.state().buttons & kCross) != 0);
+    CHECK(d.packet() == start + 2);
+
+    t.queue(Bytes{0x01, 0x02, 0x03});  // too short to be a report
+    CHECK_FALSE(d.poll(5));
+    CHECK_FALSE(d.poll(5));  // timeout
+    CHECK(d.packet() == start + 2);
+    CHECK(d.connected());
+}
+
+TEST_CASE("device: poll while detached does nothing") {
+    Device d(test_config());
+    CHECK_FALSE(d.connected());
+    CHECK_FALSE(d.poll(5));
+}
+
+TEST_CASE("device: a new connection sends the setup report, then the full state") {
+    const Config c = test_config();
+    for (Connection conn : {Connection::Usb, Connection::Bluetooth}) {
+        Device d(c);
+        FakeTransport t(conn);
+        d.attach(t, 100.0);
+        d.update(100.0);
+        REQUIRE(t.writes.size() == 1);
+        CHECK(t.writes[0] == build_lightbar_setup_report(conn, 0));
+
+        d.update(100.0 + kStep / 2);  // too soon
+        CHECK(t.writes.size() == 1);
+
+        d.update(100.0 + kStep);
+        REQUIRE(t.writes.size() == 2);
+        CHECK(t.writes[1] == build_output_report(conn, default_output(c), 1));
+
+        d.update(100.0 + 5 * kStep);  // nothing changed
+        CHECK(t.writes.size() == 2);
+    }
+}
+
+TEST_CASE("device: Bluetooth sequence numbers roll over 0-15") {
+    Device d(test_config());
+    FakeTransport t(Connection::Bluetooth);
+    double now = 0.0;
+    d.attach(t, now);
+    for (int i = 0; i < 20; ++i) {
+        d.apply(PlayerLedsCommand{static_cast<std::uint8_t>(i % 2 ? 1 : 2)}, now);
+        d.update(now);
+        now += kStep;
+    }
+    REQUIRE(t.writes.size() == 20);
+    for (std::size_t i = 0; i < t.writes.size(); ++i) CHECK(bt_sequence(t.writes[i]) == i % 16);
+}
+
+TEST_CASE("device: writes a changed state at once but never faster than the interval") {
+    const Config c = test_config();
+    Device d(c);
+    FakeTransport t(Connection::Usb);
+    double now = 0.0;
+    connect(d, t, now);
+    REQUIRE(t.writes.size() == 2);
+
+    now += kStep;
+    d.set_rumble(Rumble{100, 50}, now);
+    d.update(now);
+    REQUIRE(t.writes.size() == 3);
+    OutputState want = default_output(c);
+    want.rumble_low = 100;
+    want.rumble_high = 50;
+    CHECK(t.writes[2] == build_output_report(Connection::Usb, want, 0));
+
+    d.set_rumble(Rumble{0, 0}, now + 0.001);
+    d.update(now + 0.001);
+    d.update(now + kStep / 2);
+    CHECK(t.writes.size() == 3);  // capped
+
+    d.update(now + kStep);
+    REQUIRE(t.writes.size() == 4);
+    CHECK(t.writes[3] == build_output_report(Connection::Usb, default_output(c), 0));
+}
+
+TEST_CASE("device: trigger commands are scaled, encoded and applied per side") {
+    Config c = test_config();
+    c.trigger_strength_scale = 0.5f;
+    Device d(c);
+    const TriggerArgs weapon = TriggerWeapon{2, 5, 8};
+    const TriggerEffect scaled = *encode_trigger(scale_trigger(weapon, 0.5f));
+    REQUIRE(scaled != trigger_off());
+
+    d.apply(TriggerCommand{TriggerSide::Right, weapon}, 0.0);
+    CHECK(d.output_at(0.0).right_trigger == scaled);
+    CHECK(d.output_at(0.0).left_trigger == trigger_off());
+
+    d.apply(TriggerCommand{TriggerSide::Both, TriggerFeedback{3, 4}}, 0.0);
+    const TriggerEffect fb = *encode_trigger(scale_trigger(TriggerFeedback{3, 4}, 0.5f));
+    CHECK(d.output_at(0.0).left_trigger == fb);
+    CHECK(d.output_at(0.0).right_trigger == fb);
+
+    d.apply(TriggerCommand{TriggerSide::Left, TriggerOff{}}, 0.0);
+    CHECK(d.output_at(0.0).left_trigger == trigger_off());
+    CHECK(d.output_at(0.0).right_trigger == fb);
+}
+
+TEST_CASE("device: triggers disabled leaves every trigger off") {
+    Config c = test_config();
+    c.triggers_enabled = false;
+    Device d(c);
+    d.apply(TriggerCommand{TriggerSide::Both, TriggerWeapon{2, 5, 8}}, 0.0);
+    d.apply(TriggerCommand{TriggerSide::Right, TriggerMultiVibration{40, {8, 8, 8, 8, 8, 8, 8, 8, 8, 8}}}, 0.0);
+    CHECK(d.output_at(0.0).left_trigger == trigger_off());
+    CHECK(d.output_at(0.0).right_trigger == trigger_off());
+}
+
+TEST_CASE("device: light bar commands drive the animator from the configured default") {
+    const Config c = test_config();
+    Device d(c);
+    CHECK(d.output_at(0.0).lightbar == c.lightbar_color);
+
+    d.apply(LightbarSolid{Rgb{1, 2, 3}}, 0.0);
+    CHECK(d.output_at(0.0).lightbar == Rgb{1, 2, 3});
+
+    d.apply(LightbarCycle{Rgb{255, 0, 0}, Rgb{0, 0, 255}, 2.0f}, 10.0);
+    CHECK(d.output_at(10.0).lightbar == Rgb{255, 0, 0});
+    CHECK(d.output_at(11.0).lightbar == Rgb{0, 0, 255});
+
+    d.apply(LightbarReset{}, 12.0);
+    CHECK(d.output_at(12.0).lightbar == c.lightbar_color);
+}
+
+TEST_CASE("device: an animation keeps writing at the capped rate") {
+    Device d(test_config());
+    FakeTransport t(Connection::Bluetooth);
+    double now = 0.0;
+    connect(d, t, now);
+    d.apply(LightbarRainbow{1.0f}, now);
+    const std::size_t before = t.writes.size();
+
+    // One simulated second, polled at 1 kHz.
+    for (int ms = 1; ms <= 1000; ++ms) d.update(now + ms / 1000.0);
+    const std::size_t written = t.writes.size() - before;
+    CHECK(written >= 50);
+    CHECK(written <= 61);
+}
+
+TEST_CASE("device: player LEDs and mic LED commands") {
+    Device d(test_config());
+    CHECK(d.output_at(0.0).player_leds == 0x04);
+    d.apply(PlayerLedsCommand{0x1F}, 0.0);
+    d.apply(MicLedCommand{MicLed::Pulse}, 0.0);
+    CHECK(d.output_at(0.0).player_leds == 0x1F);
+    CHECK(d.output_at(0.0).mic_led == MicLed::Pulse);
+    d.apply(HelloCommand{1}, 0.0);
+    CHECK(d.output_at(0.0).player_leds == 0x1F);
+}
+
+TEST_CASE("device: reset and client disconnect release triggers and restore the light bar") {
+    const Config c = test_config();
+    for (int via_disconnect = 0; via_disconnect < 2; ++via_disconnect) {
+        Device d(c);
+        d.apply(TriggerCommand{TriggerSide::Both, TriggerWeapon{2, 5, 8}}, 0.0);
+        d.apply(LightbarRainbow{2.0f}, 0.0);
+        d.apply(PlayerLedsCommand{0x11}, 0.0);
+        if (via_disconnect) d.client_disconnected(1.0);
+        else d.apply(ResetCommand{}, 1.0);
+        const OutputState s = d.output_at(1.5);
+        CHECK(s.left_trigger == trigger_off());
+        CHECK(s.right_trigger == trigger_off());
+        CHECK(s.lightbar == c.lightbar_color);
+        CHECK(s.player_leds == 0x11);  // not part of reset
+    }
+}
+
+TEST_CASE("device: shutdown writes triggers released and rumble zero, then stops") {
+    const Config c = test_config();
+    Device d(c);
+    FakeTransport t(Connection::Bluetooth);
+    double now = 0.0;
+    connect(d, t, now);
+    d.apply(TriggerCommand{TriggerSide::Both, TriggerWeapon{2, 5, 8}}, now);
+    d.set_rumble(Rumble{200, 200}, now);
+    d.apply(LightbarSolid{Rgb{9, 9, 9}}, now);
+    d.update(now);  // within the interval, so nothing goes out yet
+
+    const Bytes expected_final = d.final_report();
+    const std::size_t before = t.writes.size();
+    d.shutdown();
+    REQUIRE(t.writes.size() == before + 1);
+    const Bytes& last = t.writes.back();
+    CHECK(last == expected_final);
+
+    OutputState want = default_output(c);
+    want.player_leds = c.player_leds;
+    CHECK(last == build_output_report(Connection::Bluetooth, want, bt_sequence(last)));
+    CHECK(last[3 + 10] == 0x05);  // right trigger block, Bluetooth common offset 3
+    CHECK(last[3 + 21] == 0x05);  // left trigger block
+
+    CHECK_FALSE(d.connected());
+    d.update(now + 1.0);
+    CHECK(t.writes.size() == before + 1);
+    CHECK(d.final_report().empty());
+}
+
+TEST_CASE("device: a read failure disconnects without throwing") {
+    Device d(test_config());
+    FakeTransport t(Connection::Usb);
+    d.attach(t, 0.0);
+    t.reads.push_back({ReadResult::Failed, {}});
+    CHECK_FALSE(d.poll(5));
+    CHECK_FALSE(d.connected());
+}
+
+TEST_CASE("device: a write failure disconnects without throwing") {
+    Device d(test_config());
+    FakeTransport t(Connection::Usb);
+    t.fail_writes = true;
+    d.attach(t, 0.0);
+    d.update(0.0);
+    CHECK_FALSE(d.connected());
+}
+
+TEST_CASE("device: re-attaching to a new transport replays the full state") {
+    const Config c = test_config();
+    Device d(c);
+    FakeTransport first(Connection::Usb);
+    double now = 0.0;
+    connect(d, first, now);
+    d.apply(TriggerCommand{TriggerSide::Left, TriggerFeedback{2, 6}}, now);
+    d.apply(LightbarSolid{Rgb{7, 8, 9}}, now);
+    first.reads.push_back({ReadResult::Failed, {}});
+    d.poll(5);
+    REQUIRE_FALSE(d.connected());
+
+    // Commands still land while the pad is away.
+    d.apply(PlayerLedsCommand{0x03}, now);
+
+    FakeTransport second(Connection::Bluetooth);
+    now += 1.0;
+    d.attach(second, now);
+    CHECK(d.connected());
+    CHECK(d.connection() == Connection::Bluetooth);
+    d.update(now);
+    now += kStep;
+    d.update(now);
+    REQUIRE(second.writes.size() == 2);
+    CHECK(second.writes[0] == build_lightbar_setup_report(Connection::Bluetooth, bt_sequence(second.writes[0])));
+
+    OutputState want = default_output(c);
+    want.left_trigger = *encode_trigger(TriggerFeedback{2, 6});
+    want.lightbar = Rgb{7, 8, 9};
+    want.player_leds = 0x03;
+    CHECK(second.writes[1] ==
+          build_output_report(Connection::Bluetooth, want, bt_sequence(second.writes[1])));
+}
+
+TEST_CASE("device: re-attach starts from a neutral input state") {
+    Device d(test_config());
+    FakeTransport first(Connection::Usb);
+    d.attach(first, 0.0);
+    first.queue(usb_input(0x00, 0x20));
+    d.poll(5);
+    REQUIRE((d.state().buttons & kCross) != 0);
+    const std::uint32_t packet = d.packet();
+
+    FakeTransport second(Connection::Usb);
+    d.attach(second, 1.0);
+    CHECK(d.state() == ControllerState{});
+    CHECK(d.packet() != packet);
+}
+
+TEST_CASE("device: rumble dead-man timer") {
+    Device d(test_config());
+    d.set_rumble(Rumble{120, 60}, 10.0);
+    CHECK(d.output_at(10.0 + Device::kRumbleTimeout - 0.01).rumble_low == 120);
+    CHECK(d.output_at(10.0 + Device::kRumbleTimeout + 0.01).rumble_low == 0);
+    CHECK(d.output_at(10.0 + Device::kRumbleTimeout + 0.01).rumble_high == 0);
+
+    // A refresh keeps it running.
+    d.set_rumble(Rumble{120, 60}, 12.0);
+    CHECK(d.output_at(12.0 + Device::kRumbleTimeout - 0.01).rumble_high == 60);
+
+    // Zero stops it at once.
+    d.set_rumble(Rumble{0, 0}, 13.0);
+    CHECK(d.output_at(13.0).rumble_low == 0);
+}
+
+TEST_CASE("device: an expired rumble is written as zero") {
+    const Config c = test_config();
+    Device d(c);
+    FakeTransport t(Connection::Usb);
+    double now = 0.0;
+    connect(d, t, now);
+    d.set_rumble(Rumble{50, 50}, now);
+    now += kStep;
+    d.update(now);
+    const std::size_t before = t.writes.size();
+    d.update(now + Device::kRumbleTimeout + 0.1);
+    REQUIRE(t.writes.size() == before + 1);
+    CHECK(t.writes.back() == build_output_report(Connection::Usb, default_output(c), 0));
+}

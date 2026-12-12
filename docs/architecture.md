@@ -24,10 +24,17 @@ core/   portable, unit-tested
   command          one pipe line -> a Command
   lightbar         Solid, TwoStateCycle and Rainbow light bar animation over time
   device           one controller: reads reports, holds the latest ControllerState, sends OutputState changes
+  haptics_dsp      audio to haptics: DC block, low-pass, downmix, decimate to 3 kHz, upsample, soft limit, mix
+  rumble_synth     XInput motor levels -> continuous waveforms for the actuators
+  haptics_ring     lock-free frames from the capture thread to the haptics sender, decaying on underrun
+  haptics_pattern  the haptics-test pattern
 win/    Windows only, thin
   hid_transport    find, open, read and write the DualSense
   proxy            the XInput exports and the forwarders to the system DLL
+  runtime          the worker thread: discovery, input, state reports, haptics start and fallback
   pipe_server      \\.\pipe\ow2ds
+  audio_capture    WASAPI loopback of the game's sound (process, else default endpoint)
+  haptics          the haptics senders: Bluetooth 0x32 reports, USB actuator channels
 lua/OW2DualSense/  UE4SS Lua mod
 ```
 
@@ -58,6 +65,21 @@ The DLL serves the named pipe `\\.\pipe\ow2ds`. A client writes ASCII lines endi
 `<side>` is `left`, `right` or `both`.
 
 The trigger effects are the six Sony effects (Feedback, Weapon, Vibration, SlopeFeedback, MultiplePositionFeedback, MultiplePositionVibration). They match the game's `EAdaptiveTriggerProfileType` one for one, so the Lua mod forwards the game's own numbers unchanged. An out-of-range argument makes the whole line invalid.
+
+## Threads
+
+All of them are the mod's own; none is a game thread.
+
+| Thread | Does |
+|---|---|
+| worker | Discovery, input reports, state reports (0x02/0x31), starting and stopping the haptics sender, the log's status line. |
+| pipe | Serves `\\.\pipe\ow2ds`, posts commands to the worker. |
+| capture | With `[haptics] mode = audio`: captures the game's sound, filters it to 3 kHz haptic frames, pushes them into the ring. |
+| haptics sender | Per connection, in audio mode. Bluetooth: one 0x32 report every 10.667 ms, paced from the performance counter. USB: renders channels 3 and 4 of the pad's audio endpoint (1 and 2 stay silent). Mixes ring frames with the game's synthesized rumble. |
+
+**Who writes to the device.** Two threads write to the HID handle: the worker (state reports) and, over Bluetooth, the haptics sender (0x32 reports). `HidTransport::write` serializes them with a lock, so one write is in flight at a time with the transport's own OVERLAPPED and event. The worker stops the sender, waiting for its thread, before it closes the transport. The process-exit write in `DllMain` is the only other writer, and only once every other thread is gone.
+
+**Audio haptics.** In audio mode the state report clears the two emulated-rumble flags (valid_flag0 bits 0 and 1) so the actuators play the stream, and the game's `XInputSetState` levels reach the actuators through the rumble synthesizer instead of the motor bytes. If capture cannot start the stream carries rumble only; if the stream itself fails (ten Bluetooth 0x32 writes refused in a row, or the USB endpoint lost or absent), that connection falls back to classic rumble. The Bluetooth 0x32 format is community-documented (SAxense, DualSenseY-v2), not Sony's.
 
 ## Rules for the DLL
 

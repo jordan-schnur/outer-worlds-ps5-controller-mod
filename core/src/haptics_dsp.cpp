@@ -110,6 +110,19 @@ void Decimator::process(std::span<const StereoFrame> in, std::vector<StereoFrame
     }
 }
 
+Upsampler::Upsampler(int factor) : factor_(factor < 1 ? 1 : factor) {}
+
+void Upsampler::process(std::span<const StereoFrame> in, std::vector<StereoFrame>& out) {
+    for (const StereoFrame& f : in) {
+        for (int i = 1; i <= factor_; ++i) {
+            const float w = static_cast<float>(i) / static_cast<float>(factor_);
+            out.push_back({previous_.left + (f.left - previous_.left) * w,
+                           previous_.right + (f.right - previous_.right) * w});
+        }
+        previous_ = f;
+    }
+}
+
 AudioHapticsProcessor::AudioHapticsProcessor(double input_rate, float gain, float lowpass_hz)
     : dc_left_(input_rate),
       dc_right_(input_rate),

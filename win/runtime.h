@@ -17,6 +17,8 @@
 #include "ow2ds/xinput_map.h"
 
 #include <atomic>
+#include <memory>
+#include <string>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -28,6 +30,8 @@ class Device;
 namespace ow2ds::win {
 
 class HidTransport;
+struct HapticsShared;
+class HapticsSender;
 
 struct PadSnapshot {
     bool connected = false;
@@ -88,6 +92,10 @@ private:
     std::uint64_t answers_for(bool present) const noexcept;
     void tick_notifier(PresenceNotifier& notifier, bool present, double now);
     void log_first_answers();
+    // Starts the audio haptics stream for a new connection, if the mode asks
+    // for it; on success the state report stops asserting emulated rumble.
+    std::unique_ptr<HapticsSender> start_haptics(Device& device, HidTransport& transport);
+    std::string haptics_status();
 
     Config config_;
 
@@ -121,6 +129,14 @@ private:
     // by game threads, logged by the worker.
     std::atomic<std::uint64_t> first_answer_[4][2]{};
     bool first_answer_logged_[4][2]{};
+
+    // Audio haptics; null unless [haptics] mode = audio. Created before the
+    // threads start and never freed.
+    HapticsShared* haptics_ = nullptr;
+    // Worker only: bases for the status line's differences.
+    std::uint64_t haptics_sent_base_ = 0;
+    std::uint64_t haptics_failures_base_ = 0;
+    std::uint64_t haptics_underruns_base_ = 0;
 };
 
 }  // namespace ow2ds::win

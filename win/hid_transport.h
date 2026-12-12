@@ -28,6 +28,9 @@ struct HidDeviceInfo {
     USHORT input_length = 0;
     USHORT output_length = 0;
     USHORT feature_length = 0;
+    // The device container this HID interface belongs to; the same container
+    // holds the pad's USB audio endpoint. Zero when Windows gave none.
+    GUID container_id{};
 };
 
 // Every DualSense HID interface present now. Never throws.
@@ -47,6 +50,9 @@ public:
     Connection connection() const noexcept override { return info_.connection; }
     ReadResult read(std::span<std::uint8_t> buffer, std::size_t& size,
                     int timeout_ms) noexcept override;
+    // Safe from two threads at once (the worker's state reports and the
+    // haptics sender's 0x32 reports): writes are serialized by a lock, so
+    // only one is ever in flight with the transport's OVERLAPPED and event.
     bool write(std::span<const std::uint8_t> report) noexcept override;
 
     const HidDeviceInfo& info() const noexcept { return info_; }
@@ -62,6 +68,7 @@ public:
 private:
     HidTransport(const HidDeviceInfo& info, HANDLE handle) noexcept;
     void cancel_pending_read() noexcept;
+    bool write_locked(std::span<const std::uint8_t> report) noexcept;
 
     HidDeviceInfo info_;
     HANDLE handle_ = INVALID_HANDLE_VALUE;
@@ -72,6 +79,7 @@ private:
     bool read_pending_ = false;
     std::vector<std::uint8_t> read_buffer_;
     std::vector<std::uint8_t> write_buffer_;
+    SRWLOCK write_lock_ = SRWLOCK_INIT;
 };
 
 // Opens the first DualSense that can be opened, or returns nullptr.

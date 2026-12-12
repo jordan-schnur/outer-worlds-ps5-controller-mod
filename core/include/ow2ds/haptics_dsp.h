@@ -72,6 +72,19 @@ private:
     double sum_left_ = 0, sum_right_ = 0;
 };
 
+// The other way, for the USB actuators at 48 kHz: `factor` frames out per
+// frame in, a straight line from the previous input to this one. The signal
+// is already low-passed far below 1.5 kHz, so a line is close enough.
+class Upsampler {
+public:
+    explicit Upsampler(int factor);
+    void process(std::span<const StereoFrame> in, std::vector<StereoFrame>& out);
+
+private:
+    int factor_;
+    StereoFrame previous_{};
+};
+
 // Captured game audio to the haptic signal at kHapticsRate: DC block,
 // low-pass, decimate, gain. Not limited here; the mixer limits once, after
 // rumble is added.

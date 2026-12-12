@@ -309,3 +309,18 @@ TEST_CASE("haptics pattern: left, right, both, sweep, then silence") {
     CHECK(peak(3.05, 4.95, true) > 0.5f);
     CHECK(peak(kHapticsTestSeconds, kHapticsTestSeconds + 1.0, true) == 0.0f);
 }
+
+TEST_CASE("haptics dsp: upsampler interpolates linearly and keeps its place across calls") {
+    Upsampler u(4);
+    std::vector<StereoFrame> out;
+    const StereoFrame a[] = {{1.0f, -1.0f}, {2.0f, 1.0f}};
+    u.process(std::span<const StereoFrame>(a, 1), out);
+    u.process(std::span<const StereoFrame>(a + 1, 1), out);
+    REQUIRE(out.size() == 8);
+    // Starts from silence, so the first input ramps in over one period.
+    CHECK(out[0].left == doctest::Approx(0.25f));
+    CHECK(out[3].left == doctest::Approx(1.0f));
+    CHECK(out[4].left == doctest::Approx(1.25f));
+    CHECK(out[7].left == doctest::Approx(2.0f));
+    CHECK(out[5].right == doctest::Approx(0.0f));
+}

@@ -64,6 +64,13 @@ struct HapticsShared {
     std::atomic<std::uint32_t> gated_peak_bits{0};
     std::atomic<std::uint64_t> gate_open_frames{0};
     std::atomic<std::uint64_t> gate_frames{0};
+    // [haptics] drive = buses: frames with the bus gain over half, of all.
+    std::atomic<std::uint64_t> drive_open_frames{0};
+    std::atomic<std::uint64_t> drive_frames{0};
+    // UI ticks played since the last take, and whether they may play: the
+    // effects switch and the game's vibration setting, not the pause.
+    std::atomic<std::uint64_t> ui_ticks{0};
+    std::atomic<bool> ui_ticks_allowed{true};
 
     void set_gain(float g) noexcept { store_float(gain_bits, g); }
     float gain() const noexcept { return load_float(gain_bits); }

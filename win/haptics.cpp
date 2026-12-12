@@ -1,9 +1,11 @@
 #include "haptics.h"
 
+#include "bus_probe.h"
 #include "win_util.h"
 
 #include "ow2ds/haptics_gate.h"
 #include "ow2ds/haptics_pattern.h"
+#include "ow2ds/ui_ticks.h"
 #include "ow2ds/protocol.h"
 
 #include <objbase.h>
@@ -65,9 +67,13 @@ public:
     explicit GameSource(HapticsShared& s)
         : shared_(s),
           synth_(kHapticsRate, s.config.haptics_rumble_low_hz, s.config.haptics_rumble_high_hz),
-          mixer_(kHapticsRate, s.config.haptics, s.gain(), s.config.haptics_rumble_mix) {}
+          mixer_(kHapticsRate, s.config.haptics, s.gain(), s.config.haptics_rumble_mix),
+          ticks_on_(plan_buses(s.config).ui != static_cast<std::size_t>(-1)),
+          detector_(s.config.haptics_ui_ticks),
+          tick_(kHapticsRate, s.config.haptics_ui_ticks) {}
 
     void fill(std::span<StereoFrame> out) override {
+        if (ticks_on_) poll_ui();
         audio_.assign(out.size(), StereoFrame{});
         if (shared_.capture_running.load(std::memory_order_relaxed)) {
             read_audio();
@@ -80,14 +86,34 @@ public:
         mixer_.set_gain(shared_.gain());
         mixer_.set_paused(shared_.paused.load(std::memory_order_relaxed));
         const bool muted = shared_.muted.load(std::memory_order_relaxed);
+        // The tick is added after the mixer, so the pause fade (the Lua mod's
+        // haptics pause, in menus and cutscenes) does not reach it; the
+        // effects switch, the game's own vibration setting and XInputEnable
+        // still do.
+        const bool ticks_allowed = shared_.ui_ticks_allowed.load(std::memory_order_relaxed);
         for (std::size_t i = 0; i < out.size(); ++i) {
-            const StereoFrame f = mixer_.process(audio_[i], synth_.next(), rumble_active);
+            StereoFrame f = mixer_.process(audio_[i], synth_.next(), rumble_active);
+            const float t = tick_.next();
+            if (t != 0.0f && ticks_allowed) f = {soft_limit(f.left + t), soft_limit(f.right + t)};
             out[i] = muted ? StereoFrame{} : f;
         }
         HapticsShared::store_float(shared_.fatigue_bits, mixer_.fatigue_gain());
     }
 
 private:
+    // Once per fill (about 10 ms), at most one new Wwise frame (21 ms) in.
+    void poll_ui() {
+        float peak = 0.0f;
+        std::uint32_t ui_frames = 0;
+        std::uint32_t master_frames = 0;
+        if (!read_ui_bus(peak, ui_frames, master_frames) || ui_frames == ui_frames_) return;
+        ui_frames_ = ui_frames;
+        if (detector_.on_frame(peak, master_frames)) {
+            tick_.trigger();
+            shared_.ui_ticks.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+
     void read_audio() {
         HapticsRing<1024>& ring = shared_.ring;
         ring.trim(kMaxBacklog, kKeepFrames);
@@ -112,6 +138,10 @@ private:
     std::vector<StereoFrame> audio_;
     bool priming_ = true;
     float last_peak_ = 0.0f;
+    bool ticks_on_;
+    UiTickDetector detector_;
+    TickSynth tick_;
+    std::uint32_t ui_frames_ = 0;
 };
 
 class FramesSource final : public FrameSource {

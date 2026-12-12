@@ -160,10 +160,12 @@ constexpr std::string_view kPressedChoices[] = {"scaled", "full"};
 constexpr std::string_view kModeChoices[] = {"audio", "classic", "off"};
 constexpr std::string_view kSourceChoices[] = {"process", "endpoint", "none"};
 constexpr std::string_view kOrderChoices[] = {"2", "4"};
+constexpr std::string_view kDriveChoices[] = {"mix", "buses"};
 
 static_assert(static_cast<int>(HapticsMode::Audio) == 0 && static_cast<int>(HapticsMode::Off) == 2);
 static_assert(static_cast<int>(HapticsSource::Process) == 0 &&
               static_cast<int>(HapticsSource::None) == 2);
+static_assert(static_cast<int>(HapticsDrive::Mix) == 0 && static_cast<int>(HapticsDrive::Buses) == 1);
 
 using enum SettingType;
 constexpr SettingApply Restart = SettingApply::Restart;
@@ -495,6 +497,54 @@ const SettingDef kSettings[] = {
          if (const auto* p = std::get_if<std::vector<std::string>>(&v))
              c.haptics_wwise_probe_buses = *p;
      }},
+    {.section = "haptics", .key = "drive", .type = Choice, .choices = kDriveChoices,
+     .default_text = "mix",
+     .description = "mix: the actuators follow the game's whole sound, gated. buses: the same "
+                    "sound, let through only while the chosen Wwise buses carry a large share of "
+                    "it, so music and voice stay out (MSVC build only; falls back to mix).",
+     .apply = Restart,
+     .ini_heading = ";\n; Which sounds drive the actuators, chosen by the game's own mixer buses.\n",
+     OW2DS_ENUM(haptics_drive, HapticsDrive)},
+    {.section = "haptics", .key = "drive_buses", .type = List, .default_text = "SFX, Impacts",
+     .description = "With drive = buses: the Wwise buses whose sound is felt, at most 8.",
+     .apply = Restart,
+     .read = [](const Config& c) -> SettingValue { return c.haptics_drive_buses; },
+     .write = [](Config& c, const SettingValue& v) {
+         if (const auto* p = std::get_if<std::vector<std::string>>(&v)) c.haptics_drive_buses = *p;
+     }},
+    {.section = "haptics", .key = "drive_share_floor", .type = Float, .min = 0, .max = 1,
+     .default_text = "0.15",
+     .description = "With drive = buses: at or under this share of the game's mix, nothing is "
+                    "felt.",
+     .apply = Restart, OW2DS_FLOAT(haptics_bus_drive.share_floor)},
+    {.section = "haptics", .key = "drive_share_full", .type = Float, .min = 0, .max = 1,
+     .default_text = "0.5",
+     .description = "With drive = buses: at or over this share of the game's mix, the sound is "
+                    "felt in full.",
+     .apply = Restart, OW2DS_FLOAT(haptics_bus_drive.share_full)},
+    {.section = "haptics", .key = "drive_attack_ms", .type = Float, .min = 0, .max = 100,
+     .default_text = "2", .description = "With drive = buses: how fast the sound is let through.",
+     .apply = Restart, OW2DS_FLOAT(haptics_bus_drive.attack_ms)},
+    {.section = "haptics", .key = "drive_release_ms", .type = Float, .min = 10, .max = 2000,
+     .default_text = "120",
+     .description = "With drive = buses: how fast it is shut off again.",
+     .apply = Restart, OW2DS_FLOAT(haptics_bus_drive.release_ms)},
+    {.section = "haptics", .key = "ui_ticks", .type = Bool, .default_text = "on",
+     .description = "With drive = buses: a light tick for each menu sound on the game's UI bus, "
+                    "felt in menus and while paused.",
+     .apply = Restart, OW2DS_BOOL(haptics_ui_ticks.enabled)},
+    {.section = "haptics", .key = "ui_tick_gain", .type = Float, .min = 0, .max = 1,
+     .default_text = "0.25", .description = "Strength of the menu tick.", .apply = Restart,
+     OW2DS_FLOAT(haptics_ui_ticks.gain)},
+    {.section = "haptics", .key = "ui_tick_threshold", .type = Float, .min = 0, .max = 1,
+     .default_text = "0.05",
+     .description = "A UI sound quieter than this (peak, 0 to 1) does not tick.",
+     .apply = Restart, OW2DS_FLOAT(haptics_ui_ticks.threshold)},
+    {.section = "haptics", .key = "ui_tick_rise_db", .type = Float, .min = 0, .max = 30,
+     .default_text = "9",
+     .description = "How far a UI sound must rise above the UI bus's recent level to tick; "
+                    "keeps menu music and ambience out.",
+     .apply = Restart, OW2DS_FLOAT(haptics_ui_ticks.rise_db)},
 
     // [game]: the running game's own toggles, sent by its game pack; never in the ini.
     {.section = "game", .key = "rumble", .type = Bool, .default_text = "yes",

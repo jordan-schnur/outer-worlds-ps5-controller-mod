@@ -1,7 +1,9 @@
 #include "audio_capture.h"
 
+#include "bus_probe.h"
 #include "win_util.h"
 
+#include "ow2ds/bus_drive.h"
 #include "ow2ds/haptics_gate.h"
 
 #include <objbase.h>
@@ -393,6 +395,11 @@ void AudioCapture::capture(CaptureStream& s, const char* name, bool verbose) {
     std::vector<StereoFrame> in;
     std::vector<StereoFrame> out;
     std::vector<float> channel_values(f.nChannels);
+    const bool drive = shared_.config.haptics_drive == HapticsDrive::Buses;
+    BusShareGain drive_gain(processor.output_rate(), shared_.config.haptics_bus_drive);
+    bool drive_live = false;
+    if (drive && verbose)
+        report_("haptics drive: buses; the whole gated mix until the Wwise bus levels arrive");
     shared_.capture_running = true;
 
     const HANDLE handles[] = {stop_, s.event};
@@ -432,6 +439,7 @@ void AudioCapture::capture(CaptureStream& s, const char* name, bool verbose) {
             s.capture->ReleaseBuffer(frames);
             out.clear();
             processor.process(in, out);
+            if (drive) apply_drive(drive_gain, drive_live, out);
             shared_.ring.push(out);
             const HapticsGateStats stats = processor.take_stats();
             HapticsShared::note_max(shared_.raw_peak_bits, stats.raw_peak);
@@ -446,6 +454,21 @@ void AudioCapture::capture(CaptureStream& s, const char* name, bool verbose) {
         }
     }
     shared_.capture_running = false;
+}
+
+void AudioCapture::apply_drive(BusShareGain& gain, bool& was_live, std::span<StereoFrame> out) {
+    BusShareReading reading;
+    if (read_bus_drive(reading)) gain.update(reading);
+    gain.process(out);
+    // Per block (about 10 ms), which is fine for a percentage in the status line.
+    if (gain.gain() > 0.5f) shared_.drive_open_frames.fetch_add(out.size(), std::memory_order_relaxed);
+    shared_.drive_frames.fetch_add(out.size(), std::memory_order_relaxed);
+    const bool live = gain.live();
+    if (live == was_live) return;
+    was_live = live;
+    // Only on a change, so a feed that comes and goes cannot fill the log.
+    report_(live ? "haptics drive: following the Wwise buses"
+                 : "haptics drive: no Wwise bus levels; feeling the whole gated mix");
 }
 
 }  // namespace ow2ds::win

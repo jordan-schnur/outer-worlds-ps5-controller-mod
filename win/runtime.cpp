@@ -547,6 +547,7 @@ void Runtime::worker_loop() {
         if (haptics_ != nullptr) {
             haptics_->set_rumble(device.effective_rumble(now));
             haptics_->paused.store(device.haptics_silenced(), std::memory_order_relaxed);
+            haptics_->ui_ticks_allowed.store(device.ui_ticks_allowed(), std::memory_order_relaxed);
             haptics_->set_gain(device.haptics_gain_override().value_or(device.config().haptics_gain));
         }
         if (haptics && haptics->failed()) {
@@ -596,17 +597,25 @@ std::string Runtime::haptics_status() {
     const std::uint64_t failures = haptics_->write_failures.load();
     const std::uint64_t open = haptics_->gate_open_frames.exchange(0);
     const std::uint64_t frames = haptics_->gate_frames.exchange(0);
-    char text[320];
+    const std::uint64_t drive_open = haptics_->drive_open_frames.exchange(0);
+    const std::uint64_t drive_frames = haptics_->drive_frames.exchange(0);
+    const std::uint64_t ui_ticks = haptics_->ui_ticks.exchange(0);
+    char drive[64] = "";
+    if (drive_frames != 0)
+        std::snprintf(drive, sizeof(drive), ", buses open %.0f%%, %llu ui ticks",
+                      100.0 * static_cast<double>(drive_open) / static_cast<double>(drive_frames),
+                      static_cast<unsigned long long>(ui_ticks));
+    char text[360];
     std::snprintf(
         text, sizeof(text),
         "; haptics: %llu sent, underruns %llu with signal and %llu in silence, %llu write "
-        "failures, peak %.3f, gate open %.0f%%, fatigue gain %.2f%s",
+        "failures, peak %.3f, gate open %.0f%%%s, fatigue gain %.2f%s",
         static_cast<unsigned long long>(sent - haptics_sent_base_),
         static_cast<unsigned long long>(haptics_->underruns_signal.exchange(0)),
         static_cast<unsigned long long>(haptics_->underruns_silent.exchange(0)),
         static_cast<unsigned long long>(failures - haptics_failures_base_),
         static_cast<double>(haptics_->take_peak()),
-        frames == 0 ? 0.0 : 100.0 * static_cast<double>(open) / static_cast<double>(frames),
+        frames == 0 ? 0.0 : 100.0 * static_cast<double>(open) / static_cast<double>(frames), drive,
         static_cast<double>(HapticsShared::load_float(haptics_->fatigue_bits)),
         haptics_->paused.load() ? ", paused" : "");
     haptics_sent_base_ = sent;

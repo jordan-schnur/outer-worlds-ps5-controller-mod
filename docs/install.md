@@ -188,6 +188,16 @@ The table is generated from the settings table in `core/src/settings.cpp`; a uni
 | `[haptics]` | `pause_fade_ms` | `50` | restart | Fade for the pipe's haptics pause and resume, and for the effects switch. Range: 0 to 1000. |
 | `[haptics]` | `wwise_probe` | `on` | restart | Log which of the game's Wwise mixer buses exist and how loud each is (MSVC build only, once a DualSense is connected). It only measures. Range: yes or no. |
 | `[haptics]` | `wwise_probe_buses` | `MasterAudioBus, New, SFX, BR, BroadcastRouter, VO, Vox, 2DVOX, 3DVOX, 2DV, PlayerHeadset, 3DV, Barks, Chatter, Conversation, LoudSpeaker, RDO, WorldRadio, Multibands, MusicMB, Verb_wu, Verb, Master Audio Bus, Music, MUS, Weapons, Weapon, Impacts, Foley, Ambience, AMB, UI` | restart | Comma-separated bus names for the Wwise probe to try, at most 48. Range: comma-separated names. |
+| `[haptics]` | `drive` | `mix` | restart | mix: the actuators follow the game's whole sound, gated. buses: the same sound, let through only while the chosen Wwise buses carry a large share of it, so music and voice stay out (MSVC build only; falls back to mix). Range: mix or buses. |
+| `[haptics]` | `drive_buses` | `SFX, Impacts` | restart | With drive = buses: the Wwise buses whose sound is felt, at most 8. Range: comma-separated names. |
+| `[haptics]` | `drive_share_floor` | `0.15` | restart | With drive = buses: at or under this share of the game's mix, nothing is felt. Range: 0 to 1. |
+| `[haptics]` | `drive_share_full` | `0.5` | restart | With drive = buses: at or over this share of the game's mix, the sound is felt in full. Range: 0 to 1. |
+| `[haptics]` | `drive_attack_ms` | `2` | restart | With drive = buses: how fast the sound is let through. Range: 0 to 100. |
+| `[haptics]` | `drive_release_ms` | `120` | restart | With drive = buses: how fast it is shut off again. Range: 10 to 2000. |
+| `[haptics]` | `ui_ticks` | `on` | restart | With drive = buses: a light tick for each menu sound on the game's UI bus, felt in menus and while paused. Range: yes or no. |
+| `[haptics]` | `ui_tick_gain` | `0.25` | restart | Strength of the menu tick. Range: 0 to 1. |
+| `[haptics]` | `ui_tick_threshold` | `0.05` | restart | A UI sound quieter than this (peak, 0 to 1) does not tick. Range: 0 to 1. |
+| `[haptics]` | `ui_tick_rise_db` | `9` | restart | How far a UI sound must rise above the UI bus's recent level to tick; keeps menu music and ambience out. Range: 0 to 30. |
 | `[game]` | `rumble` | `yes` | live, not saved | The game's own vibration setting, as mirrored by the game pack; no silences rumble and audio haptics. Not saved. Range: yes or no. |
 | `[game]` | `adaptive_triggers` | `yes` | live, not saved | The game's own adaptive trigger setting, as mirrored by the game pack; no releases the triggers. Not saved. Range: yes or no. |
 | `[game]` | `lightbar` | `yes` | live, not saved | The game's own light bar setting, as mirrored by the game pack; no keeps the light bar dark. Not saved. Range: yes or no. |
@@ -196,6 +206,8 @@ The table is generated from the settings table in `core/src/settings.cpp`; a uni
 The `[haptics]` keys from `gate` on decide which sounds reach the actuators. The defaults let through sudden hits and hold down steady sound (music, ambience, speech) and steady beats; raise `sustain` to feel steady sound such as engines, or set `gate = off` to feel everything as before.
 
 To get the T14 behaviour back: `gate = off`, `highpass_hz = 0`, `lowpass_order = 2`, `lowpass_hz = 200`, `gain = 1.0`.
+
+To compare the two ways of choosing what you feel, set `drive = buses` and restart the game, then `drive = mix` and restart again. With `buses` the game's own mixer decides: the sound passes only while the buses in `drive_buses` (by default `SFX` and `Impacts`) make up a large part of everything playing, so music and voices stay out even when they are loud. It needs the MSVC build and a game whose sound engine the probe recognises; otherwise, or whenever the bus levels stop, it feels the whole gated mix, like `mix`, and the log says so. The status line's `buses open` is how often the buses let the sound through. Lower `drive_share_floor` if quiet effects under music go missing; raise it if music still comes through. With `drive = buses` the menus also get a light tick for each menu sound (`ui_ticks`), even in the main menu and while paused; set `ui_ticks = off` to drop it, or lower `ui_tick_gain`. The status line counts them as `ui ticks`.
 
 The rumble carriers (`rumble_low_hz`, `rumble_high_hz`) are our choice; published suggestions disagree and none was measured (see architecture.md).
 

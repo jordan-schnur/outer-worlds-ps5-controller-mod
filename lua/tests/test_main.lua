@@ -316,5 +316,45 @@ do
   H.truthy(env.opens <= 120, "retries are throttled to about one a second (opens=" .. env.opens .. ")")
 end
 
+-- 8. the game's own toggles: never looked up by default; with the flag, followed once changed ----------------------------------
+do
+  local gus_cls = F.class("Class /Script/Arkansas.IndianaGameUserSettings",
+    { { "bControllerAdaptiveTriggersEnabled", "BoolProperty" }, { "bControllerLightBarEnabled", "BoolProperty" }, { "bControllerRumbleEnabled", "BoolProperty" } })
+  local values = { bControllerRumbleEnabled = true, bControllerAdaptiveTriggersEnabled = false, bControllerLightBarEnabled = false }
+  local gus = F.object(values, { path = "IndianaGameUserSettings /Engine/Transient.IndianaGameUserSettings_1", cls = gus_cls })
+  local function with_settings(w, asked)
+    local old = w.ue.FindAllOf
+    w.ue.FindAllOf = function(c)
+      if c == "IndianaGameUserSettings" then asked.n = asked.n + 1; return { gus } end
+      return old(c)
+    end
+  end
+
+  clock_now = 1000
+  local w, asked = world(), { n = 0 }
+  with_settings(w, asked)
+  run(w.ue, { config = { glyphs = false }, files = { [DATA_PATH_KEY] = DATA_FILE } })
+  ticks(200, 0.25)
+  H.eq(asked.n, 0, "off by default: the settings object is never looked up")
+
+  clock_now = 1000
+  w, asked = world(), { n = 0 }
+  with_settings(w, asked)
+  run(w.ue, { config = { glyphs = false, game_settings = true }, files = { [DATA_PATH_KEY] = DATA_FILE } })
+  ticks(120, 0.25)     -- 30 s: the stage (25 s) is active and has read the baseline
+  H.truthy(asked.n > 0, "with the flag, the settings object is read")
+  local function sent() return table.concat(env.written, "") end
+  H.eq(sent():find("set game.", 1, true), nil, "the first reading is not sent")
+  H.truthy(asked.n <= 4, "read every 2 s, not every poll (reads=" .. asked.n .. ")")
+  values.bControllerAdaptiveTriggersEnabled = true
+  ticks(12, 0.25)
+  H.truthy(sent():find("set game.adaptive_triggers yes\n", 1, true), "a change in the game's menu is mirrored")
+  values.bControllerAdaptiveTriggersEnabled = false
+  ticks(12, 0.25)
+  H.truthy(sent():find("set game.adaptive_triggers no\n", 1, true), "and so is turning it back off")
+  H.eq(sent():find("set game.rumble", 1, true), nil, "an unchanged row is never sent")
+  H.eq(crumb(), "idle", "breadcrumb idle")
+end
+
 io.open, _G.print, os.clock, _G.loadfile = real_open, real_print, real_clock, real_loadfile
 H.done("main")

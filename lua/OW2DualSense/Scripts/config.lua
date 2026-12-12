@@ -8,6 +8,7 @@ return {
   release = true,     -- (c) release the triggers when paused, reloading, holstered or dead
   lightbar = true,    -- (d) light bar default colour and states
   glyphs = true,      -- (e) PlayStation button prompts: swaps the game's Xbox icon data for its Sony data, F7 restores
+  game_settings = false, -- (f) follow the game's own Rumble, Adaptive Triggers and Light Bar rows once you change one (untested; see docs/settings-integration.md)
   probe = false,      -- write numbered reports of what the game exposes: F8, or 20 s after the player appears
   -- probe_path = "C:\\Users\\you\\Desktop\\ow2ds_probe.txt",  -- first report; later ones get _2, _3 ...; default: next to the mod
 

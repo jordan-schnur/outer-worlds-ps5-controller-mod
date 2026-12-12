@@ -8,6 +8,8 @@ M.classes = {
   controller = "IndianaPlayerController",      -- Arkansas.hpp AIndianaPlayerController; dump: IndianaPlayerController_BP_C in gameplay
   trigger_asset = "AdaptiveTriggerDataAsset",  -- ArkansasAdaptiveTriggers.hpp UAdaptiveTriggerDataAsset
   lightbar_asset = "ArkansasLightBarData",     -- ArkansasLightBar.hpp UArkansasLightBarData
+  -- Arkansas.hpp:25134 UIndianaGameUserSettings; dump: IndianaGameUserSettings_2147482548 in /Engine/Transient
+  game_user_settings = "IndianaGameUserSettings",
 }
 
 -- Objects looked up by path with StaticFindObject.
@@ -40,6 +42,10 @@ M.props = {
   DefaultColour = "ArkansasLightBar.hpp UArkansasLightBarData (FColor)",
   DamageLightBarData = "ArkansasLightBar.hpp UArkansasLightBarData (TMap<EIndianaDamageType, FColor>)",
   LightBarStates = "ArkansasLightBar.hpp UArkansasLightBarData (TMap<ELightBarStateName, FLightBarStateData>)",
+  -- The game's own controller toggles; dump lines 59988, 59989, 59997 (BoolProperty, offsets 0x268, 0x280, 0x330).
+  bControllerAdaptiveTriggersEnabled = "Arkansas.hpp:25147 UIndianaGameUserSettings (bool)",
+  bControllerLightBarEnabled = "Arkansas.hpp:25148 UIndianaGameUserSettings (bool)",
+  bControllerRumbleEnabled = "Arkansas.hpp:25156 UIndianaGameUserSettings (bool)",
   XboxControllerData = "Arkansas.hpp UGlobalUIData (UIndianaUIControllerIconsData*)",
   SonyControllerData = "Arkansas.hpp UGlobalUIData (UIndianaUIControllerIconsData*)",
   PCMouseData = "Arkansas.hpp UGlobalUIData (UIndianaUIControllerIconsData*)",
@@ -80,12 +86,19 @@ M.probe_classes = {
   "/Script/ArkansasAdaptiveTriggers.AdaptiveTriggerDataAsset", "/Script/ArkansasAdaptiveTriggers.AdaptiveTriggerSettings",
   "/Script/ArkansasLightBar.ArkansasLightBarData", "/Script/ArkansasLightBar.LightBarSettings",
   "/Script/Arkansas.GlobalUIData", "/Script/Arkansas.FireMode", "/Script/Arkansas.EquipmentComponent",
+  -- The settings menu (docs/settings-integration.md); dump lines 59976, 66874, 66877, 71621.
+  "/Script/Arkansas.IndianaGameUserSettings", "/Script/Arkansas.OwSettingsList", "/Script/Arkansas.OwSettingsSubsystem",
+  "/Script/Arkansas.SettingsMenuWidget",
 }
+
+-- The settings menu's row list, read only by the probe (dump line 176554).
+M.settings_list = "/Game/UI/Menus/SettingsMenu/CombinedSettingsList.CombinedSettingsList"
 
 M.enums = {
   "/Script/D11AdaptiveTriggers.EAdaptiveTriggerProfileType", "/Script/ArkansasAdaptiveTriggers.EAdaptiveTriggerMode",
   "/Script/ArkansasAdaptiveTriggers.EPausedTriggerReason", "/Script/ArkansasLightBar.ELightBarEffectType",
   "/Script/ArkansasLightBar.ELightBarStateName", "/Script/Arkansas.EFireMode", "/Script/Arkansas.EStateOfBeing",
+  "/Script/Arkansas.ECombinedSettingType", "/Script/Arkansas.ESettingSubcategory",
 }
 
 return M

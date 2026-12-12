@@ -110,7 +110,7 @@ If `list` shows nothing, fix that before starting the game (see Troubleshooting)
 
 A value that is missing, misspelled or out of range is ignored and the default is used; `ow2ds.log` names the line and what was expected. Yes/no values accept `yes`, `no`, `true`, `false`, `on`, `off`, `1` and `0`. Lines starting with `;` are comments.
 
-The `[game]` settings are the game's own controller toggles as the Lua mod reads them (see [lua-mod.md](lua-mod.md)); they are never saved, and either one off turns the feature off (the design guide's rule O6).
+The `[game]` settings are the game's own controller toggles as the Lua mod reads them; they are never saved, and either one off turns the feature off (the design guide's rule O6). The Lua mod sends them only with `game_settings = true` in its `config.lua`, which is off until it has been tested in play, so for now they stay `yes`. See "The game's own settings" below.
 
 The table is generated from the settings table in `core/src/settings.cpp`; a unit test fails when they differ.
 
@@ -210,7 +210,11 @@ ow2ds_tool trigger-cal right weapon 4 6 4
 
 That applies the effect (the same arguments as on the pipe; `left` works too) and prints the raw trigger as you pull, one line per few units or per change of the pad's status, with the pad's status byte and the raw press and release points marked. Pull slowly, then let go and press Ctrl+C. It releases the trigger and prints a summary: the raw range each status and zone was seen over. That is the measured zone-to-travel mapping; if it differs from `zone_width` and `zone_offset` in `ow2ds.ini` (raw = offset + zone * width), tell us the numbers. `ow2ds_tool monitor` shows the same status bytes beside L2 and R2. In the game, `ow2ds.log` records, once per effect, the actuation method, the raw fallback points, and after a pull the same summary (`right trigger travel: ...`), so a play session also calibrates the fallback.
 
-The game has its own settings for adaptive triggers, light bar and rumble (`bControllerAdaptiveTriggersEnabled`, `bControllerLightBarEnabled`, `bControllerRumbleEnabled` in its `GameUserSettings.ini`). If a feature does nothing, check those too.
+### The game's own settings
+
+The game has its own Rumble, Adaptive Triggers and Light Bar settings (`bControllerRumbleEnabled`, `bControllerAdaptiveTriggersEnabled`, `bControllerLightBarEnabled` in its `GameUserSettings.ini`). On PC the last two are stored as `False` whether or not you ever changed them, and their rows may not show in the game's menu at all, so by default the mod ignores all three and `ow2ds.ini` decides.
+
+With `game_settings = true` in the Lua mod's `config.lua` (untested; off by default), the mod reads the three settings every two seconds and follows a row once you change it in the game's menu, both ways, until you quit. A row you never touch leaves `ow2ds.ini` in charge. To turn a feature off from the game's menu, turn the row on and then off. The UE4SS log says when a row is being followed. [settings-integration.md](settings-integration.md) has the evidence, the rule's alternatives, and a probe report to send back that shows why the rows are missing.
 
 ## Uninstall
 

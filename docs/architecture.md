@@ -97,7 +97,7 @@ The DLL serves the named pipe `\\.\pipe\ow2ds`. A client writes ASCII lines endi
 | `reload` | `ok reload <number of settings changed>` or `error reload <reason>` |
 | anything else | `error ...` |
 
-On the command pipe the same settings lines are applied without an answer, and errors go to `ow2ds.log`. That is how the Lua mod mirrors the game's own toggles (`set game.rumble no`).
+On the command pipe the same settings lines are applied without an answer, and errors go to `ow2ds.log`. That is how the Lua mod mirrors the game's own toggles (`set game.rumble no`), when its `game_settings` flag is on ([settings-integration.md](settings-integration.md)).
 
 The trigger effects are the six Sony effects (Feedback, Weapon, Vibration, SlopeFeedback, MultiplePositionFeedback, MultiplePositionVibration). They match the game's `EAdaptiveTriggerProfileType` one for one, so the Lua mod forwards the game's own numbers unchanged. An out-of-range argument makes the whole line invalid.
 

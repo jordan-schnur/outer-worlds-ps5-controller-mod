@@ -58,6 +58,11 @@ function H.valid_line(line)
     end
     return false
   end
+  -- The Lua mod sends only the [game] settings, which the DLL does not save.
+  if c == "set" then
+    local game = { ["game.rumble"] = true, ["game.adaptive_triggers"] = true, ["game.lightbar"] = true }
+    return #t == 3 and game[t[2]] == true and (t[3] == "yes" or t[3] == "no")
+  end
   if c == "lightbar" then
     if t[2] == "reset" then return #t == 2 end
     if t[2] == "solid" or t[2] == "resting" then return #t == 5 and int(t[3], 0, 255) and int(t[4], 0, 255) and int(t[5], 0, 255) end

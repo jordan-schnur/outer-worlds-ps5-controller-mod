@@ -8,6 +8,9 @@ M.DEFAULTS = {
   release = true,   -- (c) release the triggers when paused, reloading, holstered or dead
   lightbar = true,  -- (d) light bar default colour and states
   glyphs = true,    -- (e) the PlayStation icon swap
+  -- (f) follow the game's own rumble, adaptive trigger and light bar rows. Off until the IC has
+  -- tested it: a new read of a game object (docs/settings-integration.md).
+  game_settings = false,
   probe = false,
   probe_path = nil,
   log_level = "info",
@@ -29,7 +32,7 @@ function M.resolve(user)
   for k, v in pairs(M.DEFAULTS) do s[k] = v end
   if type(user) ~= "table" then return s end
 
-  for _, k in ipairs{ "data", "triggers", "release", "lightbar", "glyphs", "probe", "load_assets_in_game" } do
+  for _, k in ipairs{ "data", "triggers", "release", "lightbar", "glyphs", "game_settings", "probe", "load_assets_in_game" } do
     if type(user[k]) == "boolean" then s[k] = user[k] end
   end
   if type(user.probe_path) == "string" and user.probe_path ~= "" then s.probe_path = user.probe_path end

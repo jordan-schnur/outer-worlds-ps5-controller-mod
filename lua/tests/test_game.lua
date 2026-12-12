@@ -366,4 +366,40 @@ do
   H.eq(loads, 20, "two assets, ten load attempts each, then it gives up")
 end
 
+-- 10. the game's own controller toggles: read only, header members only, the default object skipped --------------------
+do
+  local gus_cls = F.class("Class /Script/Arkansas.IndianaGameUserSettings",
+    { { "bControllerAdaptiveTriggersEnabled", "BoolProperty" }, { "bControllerLightBarEnabled", "BoolProperty" }, { "bControllerRumbleEnabled", "BoolProperty" } })
+  local writes = 0
+  local function gus(path, v)
+    return F.object({ bControllerRumbleEnabled = v.rumble, bControllerAdaptiveTriggersEnabled = v.triggers, bControllerLightBarEnabled = v.lightbar },
+      { path = path, cls = gus_cls, on_write = function() writes = writes + 1 end })
+  end
+  local cdo = gus("IndianaGameUserSettings /Script/Arkansas.Default__IndianaGameUserSettings", { rumble = true, triggers = true, lightbar = true })
+  local live = gus("IndianaGameUserSettings /Engine/Transient.IndianaGameUserSettings_2147482548", { rumble = true, triggers = false, lightbar = false })
+  local w = world()
+  w.ue.FindAllOf = function(c) if c == "IndianaGameUserSettings" then return { cdo, live } end return {} end
+  local g = make(w)
+  local r = g.group_game_settings()
+  H.eq(r.rumble, true, "rumble read from the live object"); H.eq(r.triggers, false, "adaptive triggers from the live object, not the default")
+  H.eq(r.lightbar, false, "light bar")
+  H.eq(writes, 0, "nothing is written")
+  local seen = {}; for _, id in ipairs(crumb_ids()) do seen[id] = true end
+  for _, id in ipairs{ "gamesettings.find", "gamesettings.name", "gamesettings.rumble", "gamesettings.triggers", "gamesettings.lightbar" } do
+    H.truthy(seen[id], "breadcrumb before " .. id)
+  end
+  -- a class without the member reads nothing for it
+  local bare = F.object({ bControllerRumbleEnabled = true }, { path = "IndianaGameUserSettings /Engine/Transient.X", cls = F.class("Class /Script/Arkansas.IndianaGameUserSettings", { { "bControllerRumbleEnabled", "BoolProperty" } }) })
+  w.ue.FindAllOf = function(c) if c == "IndianaGameUserSettings" then return { bare } end return {} end
+  r = make(w).group_game_settings()
+  H.eq(r.rumble, true, "the reflected member is read"); H.eq(r.triggers, nil, "an unreflected member is not")
+  -- only the default object: nothing
+  w.ue.FindAllOf = function(c) if c == "IndianaGameUserSettings" then return { cdo } end return {} end
+  H.eq(make(w).group_game_settings(), nil, "the default object alone is not read")
+  -- a step denied after a crash is skipped, and the rest still runs
+  w.ue.FindAllOf = function(c) if c == "IndianaGameUserSettings" then return { live } end return {} end
+  r = make(w, "gamesettings.triggers\n").group_game_settings()
+  H.eq(r.triggers, nil, "the denied step is skipped"); H.eq(r.rumble, true, "the others are read")
+end
+
 H.done("game")

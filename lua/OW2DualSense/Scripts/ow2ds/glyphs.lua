@@ -2,16 +2,15 @@
 -- the one UGlobalUIData asset (Arkansas.hpp: XboxControllerData, SonyControllerData, both
 -- UIndianaUIControllerIconsData*; the object dump shows it loaded at /Game/UI/GlobalUIData.GlobalUIData),
 -- found by path with no scanning. Every precondition in glyph_swap.lua must hold, the original is
--- remembered, and F7 undoes it. These are the only two writes the mod makes: the swap and its
+-- remembered, and F7 undoes it (and stops the automatic swapping until F7 swaps again). These are the only two writes the mod makes: the swap and its
 -- restore, both through game.set on XboxControllerData.
 local gs = require("ow2ds.glyph_swap")
 local logic = require("ow2ds.probe_logic")
 local names = require("ow2ds.names")
 local datatables = require("ow2ds.datatables")
+local auto_mod = require("ow2ds.glyph_auto")
 
 local M = {}
-
-M.RECHECK_SECONDS = 30
 
 function M.new(env)
   local g, log = env.game, env.log
@@ -19,7 +18,7 @@ function M.new(env)
   local open = env.open or io.open
   local self = {
     book = gs.new_book(),
-    timer = gs.new_timer(M.RECHECK_SECONDS),
+    auto = auto_mod.new(env.start or clock()),
     swapped = false,
     restored = false,
   }
@@ -109,26 +108,45 @@ function M.new(env)
     end)
     if not ok then say(rep, "warn", "swap run raised: " .. tostring(err)) end
     rep.close()
-    self.timer.last = clock()
     return wrote
   end
 
-  -- Read-only check every 30 s that the swap is in place; re-applied under the same preconditions
-  -- if the game reverted it, at most three writes in all.
-  function self.recheck(base_dir)
-    if not self.swapped or self.restored or not self.timer:due(clock()) then return end
+  -- Called every poll. Quiet while the objects are missing (no report file per attempt); once they are
+  -- there, applies the swap under the preconditions of glyph_swap.lua, and afterwards re-checks read-only
+  -- and re-applies if the game put the Xbox data back. Returns the decision, for the tests and the log.
+  function self.auto_tick(base_dir)
+    local now = clock()
+    if not self.auto:due(now) then return nil end
+    local decision
     local ok, err = pcall(function()
+      local key = names.paths.global_ui_data
       local h = holder()
-      local cur = h and g.read("glyphs.recheck", h, gs.XBOX, true)
-      local cur_path = cur and g.full_name("glyphs.recheck.path", cur)
-      if cur_path == nil then log.once("warn", "glyphs: " .. gs.XBOX .. " is unreadable on re-check"); return end
-      if self.book:state(names.paths.global_ui_data, cur_path) == "reverted" then
-        log.once("warn", "glyphs: the swapped icon data was reverted (now " .. tostring(cur_path) .. ")")
-        if self.book:can_reapply(names.paths.global_ui_data) then self.apply(base_dir, "re-check after a revert") end
+      if h == nil then decision = self.auto:decide("skip", true); log.once("info", "glyphs: waiting for " .. key .. " to exist"); return end
+      local d = describe(h)
+      local r = gs.evaluate(d, self.book)
+      decision = self.auto:decide(r.action, self.book:can_reapply(key))
+      if decision == "apply" then
+        local first = not self.auto.done
+        local wrote = self.apply(base_dir, first and "automatic, as soon as the icon data exists" or "re-apply: the game put the Xbox data back")
+        if wrote and first then
+          log.info(("glyphs: swap in place %.2f s after mod start (process clock %.2f s, wall clock %s)"):format(now - self.auto.start, now, os.date("%H:%M:%S")))
+        end
+        if wrote then self.auto:mark_done() end
+      elseif decision == "in_place" then
+        if not self.auto.done and self.swapped then self.auto:mark_done() end
+      elseif decision == "wait" then
+        log.once("info", ("glyphs: not swapping yet: %s"):format(r.reason))
+      elseif decision == "stop" then
+        log.once("warn", ("glyphs: not swapping: %s"):format(r.reason))
+      elseif decision == "capped" then
+        log.once("warn", "glyphs: the Xbox data went back again and the write limit is used up; not swapping again")
       end
     end)
-    if not ok then log.once("warn", "glyphs: re-check raised: " .. tostring(err)) end
+    if not ok then log.once("warn", "glyphs: automatic check raised: " .. tostring(err)) end
+    return decision
   end
+
+  function self.level_changed() self.auto:level_changed() end
 
   -- Puts the original back, only where the property still holds what this mod wrote. The holder and
   -- the original icon data are looked up again by path (nothing is kept across ticks), and both must
@@ -161,6 +179,7 @@ function M.new(env)
     rep.close()
     self.restored = true
     self.swapped = false
+    self.auto:suppress()
     return restored
   end
 
@@ -168,6 +187,7 @@ function M.new(env)
   function self.toggle(base_dir)
     if self.swapped and not self.restored then return self.restore(base_dir) end
     self.restored = false
+    self.auto:resume()
     return self.apply(base_dir, "F7")
   end
 

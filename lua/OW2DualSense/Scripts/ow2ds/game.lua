@@ -722,11 +722,34 @@ function M.new(env)
   -- UOEISettingsSubsystem: RuntimeBoolSettings, RuntimeFloatSettings), never calls its getters and
   -- writes nothing. A map's keys are FGameplayTag (TagName) and its values FOEIRuntimeBoolSetting
   -- (bValue) or FOEIRuntimeFloatSetting (Value), plain structs with header field names only.
+  -- A map is walked the way T38 bounds the probe's arrays: its size is read first, a map whose size
+  -- is unknown or implausible is not walked, at most MENU_MAP_CAP entries are taken, and ForEach is
+  -- stopped by raising as well as by returning true, since UE4SS does not document that return
+  -- true stops it. A cap bounds the number of calls into UE4SS, not the length of one native call.
+  local MENU_MAP_CAP, MENU_MAP_PLAUSIBLE = 256, 100000
+  local STOP_MAP = {}
+  local function bounded_map(map, cap, fn)
+    local ok, n = pcall(function() return map:Num() end)
+    n = ok and tonumber(n) or nil
+    if n == nil or n < 0 or n ~= math.floor(n) or n > MENU_MAP_PLAUSIBLE then
+      log.once("warn", "menu rows: a value map's size is unknown or implausible (" .. tostring(n) .. "); not walked")
+      return
+    end
+    local take, done = math.min(n, cap), 0
+    pcall(function()
+      map:ForEach(function(k, v)
+        if done >= take then error(STOP_MAP) end
+        done = done + 1
+        fn(k, v)
+        if done >= take then return true end
+      end)
+    end)
+  end
   local MENU_MAPS = {
     { id = "menurows.bools", prop = "RuntimeBoolSettings", field = "bValue" },
     { id = "menurows.floats", prop = "RuntimeFloatSettings", field = "Value" },
   }
-  -- all: also collect the game's own tags (the probe uses this to show the maps can be read at all).
+  -- all: also collect the game's own tags, so a later capture can show the maps read at all.
   function self.group_menu_rows(all)
     local o
     for _, cname in ipairs(names.classes.settings_subsystem) do
@@ -743,13 +766,13 @@ function M.new(env)
       if map ~= nil then
         -- The walk itself is one breadcrumbed step: a crash inside ForEach denies this map next time.
         acc(m.id, "walk", function()
-          for _, kv in ipairs(map_pairs(map,
-            function(k) local ok, s = pcall(function() return text(unwrap(k.TagName)) end); return ok and s or nil end,
-            function(v) local ok, x = pcall(function() return unwrap(v[m.field]) end); return ok and x or nil end)) do
-            if kv.key and (all or menu_rows.by_tag[kv.key]) and (type(kv.value) == "boolean" or type(kv.value) == "number") then
-              out[kv.key] = kv.value
+          bounded_map(map, MENU_MAP_CAP, function(k, v)
+            local kok, key = pcall(function() return text(unwrap(unwrap(k).TagName)) end)
+            local vok, val = pcall(function() return unwrap(unwrap(v)[m.field]) end)
+            if kok and key and (all or menu_rows.by_tag[key]) and vok and (type(val) == "boolean" or type(val) == "number") then
+              out[key] = val
             end
-          end
+          end)
         end)
       end
     end

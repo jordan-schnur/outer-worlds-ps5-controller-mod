@@ -82,7 +82,7 @@ end
 
 -- A fake TMap: ForEach(key, value) with UE4SS-style wrapped values (:get()).
 local function tmap(entries)
-  return { ForEach = function(_, cb)
+  return { Num = function() return #entries end, ForEach = function(_, cb)
     for _, e in ipairs(entries) do
       local k = { get = function() return { TagName = { ToString = function() return e[1] end } } end }
       local v = { get = function() return e[2] end }
@@ -126,6 +126,43 @@ do
   local bare = F.object({}, { path = "X /Engine/Transient.Y", cls = F.class("Class /Script/Arkansas.OwSettingsSubsystem", {}) })
   r = make{ FindAllOf = function() return { bare } end }.group_menu_rows()
   H.eq(next(r), nil, "unreflected maps are not read")
+end
+
+-- 5. the map walk is bounded the way T38 bounds the probe's arrays (docs/lua-mod.md) ---------------
+do
+  local cls = F.class("Class /Script/Arkansas.OwSettingsSubsystem", { { "RuntimeBoolSettings", "MapProperty" }, { "RuntimeFloatSettings", "MapProperty" } })
+  local function live_with(bools, floats)
+    local o = F.object({ RuntimeBoolSettings = bools, RuntimeFloatSettings = floats }, { path = "X /Engine/Transient.SettingsSubsystem_C_1", cls = cls })
+    return { FindAllOf = function(c) if c == "OwSettingsSubsystem" then return { o } end return {} end }
+  end
+  local good = tmap{ { "OEIUserSetting.DualSense.TriggerStrength", { Value = 0.5 } } }
+  -- a map that claims 10^9 entries and ignores return true: never walked
+  local visits = 0
+  local liar = { Num = function() return 1e9 end, ForEach = function(_, cb)
+    for i = 1, 1e9 do visits = visits + 1; cb({ get = function() return { TagName = "t" .. i } end }, { get = function() return { bValue = true } end }) end
+  end }
+  local r = make(live_with(liar, good)).group_menu_rows()
+  H.eq(visits, 0, "an implausible size is not walked at all")
+  H.eq(r["OEIUserSetting.DualSense.TriggerStrength"], 0.5, "the other map still read")
+  -- a plausible size whose ForEach runs past it and ignores return true: stopped at the size
+  visits = 0
+  local runaway = { Num = function() return 3 end, ForEach = function(_, cb)
+    for i = 1, 1e6 do visits = visits + 1; cb({ get = function() return { TagName = "t" .. i } end }, { get = function() return { bValue = true } end }) end
+  end }
+  make(live_with(runaway, good)).group_menu_rows()
+  H.eq(visits, 4, "a ForEach that ignores return true is stopped by raising after the claimed size")
+  -- no size: not walked
+  visits = 0
+  local nosize = { ForEach = function(_, cb) visits = visits + 1 end }
+  make(live_with(nosize, good)).group_menu_rows()
+  H.eq(visits, 0, "a map whose size cannot be read is not walked")
+  -- above the cap of 256 entries: walked up to the cap only
+  visits = 0
+  local big = { Num = function() return 1000 end, ForEach = function(_, cb)
+    for i = 1, 1000 do visits = visits + 1; cb({ get = function() return { TagName = "t" .. i } end }, { get = function() return { bValue = true } end }) end
+  end }
+  make(live_with(big, good)).group_menu_rows()
+  H.eq(visits, 257, "a large map is cut at 256 entries")
 end
 
 H.done("test_menu_rows")

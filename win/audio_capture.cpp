@@ -46,6 +46,8 @@ constexpr DWORD kPollMs = 10;
 constexpr double kCaptureRate = 48000.0;
 constexpr DWORD kReopenAfterFailureMs = 5000;
 constexpr DWORD kReopenAfterEndMs = 500;
+constexpr double kShortRunSeconds = 2.0;
+constexpr int kLoggedShortRuns = 3;
 
 template <class T>
 void release(T*& p) {
@@ -333,6 +335,10 @@ void AudioCapture::run() {
     // device is removed); it is opened again rather than lost for the rest of
     // the session. Only the first failure to open is reported.
     bool reported_failure = false;
+    bool reported_process_failure = false;
+    // Streams that die right after opening: after a few, stop logging them
+    // and reopen slowly, so a broken device cannot fill the log.
+    int short_runs = 0;
     while (WaitForSingleObject(stop_, 0) != WAIT_OBJECT_0) {
         CaptureStream s;
         std::string why;
@@ -342,8 +348,9 @@ void AudioCapture::run() {
                 name = "process loopback (this game only)";
             } else {
                 close(s);
-                if (!reported_failure) {
+                if (!reported_process_failure) {
                     report_("process loopback unavailable: " + why + "; trying the default endpoint");
+                    reported_process_failure = true;
                 }
             }
         }
@@ -362,19 +369,22 @@ void AudioCapture::run() {
             }
         }
         reported_failure = false;
-        capture(s, name);
+        const double started = now_seconds();
+        capture(s, name, short_runs < kLoggedShortRuns);
         close(s);
-        WaitForSingleObject(stop_, kReopenAfterEndMs);
+        const bool short_run = now_seconds() - started < kShortRunSeconds;
+        short_runs = short_run ? short_runs + 1 : 0;
+        WaitForSingleObject(stop_, short_runs > 0 ? kReopenAfterFailureMs : kReopenAfterEndMs);
     }
 }
 
-void AudioCapture::capture(CaptureStream& s, const char* name) {
+void AudioCapture::capture(CaptureStream& s, const char* name, bool verbose) {
     const WAVEFORMATEX& f = s.format;
     char text[256];
     std::snprintf(text, sizeof(text), "audio capture started: %s, %lu Hz, %u channels, %s%s",
                   name, static_cast<unsigned long>(f.nSamplesPerSec), f.nChannels,
                   s.is_float ? "float" : "16-bit", s.event != nullptr ? "" : ", polled");
-    report_(text);
+    if (verbose) report_(text);
 
     AudioHapticsProcessor processor(f.nSamplesPerSec, shared_.config.haptics_gain,
                                     shared_.config.haptics_lowpass_hz);
@@ -424,7 +434,7 @@ void AudioCapture::capture(CaptureStream& s, const char* name) {
             hr = s.capture->GetNextPacketSize(&packet);
         }
         if (FAILED(hr)) {
-            report_(hr_text("audio capture stopped; reopening", hr));
+            if (verbose) report_(hr_text("audio capture stopped; reopening", hr));
             break;
         }
     }

@@ -33,7 +33,7 @@ private:
     AudioCapture(HapticsShared& shared, HapticsSource source, Reporter report);
     static DWORD WINAPI thread_main(void* self);
     void run();
-    void capture(CaptureStream& s, const char* name);
+    void capture(CaptureStream& s, const char* name, bool verbose);
 
     HapticsShared& shared_;
     HapticsSource source_;

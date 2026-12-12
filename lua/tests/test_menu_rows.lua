@@ -34,6 +34,9 @@ do
   H.eq(mr.line(row("triggers.strength_scale"), 0 / 0), nil, "NaN sends nothing")
   H.eq(mr.line(row("triggers.strength_scale"), "0.5"), nil, "a float row takes only a number")
   H.eq(mr.line(row("haptics.gain"), 2.5), "set haptics.gain 2.5", "haptics gain keeps its own range")
+  H.eq(mr.line(row("haptics.shot_kick"), false), "set haptics.shot_kick no", "shot kick is a row")
+  H.eq(mr.line(row("haptics.shot_kick_gain"), 1.5), "set haptics.shot_kick_gain 1", "shot kick strength is 0 to 1")
+  H.all_valid({ mr.line(row("haptics.shot_kick"), true), mr.line(row("haptics.shot_kick_gain"), 0.6) }, "shot kick lines")
 end
 
 -- 3. the sync rule: these rows exist only with our pak, so a value read is the player's own choice ----

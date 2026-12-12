@@ -490,6 +490,70 @@ do
   H.eq(crumb(), "idle", "breadcrumb idle")
 end
 
+-- 8b. T41: our menu rows: never looked up by default; with game_menu, sent once read and on change;
+-- with "observe", read and logged, never sent ----------------------------------------------------------------
+do
+  local cls = F.class("BlueprintGeneratedClass /Game/UI/Menus/SettingsMenu/Subsystem/SettingsSubsystem.SettingsSubsystem_C", {},
+    F.class("Class /Script/Arkansas.OwSettingsSubsystem", {},
+      F.class("Class /Script/OEISettings.OEISettingsSubsystem", { { "RuntimeBoolSettings", "MapProperty" }, { "RuntimeFloatSettings", "MapProperty" } })))
+  local rows = { trig = false, kick = 0.6 }
+  local function tmap(get)
+    return { Num = function() return #get() end, ForEach = function(_, cb)
+      for _, e in ipairs(get()) do
+        local k = { get = function() return { TagName = { ToString = function() return e[1] end } } end }
+        local v = { get = function() return e[2] end }
+        if cb(k, v) then return end
+      end
+    end }
+  end
+  local sub = F.object({
+    RuntimeBoolSettings = tmap(function() return { { "OEIUserSetting.DualSense.TriggersEnabled", { bValue = rows.trig } } } end),
+    RuntimeFloatSettings = tmap(function() return { { "OEIUserSetting.DualSense.ShotKickStrength", { Value = rows.kick } } } end),
+  }, { path = "SettingsSubsystem_C /Engine/Transient.GameEngine_1:BP_GameInstance_C_1.SettingsSubsystem_C_1", cls = cls })
+  local function with_sub(w, asked)
+    local old = w.ue.FindAllOf
+    w.ue.FindAllOf = function(c)
+      if c == "SettingsSubsystem_C" or c == "OwSettingsSubsystem" then asked.n = asked.n + 1; return { sub } end
+      return old(c)
+    end
+  end
+  local function sent() return table.concat(env.written, "") end
+  local said = function(s) for _, m in ipairs(env.printed) do if m:find(s, 1, true) then return true end end return false end
+
+  clock_now = 1000
+  local w, asked = world(), { n = 0 }
+  with_sub(w, asked)
+  run(w.ue, { config = { glyphs = false }, files = { [DATA_PATH_KEY] = DATA_FILE } })
+  ticks(240, 0.25)
+  H.eq(asked.n, 0, "game_menu off by default: the settings subsystem is never looked up")
+
+  clock_now = 1000
+  w, asked = world(), { n = 0 }
+  with_sub(w, asked)
+  run(w.ue, { config = { glyphs = false, game_menu = true }, files = { [DATA_PATH_KEY] = DATA_FILE } })
+  ticks(200, 0.25)     -- 50 s: the stage (45 s) is active
+  H.truthy(asked.n > 0, "with game_menu, the subsystem is read")
+  H.truthy(asked.n <= 6, "read every 2 s, not every poll (reads=" .. asked.n .. ")")
+  H.truthy(sent():find("set triggers.enabled no\n", 1, true), "the first reading of a row is sent")
+  H.truthy(sent():find("set haptics.shot_kick_gain 0.6\n", 1, true), "and a float row")
+  local n = #env.written
+  ticks(12, 0.25)
+  H.eq(table.concat(env.written, "", n + 1):find("set triggers", 1, true), nil, "unchanged rows are not sent again")
+  rows.kick = 0.25; ticks(12, 0.25)
+  H.truthy(sent():find("set haptics.shot_kick_gain 0.25\n", 1, true), "a change in the menu is sent")
+  H.eq(crumb(), "idle", "breadcrumb idle")
+
+  clock_now = 1000
+  rows.kick = 0.6
+  w, asked = world(), { n = 0 }
+  with_sub(w, asked)
+  run(w.ue, { config = { glyphs = false, game_menu = "observe" }, files = { [DATA_PATH_KEY] = DATA_FILE } })
+  ticks(200, 0.25)
+  H.truthy(asked.n > 0, "observe: the subsystem is read")
+  H.eq(sent():find("set triggers.enabled", 1, true), nil, "observe: nothing is sent")
+  H.truthy(said("info: observe: would send: set triggers.enabled no"), "observe: the log says what would be sent")
+end
+
 -- T35: the give command. Off by default: nothing registered, nothing looked up.
 do
   local ITEM = "/Game/Blueprints/WEAP/Class_MR/Tactical/Base/Weapon_MR_Tactical_BASE.Weapon_MR_Tactical_BASE_C"

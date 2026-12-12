@@ -1,7 +1,8 @@
 -- Our own rows in the game's Options menu (docs/settings-integration.md, Level C), and what they
 -- send to the DLL. No UE4SS calls here; game.group_menu_rows reads the values.
 --
--- The rows themselves come from a pak of OEI setting assets, which is not built yet. Each row is an
+-- The rows themselves come from the menu pak (tools/menu-pak.py, rows in tools/menu-pak-rows.json,
+-- whose tags, ids and kinds a test holds to this table). Each row is an
 -- OEI setting with a gameplay tag in our own OEIUserSetting.DualSense branch; the game keeps its
 -- value in the settings subsystem and saves it in GameUserSettings.ini like its own rows.
 --
@@ -19,6 +20,8 @@ M.ROWS = {
   { tag = "OEIUserSetting.DualSense.TriggerStrength", kind = "float", id = "triggers.strength_scale", default = 1.0, min = 0, max = 1, step = 0.05 },
   { tag = "OEIUserSetting.DualSense.TriggerFeel", kind = "bool", id = "triggers.feel", default = true },
   { tag = "OEIUserSetting.DualSense.HapticsGain", kind = "float", id = "haptics.gain", default = 0.5, min = 0, max = 4, step = 0.1 },
+  { tag = "OEIUserSetting.DualSense.ShotKick", kind = "bool", id = "haptics.shot_kick", default = false },
+  { tag = "OEIUserSetting.DualSense.ShotKickStrength", kind = "float", id = "haptics.shot_kick_gain", default = 0.6, min = 0, max = 1, step = 0.05 },
   { tag = "OEIUserSetting.DualSense.RumbleScale", kind = "float", id = "rumble.scale", default = 1.0, min = 0, max = 2, step = 0.1 },
   { tag = "OEIUserSetting.DualSense.LightBarEnabled", kind = "bool", id = "lightbar.enabled", default = true },
   { tag = "OEIUserSetting.DualSense.LightBarBrightness", kind = "float", id = "lightbar.brightness", default = 1.0, min = 0, max = 1, step = 0.05 },

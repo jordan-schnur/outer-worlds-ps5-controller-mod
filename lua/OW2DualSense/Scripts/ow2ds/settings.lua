@@ -31,6 +31,10 @@ M.DEFAULTS = {
   -- (f) follow the game's own rumble, adaptive trigger and light bar rows. Off until the IC has
   -- tested it: a new read of a game object (docs/settings-integration.md).
   game_settings = false,
+  -- (j) read our own rows in the game's Options menu (the menu pak) and send their values to the DLL.
+  -- Off until the one-row pak has been seen in the game: a new read of the settings subsystem's value
+  -- maps (docs/settings-integration.md, Level C). "observe" reads and logs what it would send.
+  game_menu = false,
   probe = false,
   -- Write every value the mod reads to ow2ds_trace_<n>.txt when it changes (docs/lua-mod.md,
   -- "Recording a session"). No new reads: only what the enabled features already read.
@@ -53,7 +57,7 @@ M.DEFAULTS = {
 
 M.MARK_KEYS = { F1 = true, F2 = true, F3 = true, F4 = true, F6 = true, F9 = true, F10 = true, F11 = true, F12 = true, NUM_ZERO = true }
 
-M.OBSERVABLE = { pause = true, rechamber = true, lightbar_poison = true, lightbar_medkit = true }
+M.OBSERVABLE = { pause = true, rechamber = true, lightbar_poison = true, lightbar_medkit = true, game_menu = true }
 
 -- "on", "off" or "observe" for a feature flag's resolved value.
 function M.mode(v)
@@ -70,10 +74,10 @@ function M.resolve(user)
   for k, v in pairs(M.DEFAULTS) do s[k] = v end
   if type(user) ~= "table" then return s end
 
-  for _, k in ipairs{ "data", "triggers", "release", "trigger_feel", "beam_continuous", "lightbar", "pause", "pause_cinematic", "rechamber", "lightbar_poison", "lightbar_medkit", "block_feel", "glyphs", "game_settings", "probe", "dev_give", "load_assets_in_game", "trace" } do
+  for _, k in ipairs{ "data", "triggers", "release", "trigger_feel", "beam_continuous", "lightbar", "pause", "pause_cinematic", "rechamber", "lightbar_poison", "lightbar_medkit", "block_feel", "glyphs", "game_settings", "game_menu", "probe", "dev_give", "load_assets_in_game", "trace" } do
     if type(user[k]) == "boolean" then s[k] = user[k] end
   end
-  -- These four can also run every read and only log what they would send, so an unproven read
+  -- These can also run every read and only log what they would send, so an unproven read
   -- can be recorded without acting on it.
   for k in pairs(M.OBSERVABLE) do
     if user[k] == "observe" then s[k] = "observe" end

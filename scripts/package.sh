@@ -1,8 +1,13 @@
 #!/bin/sh
 # Builds dist/OW2DualSense-<version>.zip from a finished Windows build.
 #
-#   scripts/package.sh [build dir]     default: build/win
+#   scripts/package.sh [build dir] [--menu-pak DIR]   default build dir: build/win
 #   scripts/package.sh --self-test     check the zip layout against a fake tree
+#
+# --menu-pak DIR adds the menu pak tools/menu-pak.py built into DIR: the three
+# z_OW2DualSense_P files and the .json that records their hashes and the game
+# build. It is the one thing from the game a release carries (AGENTS.md, "Game
+# files"); without the option the zip has no pak.
 #
 # The zip is meant to be unzipped over the game's root folder
 # (steamapps/common/TheOuterWorlds2/).
@@ -18,6 +23,10 @@ UE4SS_MODS_DIR="${UE4SS_MODS_DIR:-Arkansas/Binaries/Win64/ue4ss/Mods}"
 
 GAME_BIN_DIR="Arkansas/Binaries/Win64"
 MOD_NAME="OW2DualSense"
+# The game mounts every container under Content/Paks; ~mods is the usual folder for mod paks, and the
+# _P suffix makes ours win over the game's own copies of the two assets it edits.
+MENU_PAK_DIR="Arkansas/Content/Paks/~mods"
+MENU_PAK="z_OW2DualSense_P"
 
 die() {
     echo "package.sh: $*" >&2
@@ -77,6 +86,27 @@ for n in sorted(zipfile.ZipFile(sys.argv[1]).namelist()):
     fi
 }
 
+# check_menu_pak <dir>: the four files are there and the three containers match the hashes the
+# build recorded, so a stale or half-copied pak cannot ship.
+check_menu_pak() {
+    for ext in pak utoc ucas json; do
+        need_file "$1/$MENU_PAK.$ext" "build the menu pak with tools/menu-pak.py"
+    done
+    find_python || die "need python3/python to check the menu pak's hashes"
+    "$PYTHON" -c '
+import hashlib, json, os, sys
+d, name = sys.argv[1], sys.argv[2]
+st = json.load(open(os.path.join(d, name + ".json")))
+if not str(st.get("game_build", "")).isdigit():
+    sys.exit("menu pak: %s.json has no game_build" % name)
+for ext in ("pak", "utoc", "ucas"):
+    f = name + "." + ext
+    h = hashlib.sha256(open(os.path.join(d, f), "rb").read()).hexdigest()
+    if st.get("files", {}).get(f) != h:
+        sys.exit("menu pak: %s does not match the hash in %s.json" % (f, name))
+' "$1" "$MENU_PAK" || die "menu pak in $1 failed its check"
+}
+
 read_version() { # read_version <CMakeLists.txt>
     need_file "$1" "the project version is read from it"
     v=$(sed -n 's/^project([^)]*VERSION[[:space:]]*\([0-9][0-9.]*\).*/\1/p' "$1" | head -n 1)
@@ -84,18 +114,20 @@ read_version() { # read_version <CMakeLists.txt>
     echo "$v"
 }
 
-# build_zip <build dir> <lua mod dir> <version> <output dir>
+# build_zip <build dir> <lua mod dir> <version> <output dir> [menu pak dir]
 build_zip() {
     build=$1
     lua_mod=$2
     version=$3
     outdir=$4
+    menu_pak=${5:-}
 
     need_file "$build/xinput1_4.dll" "build the Windows DLL first"
     need_file "$build/ow2ds_tool.exe" "build the Windows tool first"
     [ -d "$lua_mod" ] || die "missing input: $lua_mod (the UE4SS Lua mod folder)"
     need_file "$lua_mod/enabled.txt" "UE4SS only loads a mod folder that has it"
     need_file "$lua_mod/Scripts/main.lua" "the Lua mod entry point"
+    [ -z "$menu_pak" ] || check_menu_pak "$menu_pak"
 
     stage=$(mktemp -d "${TMPDIR:-/tmp}/ow2ds-package.XXXXXX")
     trap 'rm -rf "$stage"' EXIT
@@ -103,6 +135,10 @@ build_zip() {
     mkdir -p "$stage/$GAME_BIN_DIR" "$stage/$UE4SS_MODS_DIR"
     cp "$build/xinput1_4.dll" "$build/ow2ds_tool.exe" "$stage/$GAME_BIN_DIR/"
     cp -R "$lua_mod" "$stage/$UE4SS_MODS_DIR/$MOD_NAME"
+    if [ -n "$menu_pak" ]; then
+        mkdir -p "$stage/$MENU_PAK_DIR"
+        for ext in pak utoc ucas json; do cp "$menu_pak/$MENU_PAK.$ext" "$stage/$MENU_PAK_DIR/"; done
+    fi
     # The installer sits at the zip's root so a player can unzip anywhere and
     # double-click it.
     cp "$ROOT/scripts/install.ps1" "$ROOT/scripts/install.cmd" "$ROOT/scripts/uninstall.cmd" "$stage/"
@@ -133,6 +169,8 @@ To uninstall by hand, delete these (all under Arkansas/Binaries/Win64):
   ow2ds.log
   the OW2DualSense mod folder, inside the UE4SS Mods folder
     ($UE4SS_MODS_DIR/$MOD_NAME)
+and, if this release has the in-game menu rows, the four $MENU_PAK files
+in $MENU_PAK_DIR.
 EOF
 
     mkdir -p "$outdir"
@@ -206,6 +244,38 @@ self_test() {
     [ "$rc" -ne 0 ] || die "self-test: packaging succeeded without main.lua"
     grep -q "main.lua" "$tmp/err.txt" || die "self-test: error does not name main.lua"
 
+    # With the menu pak: its four files land in ~mods, and a pak that does not match its hashes is refused.
+    fake_pak="$tmp/pak"
+    mkdir -p "$fake_pak"
+    for ext in pak utoc ucas; do printf '%s' "$ext" >"$fake_pak/$MENU_PAK.$ext"; done
+    find_python || die "self-test: needs python3/python"
+    "$PYTHON" -c '
+import hashlib, json, sys
+d, n = sys.argv[1], sys.argv[2]
+files = {n + "." + e: hashlib.sha256(e.encode()).hexdigest() for e in ("pak", "utoc", "ucas")}
+json.dump({"game_build": "123", "steam_app": 1449110, "rows": ["triggers.enabled"], "files": files}, open(d + "/" + n + ".json", "w"))
+' "$fake_pak" "$MENU_PAK"
+    zip_path=$(build_zip "$fake_build" "$fake_lua" 9.8.7 "$tmp/dist3" "$fake_pak") || die "self-test: build_zip with the menu pak failed"
+    {
+        cat "$expected"
+        for ext in json pak ucas utoc; do echo "$MENU_PAK_DIR/$MENU_PAK.$ext"; done
+    } | LC_ALL=C sort >"$tmp/expected-pak.txt"
+    list_zip "$zip_path" >"$tmp/actual-pak.txt"
+    if ! diff "$tmp/expected-pak.txt" "$tmp/actual-pak.txt" >"$tmp/diff.txt"; then
+        cat "$tmp/diff.txt" >&2
+        die "self-test: zip listing with the menu pak differs (< expected, > actual)"
+    fi
+    printf 'changed' >"$fake_pak/$MENU_PAK.ucas"
+    rc=0
+    (build_zip "$fake_build" "$fake_lua" 9.8.7 "$tmp/dist4" "$fake_pak") >/dev/null 2>"$tmp/err.txt" || rc=$?
+    [ "$rc" -ne 0 ] || die "self-test: packaging accepted a menu pak that does not match its hashes"
+    grep -q "$MENU_PAK.ucas" "$tmp/err.txt" || die "self-test: hash error does not name the file"
+    rm -f "$fake_pak/$MENU_PAK.json"
+    rc=0
+    (build_zip "$fake_build" "$fake_lua" 9.8.7 "$tmp/dist5" "$fake_pak") >/dev/null 2>"$tmp/err.txt" || rc=$?
+    [ "$rc" -ne 0 ] || die "self-test: packaging accepted a menu pak without its .json"
+    grep -q "$MENU_PAK.json" "$tmp/err.txt" || die "self-test: error does not name the .json"
+
     [ "$(read_version "$ROOT/CMakeLists.txt")" != "" ] || die "self-test: no version in CMakeLists.txt"
 
     echo "self-test passed"
@@ -218,12 +288,26 @@ case "${1:-}" in
     self_test
     ;;
 -h | --help)
-    sed -n '2,8p' "$0"
+    sed -n '2,14p' "$0"
     ;;
 *)
-    build=${1:-"$ROOT/build/win"}
+    build="$ROOT/build/win"
+    menu_pak=
+    while [ $# -gt 0 ]; do
+        case "$1" in
+        --menu-pak)
+            [ $# -ge 2 ] || die "--menu-pak needs a directory"
+            menu_pak=$2
+            shift 2
+            ;;
+        *)
+            build=$1
+            shift
+            ;;
+        esac
+    done
     version=$(read_version "$ROOT/CMakeLists.txt")
-    zip_path=$(build_zip "$build" "$ROOT/lua/$MOD_NAME" "$version" "$ROOT/dist")
+    zip_path=$(build_zip "$build" "$ROOT/lua/$MOD_NAME" "$version" "$ROOT/dist" "$menu_pak")
     echo "Wrote $zip_path"
     echo "Contents:"
     list_zip "$zip_path" | sed 's/^/  /'

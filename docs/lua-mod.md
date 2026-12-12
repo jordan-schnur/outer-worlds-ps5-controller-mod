@@ -227,7 +227,7 @@ Text is cut at 600 characters, and numbers keep nine significant digits. The fil
 
 **Marking a moment.** With the trace on, press F6 (`trace_mark_key`; F7, F8, U and J are taken) to write `MARK 1`, `MARK 2` and so on, for example as a conversation starts. The key only counts the press; the next poll writes the line, and the log says `trace: MARK <n>`.
 
-**Observe mode.** `pause`, `rechamber`, `lightbar_poison` and `lightbar_medkit` also take `"observe"`. The feature makes all its reads, so they are in the trace, but nothing it decides is sent to the DLL. A shadow copy of the state machine, fed the whole snapshot, logs at info what would have happened: `observe: hold starts: pause`, `observe: light bar state enters: MedKit`, `observe: would send: trigger right off`. `true` and `false` mean what they always did. Use observe for any read that has not been proven in play.
+**Observe mode.** `pause`, `rechamber`, `lightbar_poison`, `lightbar_medkit` and `game_menu` also take `"observe"`. The feature makes all its reads, so they are in the trace, but nothing it decides is sent to the DLL. A shadow copy of the state machine, fed the whole snapshot, logs at info what would have happened: `observe: hold starts: pause`, `observe: light bar state enters: MedKit`, `observe: would send: trigger right off`. `true` and `false` mean what they always did. Use observe for any read that has not been proven in play.
 
 **Replaying on the Mac.** Copy the trace off the PC (it is game data: never commit it) and run:
 

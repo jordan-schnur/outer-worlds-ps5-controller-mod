@@ -1,5 +1,5 @@
 {
-  "_comment": "Rows menu-pak.py adds to the game's Options menu, and the game-specific paths it needs. Tags must match lua/OW2DualSense/Scripts/ow2ds/menu_rows.lua. String ids 6564/6565 are the game's own Adaptive Triggers name and description (string table 1).",
+  "_comment": "Rows menu-pak.py adds to the game's Options menu, and the game-specific paths it needs. Tags, ids and kinds must match lua/OW2DualSense/Scripts/ow2ds/menu_rows.lua (a test checks). Labels are strings from the game's own table 1 (game/gui), because a mod cannot add strings without shadowing the game's text bundles (docs/settings-integration.md, 'Labels'): 'label' is the GLOSSARY.md term we want the player to see, 'game_text' what the chosen string says in English. A row ships only with ship = true; build --all-rows builds every row for a test pak.",
   "project": "Arkansas",
   "engine": "UE5_4",
   "pak_name": "z_OW2DualSense_P",
@@ -7,7 +7,10 @@
   "assets": {
     "list": "Arkansas/Content/UI/Menus/SettingsMenu/CombinedSettingsList.uasset",
     "collection": "Arkansas/Content/UI/Menus/SettingsMenu/Subsystem/DefaultSettings.uasset",
-    "template": "Arkansas/Content/UI/Menus/SettingsMenu/Subsystem/Gameplay/AimAssistEnabled.uasset"
+    "templates": {
+      "bool": "Arkansas/Content/UI/Menus/SettingsMenu/Subsystem/Gameplay/AimAssistEnabled.uasset",
+      "float": "Arkansas/Content/UI/Menus/SettingsMenu/Subsystem/HUDScaling/AmmoScale.uasset"
+    }
   },
   "rows": [
     {
@@ -17,9 +20,74 @@
       "default": true,
       "name": "DS_TriggersEnabled",
       "package": "/Game/Mods/OW2DualSense/DS_TriggersEnabled",
+      "label": "Adaptive Triggers",
+      "game_text": "Adaptive Triggers",
       "display_name": [1, 6564],
       "description": [1, 6565],
-      "after": "EnableLightbar"
+      "after": "EnableLightbar",
+      "ship": true
+    },
+    {
+      "id": "haptics.shot_kick",
+      "tag": "OEIUserSetting.DualSense.ShotKick",
+      "kind": "bool",
+      "default": false,
+      "name": "DS_ShotKick",
+      "package": "/Game/Mods/OW2DualSense/DS_ShotKick",
+      "label": "Shot Kick",
+      "game_text": "Recoil",
+      "display_name": [1, 258],
+      "description": [1, 258],
+      "after": "EnableLightbar",
+      "ship": false
+    },
+    {
+      "id": "haptics.shot_kick_gain",
+      "tag": "OEIUserSetting.DualSense.ShotKickStrength",
+      "kind": "float",
+      "default": 0.6,
+      "min": 0,
+      "max": 1,
+      "step": 0.05,
+      "name": "DS_ShotKickStrength",
+      "package": "/Game/Mods/OW2DualSense/DS_ShotKickStrength",
+      "label": "Shot Kick Strength",
+      "game_text": "Strength",
+      "display_name": [1, 526],
+      "description": [1, 526],
+      "after": "EnableLightbar",
+      "ship": false
+    },
+    {
+      "id": "haptics.gain",
+      "tag": "OEIUserSetting.DualSense.HapticsGain",
+      "kind": "float",
+      "default": 0.5,
+      "min": 0,
+      "max": 4,
+      "step": 0.1,
+      "name": "DS_HapticsStrength",
+      "package": "/Game/Mods/OW2DualSense/DS_HapticsStrength",
+      "label": "Haptics Strength",
+      "game_text": "Controller Vibration (no fitting string; misleading, so this row cannot ship on a game string)",
+      "display_name": [1, 3374],
+      "description": [1, 3374],
+      "after": "EnableLightbar",
+      "ship": false
+    },
+    {
+      "id": "lightbar.enabled",
+      "tag": "OEIUserSetting.DualSense.LightBarEnabled",
+      "kind": "bool",
+      "default": true,
+      "name": "DS_LightBarEnabled",
+      "package": "/Game/Mods/OW2DualSense/DS_LightBarEnabled",
+      "label": "Light Bar",
+      "game_text": "Light Bar",
+      "display_name": [1, 6566],
+      "description": [1, 6567],
+      "after": "EnableLightbar",
+      "ship": false
     }
   ]
 }

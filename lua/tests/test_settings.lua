@@ -24,7 +24,12 @@ for _, k in ipairs{ "pause", "rechamber", "lightbar_poison", "lightbar_medkit" }
   H.eq(settings.resolve{ [k] = false }[k], false, k .. " still accepts false")
   H.eq(settings.resolve{ [k] = "watch" }[k], d[k], k .. ": another word is ignored")
 end
-H.eq(settings.resolve{ triggers = "observe" }.triggers, true, "observe is only for the four features")
+-- T41: the menu rows' reader is off by default, and can observe like the four above
+H.eq(d.game_menu, false, "game_menu default off")
+H.eq(settings.resolve{ game_menu = true }.game_menu, true, "game_menu on")
+H.eq(settings.resolve{ game_menu = "observe" }.game_menu, "observe", "game_menu accepts observe")
+H.eq(settings.resolve{ game_menu = "yes" }.game_menu, false, "game_menu: another word is ignored")
+H.eq(settings.resolve{ triggers = "observe" }.triggers, true, "observe is only for the features that list it")
 H.eq(settings.resolve{ trace = true }.trace, true, "trace on")
 H.eq(d.trace_mark_key, "F6", "marker key default"); H.eq(settings.resolve{ trace_mark_key = "F9" }.trace_mark_key, "F9", "another free key")
 H.eq(settings.resolve{ trace_mark_key = "F8" }.trace_mark_key, "F6", "the probe's key is refused"); H.eq(settings.resolve{ trace_mark_key = "U" }.trace_mark_key, "F6", "a game key is refused")

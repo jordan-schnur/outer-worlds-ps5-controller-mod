@@ -2,7 +2,7 @@
 """Builds the mod's menu pak from a copy of the game: a fixed recipe, no judgement at run time.
 
     menu-pak.py build --extracted DIR --usmap game.usmap --assetjson PATH --pakfile PATH --retoc PATH \\
-        --work DIR -o OUTDIR --game-build ID [--rows FILE] [--all-rows]
+        --work DIR -o OUTDIR --game-build ID [--rows FILE] [--all-rows] [--game-files LIST...]
     menu-pak.py diff ORIGINAL.json REBUILT.json
 
 `build` reads the game's assets from DIR, a legacy (.uasset/.uexp) extraction in the game's own folder
@@ -13,6 +13,12 @@ row with --all-rows) it
   - registers it in the settings collection, so the settings subsystem creates and saves its value;
   - adds a SubsystemAsset item for it to the menu list after the row's `after` setting (rows behind the
     same setting keep the rows file's order).
+A rows file may also define groups of our own (a titled group last in a category; rows name it with
+`group` instead of `after`) and strings of our own (`strings`, referred to as {"own": key}). Our strings
+go into a small string table bundle set of our own at `text_bundle.package`, an empty slot of the game's
+own text config; the build refuses when `--game-files` (`retoc list --path` of the game's containers)
+shows the game fills that slot, or when any of our ids is used by a table of the language's bundle sets
+(docs/settings-integration.md, "Level C, T42").
 It then writes a Gameplay Tags ini naming each row's tag (the tag must be registered before the asset's
 SettingTag loads), puts the ini in a legacy .pak, and packs the assets into an IoStore container beside
 it: OUTDIR/<pak_name>.utoc, .ucas and .pak, plus <pak_name>.json recording the Steam build id the
@@ -37,11 +43,16 @@ import os
 import shutil
 import subprocess
 import sys
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_ROWS = os.path.join(HERE, "menu-pak-rows.json")
 STEAM_APP = 1449110
 CLASSES = {"bool": "OEIBooleanSetting", "float": "OEIFloatSetting"}
+TAG_PREFIXES = ["OEIUserSetting.DualSense."]
+# Table 1 is game/gui. Our own strings join that table from a bundle set of our own (text_bundle), so
+# rows refer to them exactly as the game's rows refer to its strings.
+GUI_TABLE_ID, GUI_TABLE = 1, "game/gui"
 
 
 class BuildError(Exception):
@@ -100,8 +111,15 @@ def is_number(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
-def check_row(row):
-    need = ("id", "tag", "kind", "default", "name", "package", "display_name", "description", "after", "ship")
+def is_loc(v, strings):
+    if isinstance(v, dict):
+        return set(v) == {"own"} and v["own"] in (strings or {})
+    return isinstance(v, list) and len(v) == 2 and all(isinstance(x, int) and not isinstance(x, bool) for x in v)
+
+
+def check_row(row, prefixes=TAG_PREFIXES, strings=None):
+    """The row, checked. `prefixes` are the tags the rows file allows; `strings` its own strings by key."""
+    need = ("id", "tag", "kind", "default", "name", "package", "display_name", "description", "ship")
     missing = [k for k in need if k not in row]
     if missing:
         raise BuildError("row %s: missing %s" % (row.get("id"), ", ".join(missing)))
@@ -119,15 +137,28 @@ def check_row(row):
             raise BuildError("row %s: a float row's default must be a number" % row["id"])
         if not (row["min"] < row["max"] and row["step"] > 0 and row["min"] <= row["default"] <= row["max"]):
             raise BuildError("row %s: needs min < max, step > 0 and min <= default <= max" % row["id"])
-    if not row["tag"].startswith("OEIUserSetting.DualSense."):
-        raise BuildError("row %s: tag must be under OEIUserSetting.DualSense." % row["id"])
+    if ("after" in row) == ("group" in row):
+        raise BuildError("row %s: needs exactly one of after or group" % row["id"])
+    if not any(row["tag"].startswith(p) for p in prefixes):
+        raise BuildError("row %s: tag must be under %s" % (row["id"], " or ".join(prefixes)))
     if not row["package"].startswith("/Game/") or not row["package"].endswith("/" + row["name"]):
         raise BuildError("row %s: package must be /Game/.../%s" % (row["id"], row["name"]))
     for k in ("display_name", "description"):
-        v = row[k]
-        if not (isinstance(v, list) and len(v) == 2 and all(isinstance(x, int) for x in v)):
-            raise BuildError("row %s: %s must be [string table id, string id]" % (row["id"], k))
+        if not is_loc(row[k], strings):
+            raise BuildError("row %s: %s must be [string table id, string id] or {\"own\": key of strings}" % (row["id"], k))
     return row
+
+
+def loc(v, strings):
+    """[table id, string id] for a string: the game's own as given, or one of ours in game/gui."""
+    return [GUI_TABLE_ID, strings[v["own"]]["id"]] if isinstance(v, dict) else list(v)
+
+
+def resolve_strings(row, strings):
+    r = dict(row)
+    for k in ("display_name", "description"):
+        r[k] = loc(row[k], strings)
+    return r
 
 
 def selected(rows, all_rows):
@@ -138,8 +169,16 @@ def selected(rows, all_rows):
 def load_rows(path):
     with open(path, encoding="utf-8") as f:
         rows = json.load(f)
+    strings = rows.get("strings", {})
+    ids = [s["id"] for s in strings.values()]
+    if len(set(ids)) != len(ids) or not all(isinstance(i, int) and i > 0 for i in ids):
+        raise BuildError("strings: ids must be distinct positive integers")
     for r in rows["rows"]:
-        check_row(r)
+        check_row(r, rows.get("tag_prefixes", TAG_PREFIXES), strings)
+    groups = {g["id"] for g in rows.get("groups", [])}
+    for r in rows["rows"]:
+        if "group" in r and r["group"] not in groups:
+            raise BuildError("row %s: no group %s" % (r["id"], r["group"]))
     return rows
 
 
@@ -220,9 +259,12 @@ def add_row(lst, row, skip=0):
     down, after rows already added behind the same anchor."""
     out = copy.deepcopy(lst)
     items = all_items(out)
-    anchors = [(arr, i) for arr, i in items if setting_fields(arr[i])["UserSettingToBuild"]["Value"] == row["after"]]
+    if "group" in row:
+        anchors = [(arr, len(arr) - 1 - skip) for arr in [group_items(out, row["group"])]]
+    else:
+        anchors = [(arr, i) for arr, i in items if item_name(out, arr[i]) == row["after"]]
     if len(anchors) != 1:
-        raise BuildError("menu list: expected one %s item, found %d" % (row["after"], len(anchors)))
+        raise BuildError("menu list: expected one %s item, found %d" % (row.get("after", row.get("group")), len(anchors)))
     samples = [arr[i] for arr, i in items
                if setting_fields(arr[i])["SettingType"]["Value"] == "SubsystemAsset"
                and setting_fields(arr[i])["UserSettingToBuild"]["Value"] == "Invalid"]
@@ -238,13 +280,154 @@ def add_row(lst, row, skip=0):
     return out
 
 
+def item_name(lst, it):
+    """An item's anchor name: its ESetting, or for an asset row the asset's name (LookPitchMultiplier)."""
+    f = setting_fields(it)
+    i = f["SettingAssetToBuild"]["Value"]
+    if f["UserSettingToBuild"]["Value"] == "Invalid" and isinstance(i, int) and i < 0:
+        return lst["Imports"][-i - 1]["ObjectName"]
+    return f["UserSettingToBuild"]["Value"]
+
+
+GROUP_MARK = "OW2DS group "
+
+
+def group_items(lst, group_id):
+    """The items of the group add_group made for `group_id`."""
+    found = [member(g, "SettingItemsInGroup")["Value"]
+             for cat in member(only_export(lst, "menu list"), "CombinedSettingsList")["Value"]
+             for g in member(cat, "SubcategoryGroups")["Value"] if g.get("_ow2ds") == GROUP_MARK + group_id]
+    if len(found) != 1:
+        raise BuildError("menu list: expected one group %s, found %d" % (group_id, len(found)))
+    return found[0]
+
+
+def add_group(lst, spec, strings):
+    """The menu list with an empty group of our own last in its category, titled by its own strings.
+
+    The group is a copy of one of the list's own groups that has a title of its own instead of a
+    subcategory (bUseSubcategoryEnum false, as the Controls tab's "General" group), so every field the
+    game's writer set stays as the game has it."""
+    out = copy.deepcopy(lst)
+    cats = [c for c in member(only_export(out, "menu list"), "CombinedSettingsList")["Value"]
+            if member(c, "SettingCategory")["Value"] == spec["category"]]
+    if len(cats) != 1:
+        raise BuildError("menu list: expected one category %s, found %d" % (spec["category"], len(cats)))
+    groups = member(cats[0], "SubcategoryGroups")["Value"]
+    if any(g.get("_ow2ds") == GROUP_MARK + spec["id"] for g in groups):
+        raise BuildError("menu list: group %s already added" % spec["id"])
+    titled = [g for c in member(only_export(out, "menu list"), "CombinedSettingsList")["Value"]
+              for g in member(c, "SubcategoryGroups")["Value"]
+              if member(g, "bUseSubcategoryEnum")["Value"] is False
+              and any(p.get("Name") == "OverrideSubcategoryDefinition" for p in g["Value"])]
+    if not titled:
+        raise BuildError("menu list: no group with a title of its own to copy")
+    g = copy.deepcopy(titled[0])
+    over = member(g, "OverrideSubcategoryDefinition")
+    for k in ("Name", "Description"):
+        l = member(over, k)
+        member(l, "StringTableID")["Value"], member(l, "StringID")["Value"] = loc(spec[k.lower()], strings)
+    member(g, "SettingItemsInGroup")["Value"] = []
+    g["Name"] = str(len(groups))
+    g["_ow2ds"] = GROUP_MARK + spec["id"]
+    groups.append(g)
+    return out
+
+
+def unmark(lst):
+    """The list without add_group's markers, for writing."""
+    out = copy.deepcopy(lst)
+    for cat in member(only_export(out, "menu list"), "CombinedSettingsList")["Value"]:
+        for g in member(cat, "SubcategoryGroups")["Value"]:
+            g.pop("_ow2ds", None)
+    return out
+
+
 def add_rows(lst, rows):
-    """The menu list with every row added; rows behind the same anchor keep their order in the rows file."""
+    """The menu list with every row added; rows behind the same anchor or in the same group keep their
+    order in the rows file."""
     placed = {}
     for row in rows:
-        lst = add_row(lst, row, placed.get(row["after"], 0))
-        placed[row["after"]] = placed.get(row["after"], 0) + 1
+        key = row.get("after") or "group:" + row["group"]
+        lst = add_row(lst, row, placed.get(key, 0) if "after" in row else -1)
+        placed[key] = placed.get(key, 0) + 1
     return lst
+
+
+# -- our own strings ---------------------------------------------------------------------------------
+
+def bundle_ids(asset):
+    """{table name: set of string ids} of a string table bundle set."""
+    out = {}
+    for key, table in member(only_export(asset, "string bundle"), "StringTables")["Value"]:
+        out[key["Value"]] = {k["Value"] for k, _ in member(table, "Entries")["Value"]}
+    return out
+
+
+def ids_unused(bundles, ids):
+    """Refuses ids any table of any of the language's bundle sets already uses."""
+    for b in bundles:
+        for name, used in bundle_ids(b).items():
+            clash = sorted(set(ids) & used)
+            if clash:
+                raise BuildError("string ids %s are already used in table %s" % (clash, name))
+
+
+def slot_free(listing, slot_file, base_file):
+    """Refuses a slot the game's containers fill. `listing` is `retoc list --path` of every container;
+    it must name the language's own bundle, so an empty or wrong listing cannot pass."""
+    def has(rel):
+        return any(line.rstrip().endswith("/" + rel) or line.rstrip().endswith(" " + rel) for line in listing)
+    if not has(base_file):
+        raise BuildError("the container listing does not name %s; list every game container" % base_file)
+    if has(slot_file):
+        raise BuildError("the game now ships %s: its text slot is not free, so our strings cannot go there" % slot_file)
+
+
+def text_bundle(template, table, entries, package):
+    """A string table bundle set of our own: the template's layout with one table holding only our entries.
+
+    Bundle sets of one language merge by table (docs/settings-integration.md), so a `game/gui` table here
+    adds our ids to the game's. Everything else of the template's is dropped: the other tables, their
+    names, the template table's own entries, token and tooltip data."""
+    a = copy.deepcopy(template)
+    exp = only_export(a, "string bundle template")
+    tables = member(exp, "StringTables")
+    keep = [pair for pair in tables["Value"] if pair[0]["Value"] == table]
+    if len(keep) != 1:
+        raise BuildError("string bundle template has no table %s" % table)
+    dropped = {pair[0]["Value"] for pair in tables["Value"]} - {table}
+    tables["Value"] = keep
+    t = keep[0][1]
+    for p in t["Value"]:
+        if p["Name"] not in ("Name", "Entries"):
+            p["Value"] = []
+    ent = member(t, "Entries")
+    if not ent["Value"]:
+        raise BuildError("string bundle template's %s table has no entry to copy" % table)
+    sample = ent["Value"][0]
+    rows = []
+    for i, text in entries:
+        k, v = copy.deepcopy(sample)
+        k["Value"] = i
+        member(v, "ID")["Value"] = i
+        member(v, "DefaultText")["Value"] = text
+        for f in ("FemaleText", "GenderNeutralText"):
+            member(v, f)["Value"] = None
+        rows.append([k, v])
+    ent["Value"] = rows
+    name = package.rsplit("/", 1)[1]
+    renames = {a["FolderName"]: package, exp["ObjectName"]: name}
+    if "NamesReferencedFromExportDataCount" in a:
+        # The names exports use come first in the name map; the converter copies only that many.
+        n = a["NamesReferencedFromExportDataCount"]
+        a["NamesReferencedFromExportDataCount"] = n - sum(1 for x in a["NameMap"][:n] if x in dropped)
+    a["NameMap"] = [renames.get(n, n) for n in a["NameMap"] if n not in dropped]
+    a["FolderName"], exp["ObjectName"] = package, name
+    # A hash of our own content, never the template's: a loader that skips a bundle it has seen by hash
+    # must not take ours for the template's.
+    member(exp, "Hash")["Value"] = zlib.crc32(json.dumps(entries).encode("utf-8")) - (1 << 31)
+    return a
 
 
 def stamp(game_build, rows, files):
@@ -400,9 +583,26 @@ def build(args):
     os.makedirs(src_json)
     aj = tool_cmd(args.assetjson)
 
+    strings = spec.get("strings", {})
+    tb = spec.get("text_bundle") if strings else None
+    listing = []
+    if tb:
+        # Our strings go into an empty slot of the game's own text config. Check it is still empty in
+        # this game build before anything is built.
+        if not args.game_files:
+            raise BuildError("own strings need --game-files: `retoc list --path` of every game container")
+        for path in args.game_files:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                listing.extend(f.read().splitlines())
+        slot_free(listing, package_file(tb["package"], project)[:-len(".uasset")] + ".uasset", tb["language_bundle"])
+
     sources = {"list": assets["list"], "collection": assets["collection"]}
     for k in sorted({r["kind"] for r in rows}):
         sources["template-" + k] = assets["templates"][k]
+    if tb:
+        sources["text-template"] = tb["template"]
+        for i, rel in enumerate(tb["check"]):
+            sources["text-check-%d" % i] = rel
     loaded = {}
     for key, rel in sorted(sources.items()):
         src = os.path.join(args.extracted, rel)
@@ -414,10 +614,19 @@ def build(args):
 
     lst, coll = loaded["list"], loaded["collection"]
     made = {}
+    if tb:
+        ids = [v["id"] for v in strings.values()]
+        ids_unused([loaded[k] for k in sorted(loaded) if k.startswith("text-check-")], ids)
+        made[package_file(tb["package"], project)] = text_bundle(
+            loaded["text-template"], GUI_TABLE, [(v["id"], v["text"]) for _, v in sorted(strings.items(), key=lambda kv: kv[1]["id"])],
+            tb["package"])
+    for g in spec.get("groups", []):
+        lst = add_group(lst, g, strings)
+    rows = [resolve_strings(r, strings) for r in rows]
     for row in rows:
         made[package_file(row["package"], project)] = setting_asset(loaded["template-" + row["kind"]], row)
         coll = register(coll, row)
-    lst = add_rows(lst, rows)
+    lst = unmark(add_rows(lst, rows))
     made[assets["list"]] = lst
     made[assets["collection"]] = coll
 
@@ -465,6 +674,7 @@ def main(argv):
     b.add_argument("--game-build", required=True,
                    help="Steam build id of the install the extraction came from (buildid in appmanifest_1449110.acf)")
     b.add_argument("--all-rows", action="store_true", help="build every row, not only those marked to ship (test paks)")
+    b.add_argument("--game-files", nargs="+", help="`retoc list --path` output of every game container; needed for own strings")
     d = sub.add_parser("diff")
     d.add_argument("a")
     d.add_argument("b")

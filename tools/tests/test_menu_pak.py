@@ -89,9 +89,14 @@ def item(index, kind, user, asset):
     ], StructType="SettingItemToBuild")
 
 
-def group(index, items):
-    return prop("Structs.StructPropertyData", str(index), [
-        prop("Objects.BoolPropertyData", "bUseSubcategoryEnum", False),
+def group(index, items, titled=False):
+    """A menu group; `titled` gives it a title of its own, as the game's Controls "General" group has."""
+    head = [prop("Objects.BoolPropertyData", "bUseSubcategoryEnum", False)]
+    if titled:
+        head += [enum("SubcategoryEnum", "ESettingSubcategory", "Invalid", zero=True),
+                 prop("Structs.StructPropertyData", "OverrideSubcategoryDefinition",
+                      [locstring("Name", 1, 45), locstring("Description", 1, 45)], StructType="SubcategoryDescription")]
+    return prop("Structs.StructPropertyData", str(index), head + [
         prop("Objects.ArrayPropertyData", "SettingItemsInGroup", items, ArrayType="StructProperty"),
     ], StructType="CombinedSettingGroup")
 
@@ -113,7 +118,7 @@ def settings_list():
             prop("Structs.StructPropertyData", "1", [
                 enum("SettingCategory", "ESettingCategory", "Control"),
                 prop("Objects.ArrayPropertyData", "SubcategoryGroups", [
-                    group(0, [item(0, "SubsystemAsset", "Invalid", -3)]),
+                    group(0, [item(0, "SubsystemAsset", "Invalid", -3)], titled=True),
                     group(1, [item(0, "Default", "ControllerRumble", 0), item(1, "Default", "EnableAdaptiveTriggers", 0),
                               item(2, "Default", "EnableLightbar", 0), item(3, "Default", "AutoSprint", 0)]),
                 ], ArrayType="StructProperty")]),
@@ -378,6 +383,189 @@ class Paths(unittest.TestCase):
         self.assertEqual(mp.package_file("/Game/Mods/OW2DualSense/DS_X", "Arkansas"), "Arkansas/Content/Mods/OW2DualSense/DS_X.uasset")
         with self.assertRaises(mp.BuildError):
             mp.package_file("/Engine/X", "Arkansas")
+
+
+# -- T42 probe pak: anchors on asset rows, a group of our own, our own strings ------------------------
+
+PROBE_PREFIXES = ["OEIUserSetting.Controls.FifthSense.Probe", "OEIUserSetting.FifthSense.Probe"]
+STRINGS = {"heading": {"id": 1970001, "text": "Fifth Sense"}, "e1": {"id": 1970003, "text": "Shot Kick"}}
+
+
+def probe_row(**kw):
+    r = dict(ROW, id="probe.a", tag="OEIUserSetting.Controls.FifthSense.ProbeA", name="FS_ProbeA",
+             package="/Game/Mods/OW2DualSense/Probe/FS_ProbeA", ship=True)
+    r.update(kw)
+    return r
+
+
+def groups_of(lst, category):
+    for cat in mp.member(mp.only_export(lst, "l"), "CombinedSettingsList")["Value"]:
+        if mp.member(cat, "SettingCategory")["Value"] == category:
+            return mp.member(cat, "SubcategoryGroups")["Value"]
+    raise AssertionError(category)
+
+
+def asset_names(lst, items):
+    out = []
+    for it in items:
+        i = setting_of(it)["SettingAssetToBuild"]
+        out.append(lst["Imports"][-i - 1]["ObjectName"] if i < 0 else setting_of(it)["UserSettingToBuild"])
+    return out
+
+
+class ProbeRows(unittest.TestCase):
+    def test_tag_prefixes_come_from_the_spec(self):
+        mp.check_row(probe_row(), PROBE_PREFIXES)
+        with self.assertRaises(mp.BuildError):
+            mp.check_row(probe_row(tag="OEIUserSetting.DualSense.TriggersEnabled"), PROBE_PREFIXES)
+        mp.check_row(ROW)
+
+    def test_own_strings_resolve_to_the_gui_table(self):
+        r = mp.check_row(probe_row(display_name={"own": "e1"}), PROBE_PREFIXES, STRINGS)
+        self.assertEqual(mp.resolve_strings(r, STRINGS)["display_name"], [1, 1970003])
+        with self.assertRaises(mp.BuildError):
+            mp.check_row(probe_row(display_name={"own": "nope"}), PROBE_PREFIXES, STRINGS)
+
+    def test_after_or_group_exactly_one(self):
+        r = probe_row(group="fifthsense")
+        del r["after"]
+        mp.check_row(r, PROBE_PREFIXES)
+        with self.assertRaises(mp.BuildError):
+            mp.check_row(probe_row(group="fifthsense"), PROBE_PREFIXES)
+
+    def test_anchor_on_an_asset_row(self):
+        lst = mp.add_row(settings_list(), probe_row(after="A"))
+        g = groups_of(lst, "Control")[0]
+        self.assertEqual(asset_names(lst, mp.member(g, "SettingItemsInGroup")["Value"]), ["A", "FS_ProbeA"])
+
+    def test_a_group_of_our_own_last_in_its_category(self):
+        spec = {"id": "fifthsense", "category": "Control", "name": {"own": "heading"}, "description": [1, 45]}
+        lst = mp.add_group(settings_list(), spec, STRINGS)
+        gs = groups_of(lst, "Control")
+        self.assertEqual(len(gs), 3)
+        g = gs[2]
+        self.assertEqual(g["Name"], "2")
+        self.assertFalse(mp.member(g, "bUseSubcategoryEnum")["Value"])
+        over = mp.member(g, "OverrideSubcategoryDefinition")
+        self.assertEqual(mp.member(mp.member(over, "Name"), "StringID")["Value"], 1970001)
+        self.assertEqual(mp.member(mp.member(over, "Description"), "StringID")["Value"], 45)
+        self.assertEqual(mp.member(g, "SettingItemsInGroup")["Value"], [])
+        rows = []
+        for n in ("E1", "E2"):
+            r = probe_row(id="probe." + n, tag="OEIUserSetting.Controls.FifthSense.Probe" + n, name="FS_Probe" + n,
+                          package="/Game/Mods/OW2DualSense/Probe/FS_Probe" + n, group="fifthsense")
+            del r["after"]
+            rows.append(r)
+        lst = mp.add_rows(lst, rows)
+        g = groups_of(lst, "Control")[2]
+        self.assertEqual(asset_names(lst, mp.member(g, "SettingItemsInGroup")["Value"]), ["FS_ProbeE1", "FS_ProbeE2"])
+        with self.assertRaises(mp.BuildError):
+            mp.add_group(lst, spec, STRINGS)
+
+
+def bundle(tables):
+    """A string table bundle set like the game's: {table name: {id: text}}."""
+    def entry(i, text):
+        return [prop("Objects.IntPropertyData", "Entries", i),
+                prop("Structs.StructPropertyData", "Entries", [
+                    prop("Objects.IntPropertyData", "ID", i), prop("Objects.StrPropertyData", "DefaultText", text),
+                    prop("Objects.StrPropertyData", "FemaleText", None),
+                    prop("Objects.StrPropertyData", "GenderNeutralText", None)], StructType="OEIStringEntry")]
+    pairs = []
+    for name, entries in tables.items():
+        pairs.append([prop("Objects.NamePropertyData", "StringTables", name),
+                      prop("Structs.StructPropertyData", "StringTables", [
+                          prop("Objects.NamePropertyData", "Name", name),
+                          prop("Objects.SetPropertyData", "StringsWithTokens", [3]),
+                          prop("Objects.MapPropertyData", "Entries", [entry(i, t) for i, t in entries.items()])],
+                          StructType="OEIStringTable")])
+    path = "/Game/Exported/ARX1/Localized/enus/Text/Text_enus"
+    return {"NameMap": [path, "Text_enus"] + list(tables) + ["StringTables", "Entries"], "FolderName": path,
+            "Imports": [imp("StringTableBundleSet", -2, "/Script/CoreUObject", "Class"),
+                        imp("/Script/OEIText", 0, "/Script/CoreUObject", "Package")],
+            "Exports": [export("Text_enus", [prop("Objects.MapPropertyData", "StringTables", pairs),
+                                             prop("Objects.IntPropertyData", "Hash", -428552535)])]}
+
+
+SLOT = "/Game/Exported/BaseGame/Localized/enus/Text/Debug_ExcludeFromFinalBuilds"
+
+
+class TextBundle(unittest.TestCase):
+    def test_one_table_with_our_entries_under_the_slot_name(self):
+        t = bundle({"game/gui": {6953: "[Stub] "}, "conversations/x": {5: "hello"}})
+        b = mp.text_bundle(t, "game/gui", [(1970001, "Fifth Sense"), (1970003, "Shot Kick")], SLOT)
+        self.assertEqual(b["FolderName"], SLOT)
+        e = mp.only_export(b, "b")
+        self.assertEqual(e["ObjectName"], "Debug_ExcludeFromFinalBuilds")
+        self.assertEqual(mp.bundle_ids(b), {"game/gui": {1970001, 1970003}})
+        self.assertNotIn("conversations/x", b["NameMap"])
+        self.assertNotIn("Text_enus", b["NameMap"])
+        self.assertIn(SLOT, b["NameMap"])
+        self.assertNotIn("[Stub] ", json.dumps(b))
+        self.assertNotEqual(mp.member(e, "Hash")["Value"], -428552535)
+        table = mp.member(e, "StringTables")["Value"][0][1]
+        self.assertEqual(mp.member(table, "StringsWithTokens")["Value"], [])
+        self.assertIn("Fifth Sense", json.dumps(b))
+
+    def test_the_count_of_names_used_by_exports_follows_the_dropped_names(self):
+        t = bundle({"game/gui": {6953: "x"}, "conversations/x": {5: "y"}})
+        t["NamesReferencedFromExportDataCount"] = len(t["NameMap"]) - 1
+        b = mp.text_bundle(t, "game/gui", [(1970001, "Fifth Sense")], SLOT)
+        self.assertEqual(b["NamesReferencedFromExportDataCount"], len(t["NameMap"]) - 2)
+        self.assertLessEqual(b["NamesReferencedFromExportDataCount"], len(b["NameMap"]))
+
+    def test_the_template_must_have_the_table(self):
+        with self.assertRaises(mp.BuildError):
+            mp.text_bundle(bundle({"game/items": {1: "x"}}), "game/gui", [(1970001, "x")], SLOT)
+
+    def test_our_ids_must_be_unused_in_every_table(self):
+        base = bundle({"game/gui": {45: "General"}, "game/items": {1970003: "x"}})
+        mp.ids_unused([base], [1970001])
+        with self.assertRaises(mp.BuildError):
+            mp.ids_unused([base], [1970001, 1970003])
+
+    def test_the_slot_must_be_empty_in_the_game(self):
+        base = "../../../Arkansas/Content/Exported/BaseGame/Localized/enus/Text/Text_enus.uasset"
+        ours = "Arkansas/Content/Exported/BaseGame/Localized/enus/Text/Debug_ExcludeFromFinalBuilds.uasset"
+        listing = ["pakchunk0-Windows 1309 ExportBundleData 8429759 " + base]
+        mp.slot_free(listing, ours, "Arkansas/Content/Exported/BaseGame/Localized/enus/Text/Text_enus.uasset")
+        with self.assertRaises(mp.BuildError):
+            mp.slot_free(listing + ["pakchunk1-Windows 99 ExportBundleData 10 ../../../" + ours], ours,
+                         "Arkansas/Content/Exported/BaseGame/Localized/enus/Text/Text_enus.uasset")
+        with self.assertRaises(mp.BuildError):
+            mp.slot_free([], ours, "Arkansas/Content/Exported/BaseGame/Localized/enus/Text/Text_enus.uasset")
+
+
+class ProbeFile(unittest.TestCase):
+    """The launch-1 probe pak's rows file: safe to look at (T42 brief)."""
+    def setUp(self):
+        self.spec = mp.load_rows(os.path.join(HERE, "..", "menu-pak-probe.json"))
+
+    def test_every_row_is_an_off_bool_with_a_probe_tag(self):
+        rows = self.spec["rows"]
+        self.assertEqual([r["id"] for r in rows], ["probe.a", "probe.c", "probe.b", "probe.d", "probe.e1", "probe.e2", "probe.e3"])
+        for r in rows:
+            self.assertEqual((r["kind"], r["default"]), ("bool", False), r["id"])
+            self.assertIn("Probe", r["tag"], r["id"])
+            self.assertFalse(r["tag"].startswith("OEIUserSetting.DualSense."), r["id"])
+        self.assertEqual(len({r["tag"] for r in rows}), len(rows))
+
+    def test_old_tags_are_refused(self):
+        with self.assertRaises(mp.BuildError):
+            mp.check_row(dict(self.spec["rows"][0], tag="OEIUserSetting.DualSense.TriggersEnabled"),
+                         self.spec["tag_prefixes"], self.spec["strings"])
+
+    def test_e3_has_an_own_label_and_description_and_the_group_an_own_title(self):
+        e3 = [r for r in self.spec["rows"] if r["id"] == "probe.e3"][0]
+        self.assertIsInstance(e3["display_name"], dict)
+        self.assertIsInstance(e3["description"], dict)
+        self.assertIsInstance(self.spec["groups"][0]["name"], dict)
+        e2 = [r for r in self.spec["rows"] if r["id"] == "probe.e2"][0]
+        self.assertIsInstance(e2["display_name"], list, "E2 shows the group even if our strings fail")
+
+    def test_strings_go_to_the_empty_english_debug_slot(self):
+        self.assertEqual(self.spec["text_bundle"]["package"],
+                         "/Game/Exported/BaseGame/Localized/enus/Text/Debug_ExcludeFromFinalBuilds")
 
 
 if __name__ == "__main__":

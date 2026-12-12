@@ -1,5 +1,7 @@
 #include "ow2ds/command.h"
 
+#include "ow2ds/trigger_feel_tuning.h"
+
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -155,6 +157,34 @@ std::optional<TriggerArgs> parse_trigger_args(const Tokens& t) {
     return std::nullopt;
 }
 
+std::optional<FeelMode> parse_feel_mode(std::string_view s) {
+    if (s == "semiautomatic") return FeelMode::SemiAutomatic;
+    if (s == "automatic") return FeelMode::Automatic;
+    if (s == "burst") return FeelMode::Burst;
+    if (s == "charge") return FeelMode::Charge;
+    if (s == "burstcharge") return FeelMode::BurstCharge;
+    if (s == "melee") return FeelMode::Melee;
+    return std::nullopt;
+}
+
+std::optional<Command> parse_trigger_feel(const Tokens& t) {
+    TriggerSide side{};
+    if (t.count < 3 || !parse_side(t[1], side)) return std::nullopt;
+    if (t[2] == "off") {
+        if (t.count != 3) return std::nullopt;
+        return TriggerFeelCommand{side, std::nullopt};
+    }
+    const auto mode = parse_feel_mode(t[2]);
+    if (!mode || t.count < 4 || t.count > 6) return std::nullopt;
+    unsigned interval = 0, count = 0, charge = 0;
+    if (!parse_uint(t[3], feel::kMaxIntervalMs, interval)) return std::nullopt;
+    if (t.count > 4 && !parse_uint(t[4], feel::kMaxBurstCount, count)) return std::nullopt;
+    if (t.count > 5 && !parse_uint(t[5], feel::kMaxChargeMs, charge)) return std::nullopt;
+    return TriggerFeelCommand{side, FeelSpec{*mode, static_cast<std::uint16_t>(interval),
+                                             static_cast<std::uint8_t>(count),
+                                             static_cast<std::uint16_t>(charge)}};
+}
+
 std::optional<Command> parse_lightbar(const Tokens& t) {
     const std::string_view mode = t[1];
     if (mode == "reset") {
@@ -205,6 +235,7 @@ std::optional<Command> parse_command(std::string_view line) {
         if (!args) return std::nullopt;
         return TriggerCommand{side, *args};
     }
+    if (verb == "triggerfeel") return parse_trigger_feel(t);
     if (verb == "lightbar") {
         if (t.count < 2) return std::nullopt;
         return parse_lightbar(t);

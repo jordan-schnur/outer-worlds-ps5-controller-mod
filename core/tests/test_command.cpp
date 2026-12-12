@@ -227,3 +227,37 @@ TEST_CASE("command: haptics pause, resume and gain") {
     CHECK_FALSE(parse_command("haptics"));
     CHECK_FALSE(parse_command("haptics stop"));
 }
+
+TEST_CASE("command: triggerfeel") {
+    const auto feel = [](std::string_view line) -> std::optional<TriggerFeelCommand> {
+        const auto c = parse_command(line);
+        if (const auto* f = as<TriggerFeelCommand>(c)) return *f;
+        return std::nullopt;
+    };
+    REQUIRE(feel("triggerfeel right off"));
+    CHECK(*feel("triggerfeel right off") == TriggerFeelCommand{TriggerSide::Right, std::nullopt});
+    CHECK(*feel("triggerfeel both off") == TriggerFeelCommand{TriggerSide::Both, std::nullopt});
+    CHECK(*feel("triggerfeel right automatic 100") ==
+          TriggerFeelCommand{TriggerSide::Right, FeelSpec{FeelMode::Automatic, 100, 0, 0}});
+    CHECK(*feel("triggerfeel left semiautomatic 0") ==
+          TriggerFeelCommand{TriggerSide::Left, FeelSpec{FeelMode::SemiAutomatic, 0, 0, 0}});
+    CHECK(*feel("triggerfeel right burst 80 3") ==
+          TriggerFeelCommand{TriggerSide::Right, FeelSpec{FeelMode::Burst, 80, 3, 0}});
+    CHECK(*feel("triggerfeel right charge 0 0 1500") ==
+          TriggerFeelCommand{TriggerSide::Right, FeelSpec{FeelMode::Charge, 0, 0, 1500}});
+    CHECK(*feel("triggerfeel right burstcharge 90 3 1200\r") ==
+          TriggerFeelCommand{TriggerSide::Right, FeelSpec{FeelMode::BurstCharge, 90, 3, 1200}});
+    CHECK(feel("triggerfeel right melee 0")->spec->mode == FeelMode::Melee);
+    CHECK(feel("triggerfeel right automatic 10000 20 30000"));
+
+    for (const char* bad :
+         {"triggerfeel", "triggerfeel right", "triggerfeel middle off", "triggerfeel right off 1",
+          "triggerfeel right automatic", "triggerfeel right Automatic 100", "triggerfeel right fast 100",
+          "triggerfeel right automatic 10001", "triggerfeel right burst 80 21",
+          "triggerfeel right charge 0 0 30001", "triggerfeel right automatic -1",
+          "triggerfeel right automatic 100 3 1000 7", "triggerfeel right automatic 1.5",
+          "triggerfeel  right automatic 100"}) {
+        CAPTURE(bad);
+        CHECK_FALSE(parse_command(bad));
+    }
+}

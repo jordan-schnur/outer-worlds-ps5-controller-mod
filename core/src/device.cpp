@@ -41,16 +41,22 @@ void Device::attach(IHidTransport& transport, double) {
         // A fresh connection starts released, so the hysteresis must too.
         left_actuation_ = Actuation{};
         right_actuation_ = Actuation{};
-        left_actuation_.set_effect(left_args_, config_.actuation);
-        right_actuation_.set_effect(right_args_, config_.actuation);
+        left_actuation_.set_effect(left_program_.armed(), config_.actuation);
+        right_actuation_.set_effect(right_program_.armed(), config_.actuation);
         refresh_state();
     }
+    left_program_.reset_hold();
+    right_program_.reset_hold();
 }
 
 bool Device::refresh_state() {
     ControllerState next = raw_;
-    next.l2 = left_actuation_.report(raw_.l2, raw_.l2_status);
-    next.r2 = right_actuation_.report(raw_.r2, raw_.r2_status);
+    // While the program has a kick or Off on a trigger, the pad's status
+    // byte describes that, not the click the actuation judges by.
+    next.l2 = left_actuation_.report(raw_.l2, raw_.l2_status, left_program_.status_matches(now_));
+    next.r2 = right_actuation_.report(raw_.r2, raw_.r2_status, right_program_.status_matches(now_));
+    left_program_.on_report(left_actuation_.down(), now_);
+    right_program_.on_report(right_actuation_.down(), now_);
     // Diagnostics only: a status change the game cannot see must not look
     // like new input to it.
     next.l2_status = 0;
@@ -65,18 +71,30 @@ bool Device::refresh_state() {
 void Device::set_trigger_args(bool left, bool right, const TriggerArgs& args) {
     if (left) {
         left_args_ = args;
-        left_actuation_.set_effect(args, config_.actuation);
+        left_program_.set_base(args, left_actuation_.down());
     }
     if (right) {
         right_args_ = args;
-        right_actuation_.set_effect(args, config_.actuation);
+        right_program_.set_base(args, right_actuation_.down());
     }
+    rearm(left, right);
+}
+
+void Device::rearm(bool left, bool right) {
+    if (left) left_actuation_.set_effect(left_program_.armed(), config_.actuation);
+    if (right) right_actuation_.set_effect(right_program_.armed(), config_.actuation);
     refresh_state();
+}
+
+TriggerArgs Device::trigger_output(bool left, double now) const {
+    const TriggerProgram& p = left ? left_program_ : right_program_;
+    return p.active() ? p.output(now) : (left ? left_args_ : right_args_);
 }
 
 void Device::detach() noexcept { transport_ = nullptr; }
 
-bool Device::poll(int timeout_ms) {
+bool Device::poll(int timeout_ms, double now) {
+    now_ = now;
     if (transport_ == nullptr) return false;
     std::array<std::uint8_t, kMaxInputReport> buffer{};
     std::size_t size = 0;
@@ -103,6 +121,7 @@ bool Device::poll(int timeout_ms) {
 }
 
 void Device::apply(const Command& command, double now) {
+    now_ = now;
     std::visit(
         [&](const auto& c) {
             using T = std::decay_t<decltype(c)>;
@@ -121,6 +140,16 @@ void Device::apply(const Command& command, double now) {
                 if (c.side != TriggerSide::Right) left_trigger_ = effect;
                 if (c.side != TriggerSide::Left) right_trigger_ = effect;
                 set_trigger_args(c.side != TriggerSide::Right, c.side != TriggerSide::Left, args);
+            } else if constexpr (std::is_same_v<T, TriggerFeelCommand>) {
+                const bool left = c.side != TriggerSide::Right;
+                const bool right = c.side != TriggerSide::Left;
+                for (TriggerProgram* p : {left ? &left_program_ : nullptr, right ? &right_program_ : nullptr}) {
+                    if (p == nullptr) continue;
+                    const bool down = (p == &left_program_ ? left_actuation_ : right_actuation_).down();
+                    if (c.spec) p->set_feel(*c.spec, config_.trigger_strength_scale, down);
+                    else p->clear_feel();
+                }
+                rearm(left, right);
             } else if constexpr (std::is_same_v<T, LightbarSolid> ||
                                  std::is_same_v<T, LightbarCycle> ||
                                  std::is_same_v<T, LightbarRainbow>) {
@@ -138,6 +167,8 @@ void Device::apply(const Command& command, double now) {
             } else if constexpr (std::is_same_v<T, ResetCommand>) {
                 left_trigger_ = trigger_off();
                 right_trigger_ = trigger_off();
+                left_program_.clear_feel();
+                right_program_.clear_feel();
                 set_trigger_args(true, true, TriggerOff{});
                 lightbar_.reset(now);
                 // A client that paused haptics for a menu and then reset (or
@@ -176,10 +207,20 @@ OutputState Device::output_at(double now) const {
     s.mic_led = mic_led_;
     s.left_trigger = left_trigger_;
     s.right_trigger = right_trigger_;
+    // Exactly the stored effect unless a program is running, so a session
+    // without triggerfeel writes what it always did.
+    const auto program_effect = [&](const TriggerProgram& p, TriggerEffect& out) {
+        if (!p.active()) return;
+        const auto e = encode_trigger(p.output(now));
+        out = e ? *e : trigger_off();
+    };
+    program_effect(left_program_, s.left_trigger);
+    program_effect(right_program_, s.right_trigger);
     return s;
 }
 
 void Device::update(double now) {
+    now_ = now;
     if (transport_ == nullptr) return;
     // A clock that steps backwards must not stall output for good. The slack
     // keeps a caller ticking at exactly the interval from losing every other

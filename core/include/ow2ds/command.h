@@ -7,6 +7,7 @@
 
 #include "ow2ds/output_state.h"
 #include "ow2ds/trigger_args.h"
+#include "ow2ds/trigger_program.h"
 
 namespace ow2ds {
 
@@ -21,6 +22,15 @@ struct TriggerCommand {
     TriggerSide side;
     TriggerArgs args;
     bool operator==(const TriggerCommand&) const = default;
+};
+
+// `triggerfeel <side> <mode> <interval_ms> [<burst_count> [<charge_ms>]]`:
+// how the equipped weapon fires, for the trigger program; `triggerfeel <side>
+// off` (an empty spec) stops it.
+struct TriggerFeelCommand {
+    TriggerSide side;
+    std::optional<FeelSpec> spec;
+    bool operator==(const TriggerFeelCommand&) const = default;
 };
 
 struct LightbarSolid {
@@ -81,9 +91,9 @@ struct ResetCommand {
     bool operator==(const ResetCommand&) const = default;
 };
 
-using Command = std::variant<HelloCommand, TriggerCommand, LightbarSolid, LightbarCycle,
-                             LightbarRainbow, LightbarReset, LightbarResting, PlayerLedsCommand,
-                             MicLedCommand,
+using Command = std::variant<HelloCommand, TriggerCommand, TriggerFeelCommand, LightbarSolid,
+                             LightbarCycle, LightbarRainbow, LightbarReset, LightbarResting,
+                             PlayerLedsCommand, MicLedCommand,
                              HapticsPauseCommand, HapticsGainCommand, ResetCommand>;
 
 // Parses one pipe line without its '\n'; a single trailing '\r' is tolerated.

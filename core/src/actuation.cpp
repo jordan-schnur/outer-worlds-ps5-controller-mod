@@ -170,11 +170,11 @@ std::optional<TravelSummary> Actuation::take_travel() {
     return travel_;
 }
 
-std::uint8_t Actuation::report(std::uint8_t raw_value, std::uint8_t status_byte) {
+std::uint8_t Actuation::report(std::uint8_t raw_value, std::uint8_t status_byte, bool status_trusted) {
     const int raw = raw_value;
     const bool was_active_down = game_down_;
 
-    if (has_effect_ && !std::holds_alternative<TriggerOff>(effect_)) {
+    if (status_trusted && has_effect_ && !std::holds_alternative<TriggerOff>(effect_)) {
         ++travel_.samples;
         widen(travel_.by_status[trigger_status(status_byte)], raw);
         widen(travel_.by_zone[status_byte & 0x0F], raw);
@@ -210,7 +210,7 @@ std::uint8_t Actuation::report(std::uint8_t raw_value, std::uint8_t status_byte)
     const int cap = clamp_int(config_.max_press_point, 32, 250);
     // An idle byte means the pad is not applying the effect (yet), so this
     // report is judged by the raw mapping.
-    const bool idle = status_byte == kIdleStatus && first_zone_ != 9;
+    const bool idle = (status_byte == kIdleStatus && first_zone_ != 9) || !status_trusted;
     const bool use_status = method() == ActuationMethod::Status && !idle;
     if (changed_) press_raw_ = raw;
 

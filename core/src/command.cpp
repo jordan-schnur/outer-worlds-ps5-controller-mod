@@ -1,5 +1,7 @@
 #include "ow2ds/command.h"
 
+#include "ow2ds/trigger_feel_tuning.h"
+
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -155,6 +157,49 @@ std::optional<TriggerArgs> parse_trigger_args(const Tokens& t) {
     return std::nullopt;
 }
 
+std::optional<FeelMode> parse_feel_mode(std::string_view s) {
+    if (s == "semiautomatic") return FeelMode::SemiAutomatic;
+    if (s == "automatic") return FeelMode::Automatic;
+    if (s == "burst") return FeelMode::Burst;
+    if (s == "charge") return FeelMode::Charge;
+    if (s == "burstcharge") return FeelMode::BurstCharge;
+    if (s == "melee") return FeelMode::Melee;
+    return std::nullopt;
+}
+
+std::optional<Command> parse_trigger_feel(const Tokens& t) {
+    TriggerSide side{};
+    if (t.count < 3 || !parse_side(t[1], side)) return std::nullopt;
+    if (t[2] == "off") {
+        if (t.count != 3) return std::nullopt;
+        return TriggerFeelCommand{side, std::nullopt};
+    }
+    const auto mode = parse_feel_mode(t[2]);
+    // Timing alone (4-6 tokens), or timing and all six per-weapon numbers (12).
+    if (!mode || t.count < 4 || (t.count > 6 && t.count != 12)) return std::nullopt;
+    unsigned interval = 0, count = 0, charge = 0;
+    if (!parse_uint(t[3], feel::kMaxIntervalMs, interval)) return std::nullopt;
+    if (t.count > 4 && !parse_uint(t[4], feel::kMaxBurstCount, count)) return std::nullopt;
+    if (t.count > 5 && !parse_uint(t[5], feel::kMaxChargeMs, charge)) return std::nullopt;
+    FeelSpec spec{*mode, static_cast<std::uint16_t>(interval), static_cast<std::uint8_t>(count),
+                  static_cast<std::uint16_t>(charge)};
+    if (t.count == 12) {
+        unsigned amp = 0, freq = 0, kick = 0, strength = 0, start = 0, end = 0;
+        if (!parse_uint(t[6], 8, amp) || !parse_uint(t[7], 255, freq) ||
+            !parse_uint(t[8], feel::kMaxKickMs, kick) || !parse_uint(t[9], 8, strength) ||
+            !parse_uint(t[10], 9, start) || !parse_uint(t[11], 9, end)) {
+            return std::nullopt;
+        }
+        spec.kick_amplitude = static_cast<std::uint8_t>(amp);
+        spec.kick_frequency = static_cast<std::uint8_t>(freq);
+        spec.kick_ms = static_cast<std::uint8_t>(kick);
+        spec.strength = static_cast<std::uint8_t>(strength);
+        spec.break_start = static_cast<std::uint8_t>(start);
+        spec.break_end = static_cast<std::uint8_t>(end);
+    }
+    return TriggerFeelCommand{side, spec};
+}
+
 std::optional<Command> parse_lightbar(const Tokens& t) {
     const std::string_view mode = t[1];
     if (mode == "reset") {
@@ -210,6 +255,7 @@ std::optional<Command> parse_command(std::string_view line) {
         if (!args) return std::nullopt;
         return TriggerCommand{side, *args};
     }
+    if (verb == "triggerfeel") return parse_trigger_feel(t);
     if (verb == "lightbar") {
         if (t.count < 2) return std::nullopt;
         return parse_lightbar(t);

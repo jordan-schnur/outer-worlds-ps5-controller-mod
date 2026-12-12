@@ -73,7 +73,7 @@ A new game's pack starts with Level A only if the toggles are reflected, plain v
 - Its reflected functions are `ValueChanged`, `OnParentSettingChanged`, `OnPendingSettingChanged` and the quality setters. There is no reflected function such as IsSettingVisible, ShouldShow or IsConsole on any settings class (D, by function name).
 - `UUserSetting`, `UUserSettingBool`, `UUserSettingFloat` and `UUserSettingInt32` (:39065 to :39099) have no members beyond their control widget.
 
-#### S4. What the assets say (A, second-hand from T30)
+#### S4. What the assets say (A, from the coverage survey, `docs/coverage.md` §5.3; not re-extracted here)
 
 - `CombinedSettingsList` → Control → the controller group lists, in order:
   1. `InvertControllerX`
@@ -98,12 +98,31 @@ A new game's pack starts with Level A only if the toggles are reflected, plain v
 - The dump has no live instance of any of the four classes, although it was taken during gameplay.
 - The settings subsystem is live: `SettingsSubsystem_C_2147482472` under the game instance (D 176653).
 
+#### S6. Other controller switches the survey found (`docs/coverage.md` §5.1)
+
+- `UArkansasLightBarSubsystem.SetLightBarEnabled(bool)` and the console variable `D11.AdaptiveTriggers.StrengthScalar` exist, but neither is a settings-menu item. Both belong to the subsystems that have no live instance on PC (S5), so neither is used here.
+- `TriggerLayout` and `BumperLayout` (`UI/Menus/SettingsMenu/Subsystem/Control/`) decide which trigger does what. The mod assumes the default layout. Following them is not part of this work.
+
 ### Inferences
 
 1. **The rows are hidden by native code, not by data.** The PC asset lists both rows with no platform condition (S4). The only reflected switches (`PlatformRestriction`, `HiddenTags`) apply to OEI assets, not to `ESetting` rows (S3). What remains is native C++ in the menu build. A likely candidate is a check on whether the feature's subsystem exists: on PC, none of the four is ever created (S5). This is not verified; the code is not readable.
 2. **T30's "so they appear on PC" conflicts with the ticket's report that the rows do not show.** The asset alone cannot settle this. The Level B capture can: it shows whether 209 and 210 are in the asset list, whether they are in the open menu's `RuntimeCombinedSettingsList`, and how many rows the menu built (`DisplayUserSettings`).
 3. **Why the ini says False.** If the feature is unavailable, its native default is probably false, and the game writes back what it holds. It follows that, on PC, a `False` read at start says nothing about what the player wants.
 4. **Rumble is different.** `ControllerRumble` has per-platform strings, so its row is in use on PC (A), and its default is probably true. That is not checked: the ini line for rumble was not seen.
+
+### Where this page and the coverage survey differ
+
+The coverage survey (T30, `docs/coverage.md` §5) and this page (T31) were written the same night from the same header dump and object dump. Only the survey extracted the assets. Every statement under Sources marked A is the survey's. The S-lines marked H or D, the inferences, and everything from Level A on are this page's own. Where the two differ:
+
+| Point | Survey (`docs/coverage.md`) | This page | Which stands |
+|---|---|---|---|
+| Whether the adaptive-trigger and light-bar rows show on PC | §5.3: "they appear on PC", from the list entry having no platform condition; §6 gap 2 repeats it. Its own §7 lists the visibility as unconfirmed. | The ticket reports the rows do not show. The asset alone cannot settle it, and native code may hide them (Inference 1). | Open. The survey's data fact (no platform condition in the asset) stands. "They appear" is unconfirmed until the Level B capture or a screenshot of Options > Controls. |
+| Whether the mod reads the game's three toggles | §5.1 column "Used by the mod: no"; §5.3 "the game's own off switches do nothing to the mod". | Level A reads them, off by default (`game_settings = false`). | Both true: the survey describes `main` before T31. With the flag off, the survey's statement still holds for a default install. |
+| Why 209 and 210 come last | §5.2: "they were added late", stated as fact. | The same, marked as an inference from the enum order. | An inference either way. |
+| Rumble's row on PC | §5.3: `PlatformOverrides` for Xbox and PS5, with different strings. | Inference 4: its row is in use on PC. | The survey's fact. This page's inference rests on it. |
+| What the game writes for the PS5 toggles on PC | Not covered. | Inference 3: a `False` read at start carries no player intent, hence the baseline rule. | This page's own. Untested. |
+
+No statement of the survey's is contradicted by evidence here. The only real disagreement is the visibility question, and both pages say that only a play session can settle it.
 
 ### Level A: follow the game's toggles (built, off by default)
 

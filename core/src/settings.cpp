@@ -253,6 +253,16 @@ const SettingDef kSettings[] = {
      .description = "Multiplier on trigger vibration effects (automatic fire), on top of "
                     "strength_scale.",
      OW2DS_FLOAT(trigger_vibration_scale)},
+    {.section = "triggers", .key = "feel", .type = Bool, .default_text = "yes",
+     .description = "Play per-weapon trigger feel (kicks per round, charge ramps) when the game "
+                    "pack sends it; no: the game's own trigger effects only. The game pack has its "
+                    "own switch, and either one off turns it off.",
+     OW2DS_BOOL(trigger_feel)},
+    {.section = "triggers", .key = "feel_scale", .type = Float, .min = 0, .max = 1,
+     .default_text = "1.0",
+     .description = "Multiplier on what per-weapon trigger feel adds (kicks, cues, per-weapon "
+                    "breaks), on top of strength_scale.",
+     OW2DS_FLOAT(trigger_feel_scale)},
     {.section = "triggers", .key = "fire_at_break", .type = Bool, .default_text = "yes",
      .description = "Tell the game the trigger is pressed only where the adaptive trigger's click "
                     "lets go, so the shot lines up with the click; no: the game sees the raw "

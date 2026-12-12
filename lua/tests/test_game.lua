@@ -402,4 +402,87 @@ do
   H.eq(r.triggers, nil, "the denied step is skipped"); H.eq(r.rumble, true, "the others are read")
 end
 
+-- 5. trigger feel: the fire mode's timing, read only with the flag on --------------------------------------
+do
+  local wm = F.class("Class /Script/Arkansas.WeaponMode", {})
+  local rm = F.class("Class /Script/Arkansas.RangedMode", {}, wm)
+  local fm_cls = F.class("Class /Script/Arkansas.FireMode", { { "FireMode", "EnumProperty" }, { "ShotTime", "FloatProperty" },
+    { "ShotsPerBurst", "ByteProperty" }, { "BurstDuration", "FloatProperty" }, { "ChargeDuration", "FloatProperty" } }, rm)
+  local leaf = F.class("BlueprintGeneratedClass /Game/Blueprints/WEAP/WeaponModes/Variants/FireMode_LongGun.FireMode_LongGun_C", {}, fm_cls)
+  local function feel_world(values)
+    local w = world()
+    w.weapon = obj("Weapon_AR_C /x", weapon_cls, { Name = { StringTableID = 1, StringID = 1, StringTableName = "Other" }, PrimaryMode = obj("m", leaf, values) })
+    w.equip = obj("E /x", equip_cls, { EquippedWeapon = w.weapon }); w.pawn = obj("Pawn /x", pawn_cls, { EquipmentComponent = w.equip }); w.pc = obj("PC /x", pc_cls, { Pawn = w.pawn })
+    return w
+  end
+  local function run(w, flag)
+    crumbs, files, printed, accessed = {}, {}, {}, {}
+    local bc = bc_mod.new{ open = open, dir = "D/", log = L }
+    bc:start()
+    local g = game_mod.new{ ue = w.ue, log = L, bc = bc, clock = function() return 0 end, trigger_feel = flag }
+    with_data(g, { triggers = trig })
+    return g.group_weapon((g.controller()))
+  end
+  local function touched(name) for _, k in ipairs(accessed) do if k == name then return true end end return false end
+
+  local s = run(feel_world({ FireMode = 1, ShotTime = 0.1, ShotsPerBurst = 0, BurstDuration = 0, ChargeDuration = 0 }), false)
+  H.eq(s.weapon.feel, nil, "flag off: no feel"); H.eq(touched("ShotTime"), false, "flag off: ShotTime never read")
+
+  s = run(feel_world({ FireMode = 1, ShotTime = 0.1, ShotsPerBurst = 0, BurstDuration = 0, ChargeDuration = 0 }), true)
+  H.eq(s.weapon.feel.mode, "automatic", "automatic"); H.eq(s.weapon.feel.interval, 100, "ShotTime read")
+  local seen = {}; for _, id in ipairs(crumb_ids()) do seen[id] = true end
+  for _, m in ipairs{ "ShotTime", "ShotsPerBurst", "BurstDuration", "ChargeDuration" } do H.truthy(seen["weapon.feel." .. m], "breadcrumb before " .. m) end
+
+  s = run(feel_world({ FireMode = 2, ShotTime = 0.5, ShotsPerBurst = 3, BurstDuration = 0.24, ChargeDuration = 0 }), true)
+  H.eq(s.weapon.feel.mode, "burst", "burst"); H.eq(s.weapon.feel.count, 3, "count"); H.eq(s.weapon.feel.interval, 80, "burst interval")
+  s = run(feel_world({ FireMode = 3, ShotTime = 0.5, ChargeDuration = 1.2 }), true)
+  H.eq(s.weapon.feel.charge, 1200, "charge time")
+
+  -- a class that does not declare the members: nothing read, every value unknown
+  local w = world(); w.weapon_name = nil
+  s = run(w, true)
+  H.eq(s.weapon.feel.mode, "semiautomatic", "mode still known"); H.eq(s.weapon.feel.interval, 0, "undeclared member: unknown")
+  H.eq(touched("ShotTime"), false, "an undeclared member is never touched")
+
+  -- melee: no fire mode members exist, none read
+  local w3 = world(); w3.weapon = obj("Weapon_Blade_C /x", weapon_cls, { Name = { StringTableID = 2, StringID = 2, StringTableName = "Other" }, PrimaryMode = obj("m", melee_cls(), {}) })
+  w3.equip = obj("E /x", equip_cls, { EquippedWeapon = w3.weapon }); w3.pawn = obj("Pawn /x", pawn_cls, { EquipmentComponent = w3.equip }); w3.pc = obj("PC /x", pc_cls, { Pawn = w3.pawn })
+  s = run(w3, true)
+  H.eq(s.weapon.feel.mode, "melee", "melee"); H.eq(touched("ShotTime"), false, "melee: nothing read")
+
+  -- the per-weapon table: looked up by the weapon's name key, numbers added to the live timing
+  local entry = { mode = "automatic", interval = 133, count = 0, charge = 0, amp = 5, freq = 38, kick_ms = 46, strength = 6, start = 4, ["end"] = 6 }
+  local function run_table(w, weapons)
+    crumbs, files, printed, accessed = {}, {}, {}, {}
+    local g = game_mod.new{ ue = w.ue, log = L, clock = function() return 0 end, trigger_feel = true }
+    with_data(g, { triggers = trig })
+    g.inject_feel(weapons)
+    return g, g.group_weapon((g.controller()))
+  end
+  local wt = feel_world({ FireMode = 1, ShotTime = 0.1, ShotsPerBurst = 0, BurstDuration = 0, ChargeDuration = 0 })
+  local g
+  g, s = run_table(wt, { ["1:1"] = entry })
+  H.eq(s.weapon.feel.interval, 100, "table: the live interval stands"); H.eq(s.weapon.feel.strength, 6, "table: strength")
+  H.eq(s.weapon.feel.amp, 5, "table: amp"); H.truthy(s.weapon.feel.tuned, "table: tuned")
+  g, s = run_table(wt, { ["9:9"] = entry })
+  H.eq(s.weapon.feel.tuned, nil, "table without this weapon: timing only")
+  -- the default world's weapon has the game's own profile (custom 7:99): its break stands
+  local wc = world()
+  g, s = run_table(wc, { ["7:99"] = entry })
+  H.eq(s.weapon.feel.strength, 0, "game profile: break kept"); H.eq(s.weapon.feel.amp, 5, "game profile: kick from the table")
+
+  -- one failed read of a member keeps the last value read for the same weapon (no flicker)
+  local vals = { FireMode = 1, ShotTime = 0.1, ShotsPerBurst = 0, BurstDuration = 0, ChargeDuration = 0 }
+  local wf = feel_world(vals)
+  g, s = run_table(wf, {})
+  H.eq(s.weapon.feel.interval, 100, "first read")
+  vals.ShotTime = nil
+  s = g.group_weapon((g.controller()))
+  H.eq(s.weapon.feel.interval, 100, "a failed read keeps the last value")
+  -- a different fire mode on the same weapon starts afresh
+  vals.FireMode = 4
+  s = g.group_weapon((g.controller()))
+  H.eq(s.weapon.feel.interval, 0, "another fire mode does not inherit the last value")
+end
+
 H.done("game")

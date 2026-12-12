@@ -872,3 +872,258 @@ TEST_CASE("device settings: the final report uses the presented resting colour")
     expected.lightbar = Rgb{0, 0, 0};
     CHECK(d.final_report() == build_output_report(Connection::Usb, expected, 0));
 }
+
+// The trigger program (trigger_program.h) on top of the actuation.
+namespace {
+
+TriggerEffect enc(const TriggerArgs& a) { return *encode_trigger(a); }
+
+// The right trigger block of a written USB output report.
+TriggerEffect written_right(const Bytes& report) {
+    TriggerEffect e;
+    std::copy_n(report.begin() + 1 + 10, 11, e.bytes.begin());
+    return e;
+}
+
+const TriggerArgs kLightGun = TriggerWeapon{4, 6, 2};
+const TriggerArgs kKick = TriggerVibration{4, 5, 40};
+
+}  // namespace
+
+TEST_CASE("device feel: without a triggerfeel line nothing changes") {
+    Device d(test_config());
+    FakeTransport t(Connection::Usb);
+    d.attach(t, 0.0);
+    d.apply(pipe_line("trigger right weapon 4 6 4"), 0.0);
+    t.queue(usb_input_r2s(205, 0x27));
+    d.poll(5, 1.0);
+    CHECK(d.state().r2 >= 64);
+    for (double s : {1.0, 1.02, 1.2, 5.0}) CHECK(d.output_at(s).right_trigger == enc(TriggerWeapon{4, 6, 4}));
+}
+
+TEST_CASE("device feel: an automatic kicks while held and stays pressed through the kick") {
+    Device d(test_config());  // status mode: the pad's status byte decides
+    FakeTransport t(Connection::Usb);
+    d.attach(t, 0.0);
+    d.apply(pipe_line("trigger right weapon 4 6 4"), 0.0);
+    d.apply(pipe_line("triggerfeel right automatic 120"), 0.0);
+    CHECK(d.output_at(0.5).right_trigger == enc(kLightGun));
+
+    t.queue(usb_input_r2s(205, 0x27));  // snapped: the shot
+    CHECK(d.poll(5, 1.0));
+    REQUIRE(d.state().r2 >= 64);
+    CHECK(d.output_at(1.0).right_trigger == enc(kKick));
+    // Under the kick the pad reports the vibration's status, not the click's: a
+    // status 0 must not read as "back before the click".
+    t.queue(usb_input_r2s(210, 0x04));
+    d.poll(5, 1.01);
+    CHECK(d.state().r2 >= 64);
+    t.queue(usb_input_r2s(150, 0x04));  // backing off, still past the click's start
+    d.poll(5, 1.05);
+    CHECK(d.state().r2 >= 64);
+    CHECK(d.output_at(1.05).right_trigger == trigger_off());  // slack between kicks
+    CHECK(d.output_at(1.121).right_trigger == enc(kKick));
+    t.queue(usb_input_r2s(100, 0x04));  // below the start zone: released
+    d.poll(5, 1.2);
+    CHECK(d.state().r2 == 0);
+    CHECK(d.output_at(1.2).right_trigger == enc(kLightGun));
+}
+
+TEST_CASE("device feel: a release from the Lua mod mid-kick wins at once") {
+    Device d(test_config());
+    FakeTransport t(Connection::Usb);
+    d.attach(t, 0.0);
+    d.apply(pipe_line("trigger right weapon 4 6 4"), 0.0);
+    d.apply(pipe_line("triggerfeel right automatic 120"), 0.0);
+    t.queue(usb_input_r2s(205, 0x27));
+    d.poll(5, 1.0);
+    REQUIRE(d.output_at(1.0).right_trigger == enc(kKick));
+    d.apply(pipe_line("trigger right off"), 1.01);  // reload
+    CHECK(d.output_at(1.01).right_trigger == trigger_off());
+    CHECK(d.output_at(1.13).right_trigger == trigger_off());
+}
+
+TEST_CASE("device feel: reset and a disconnect clear the firing description") {
+    for (const bool disconnect : {false, true}) {
+        Device d(test_config());
+        FakeTransport t(Connection::Usb);
+        d.attach(t, 0.0);
+        d.apply(pipe_line("trigger right weapon 4 6 4"), 0.0);
+        d.apply(pipe_line("triggerfeel right automatic 120"), 0.0);
+        if (disconnect) d.client_disconnected(0.1);
+        else d.apply(pipe_line("reset"), 0.1);
+        d.apply(pipe_line("trigger right weapon 4 6 4"), 0.2);
+        CHECK(d.output_at(0.2).right_trigger == enc(TriggerWeapon{4, 6, 4}));
+        t.queue(usb_input_r2s(205, 0x27));
+        d.poll(5, 1.0);
+        CHECK(d.output_at(1.0).right_trigger == enc(TriggerWeapon{4, 6, 4}));
+    }
+}
+
+TEST_CASE("device feel: triggerfeel off returns the game's effect") {
+    Device d(test_config());
+    FakeTransport t(Connection::Usb);
+    d.attach(t, 0.0);
+    d.apply(pipe_line("trigger right weapon 4 6 4"), 0.0);
+    d.apply(pipe_line("triggerfeel right automatic 50"), 0.0);
+    t.queue(usb_input_r2s(205, 0x27));
+    d.poll(5, 1.0);
+    REQUIRE(d.output_at(1.0).right_trigger != enc(TriggerWeapon{4, 6, 4}));
+    d.apply(pipe_line("triggerfeel right off"), 1.01);
+    CHECK(d.output_at(1.01).right_trigger == enc(TriggerWeapon{4, 6, 4}));
+}
+
+TEST_CASE("device feel: triggers disabled keep the trigger off whatever the description") {
+    Config c = test_config();
+    c.triggers_enabled = false;
+    Device d(c);
+    FakeTransport t(Connection::Usb);
+    d.attach(t, 0.0);
+    d.apply(pipe_line("trigger right weapon 4 6 4"), 0.0);
+    d.apply(pipe_line("triggerfeel right automatic 120"), 0.0);
+    t.queue(usb_input_r2(205));
+    d.poll(5, 1.0);
+    CHECK(d.output_at(1.0).right_trigger == trigger_off());
+}
+
+TEST_CASE("device feel: per-round kicks fit the write rate") {
+    Device d(test_config());
+    FakeTransport t(Connection::Usb);
+    double now = 0.0;
+    connect(d, t, now);
+    d.apply(pipe_line("trigger right weapon 4 6 4"), now);
+    d.apply(pipe_line("triggerfeel right automatic 100"), now);
+    now += kStep;
+    d.update(now);
+    const double press = 1.0;
+    t.queue(usb_input_r2s(205, 0x27));
+    d.poll(5, press);
+    const std::size_t before = t.writes.size();
+    // One second held, the worker ticking every 4 ms as at the USB report rate.
+    int kicks = 0;
+    TriggerEffect last = written_right(t.writes.back());
+    for (now = press; now < press + 1.0; now += 0.004) {
+        t.queue(usb_input_r2s(230, 0x04));
+        d.poll(5, now);
+        d.update(now);
+        const TriggerEffect e = written_right(t.writes.back());
+        if (e != last && e == enc(kKick)) ++kicks;
+        last = e;
+    }
+    CHECK(kicks == 10);  // one per 100 ms round
+    CHECK(t.writes.size() - before <= 21);  // on and off per round, plus the first
+    CHECK(d.state().r2 >= 64);
+}
+
+TEST_CASE("device feel: reconnect drops the hold") {
+    Device d(test_config());
+    FakeTransport t(Connection::Usb);
+    d.attach(t, 0.0);
+    d.apply(pipe_line("trigger right weapon 4 6 4"), 0.0);
+    d.apply(pipe_line("triggerfeel right automatic 120"), 0.0);
+    t.queue(usb_input_r2s(205, 0x27));
+    d.poll(5, 1.0);
+    d.detach();
+    d.attach(t, 1.01);
+    CHECK(d.output_at(1.01).right_trigger == enc(kLightGun));
+}
+
+TEST_CASE("device feel: a stale status byte just after the kicks stop does not press") {
+    Device d(test_config());
+    FakeTransport t(Connection::Usb);
+    d.attach(t, 0.0);
+    d.apply(pipe_line("trigger right weapon 4 6 4"), 0.0);
+    d.apply(pipe_line("triggerfeel right automatic 120"), 0.0);
+    t.queue(usb_input_r2s(205, 0x27));
+    d.poll(5, 1.0);
+    t.queue(usb_input_r2s(100, 0x04));
+    d.poll(5, 1.05);
+    REQUIRE(d.state().r2 == 0);
+    // The pad has not caught up with the click going back on: its byte still
+    // says what the vibration left behind.
+    t.queue(usb_input_r2s(101, 0x27));
+    d.poll(5, 1.06);
+    CHECK(d.state().r2 == 0);
+}
+
+TEST_CASE("device feel: per-weapon numbers reach the trigger") {
+    Device d(test_config());
+    FakeTransport t(Connection::Usb);
+    d.attach(t, 0.0);
+    d.apply(pipe_line("trigger right weapon 4 6 4"), 0.0);
+    d.apply(pipe_line("triggerfeel right automatic 150 0 0 3 50 40 2 3 5"), 0.0);
+    CHECK(d.output_at(0.5).right_trigger == enc(TriggerWeapon{3, 5, 2}));
+    t.queue(usb_input_r2s(205, 0x27));
+    d.poll(5, 1.0);
+    CHECK(d.output_at(1.0).right_trigger == enc(TriggerVibration{3, 3, 50}));
+}
+
+namespace {
+double g_clock = 0.0;
+double test_clock() { return g_clock; }
+}  // namespace
+
+TEST_CASE("device feel: a clocked poll dates the press after the read") {
+    Device d(test_config());
+    FakeTransport t(Connection::Usb);
+    d.attach(t, 0.0);
+    d.apply(pipe_line("trigger right weapon 4 6 4"), 0.0);
+    d.apply(pipe_line("triggerfeel right automatic 120"), 0.0);
+    t.queue(usb_input_r2s(205, 0x27));
+    g_clock = 2.0;
+    d.poll(5, &test_clock);
+    CHECK(d.output_at(2.0).right_trigger == enc(kKick));
+    CHECK(d.output_at(2.05).right_trigger == trigger_off());
+    CHECK(d.output_at(2.121).right_trigger == enc(kKick));
+}
+
+TEST_CASE("device feel settings: the DLL switch withholds the program live, either side off wins") {
+    Config c = test_config();
+    Device d(c);
+    FakeTransport t(Connection::Usb);
+    d.attach(t, 0.0);
+    d.apply(pipe_line("trigger right weapon 4 6 4"), 0.0);
+    d.apply(pipe_line("triggerfeel right automatic 120"), 0.0);
+    REQUIRE(d.output_at(0.5).right_trigger == enc(kLightGun));
+    c.trigger_feel = false;
+    d.set_config(c, 0.6);
+    CHECK(d.output_at(0.6).right_trigger == enc(TriggerWeapon{4, 6, 4}));
+    t.queue(usb_input_r2s(205, 0x27));
+    d.poll(5, 1.0);
+    CHECK(d.output_at(1.0).right_trigger == enc(TriggerWeapon{4, 6, 4}));  // no kick
+    t.queue(usb_input_r2s(100, 0x04));
+    d.poll(5, 1.2);
+    // Back on: the description the pack sent is still there.
+    c.trigger_feel = true;
+    d.set_config(c, 1.3);
+    CHECK(d.output_at(1.3).right_trigger == enc(kLightGun));
+    // A triggerfeel line that arrives while the switch is off is kept for later.
+    c.trigger_feel = false;
+    d.set_config(c, 1.4);
+    d.apply(pipe_line("triggerfeel right automatic 150 0 0 3 50 40 2 3 5"), 1.5);
+    CHECK(d.output_at(1.5).right_trigger == enc(TriggerWeapon{4, 6, 4}));
+    c.trigger_feel = true;
+    d.set_config(c, 1.6);
+    CHECK(d.output_at(1.6).right_trigger == enc(TriggerWeapon{3, 5, 2}));
+}
+
+TEST_CASE("device feel settings: feel_scale and a live strength scale reach what the program adds") {
+    Config c = test_config();
+    c.trigger_feel_scale = 0.5f;
+    Device d(c);
+    FakeTransport t(Connection::Usb);
+    d.attach(t, 0.0);
+    d.apply(pipe_line("trigger right weapon 4 6 4"), 0.0);
+    d.apply(pipe_line("triggerfeel right automatic 120"), 0.0);
+    t.queue(usb_input_r2s(205, 0x27));
+    d.poll(5, 1.0);
+    CHECK(d.output_at(1.0).right_trigger == enc(scale_trigger(kKick, 0.5f)));
+    t.queue(usb_input_r2s(100, 0x04));
+    d.poll(5, 1.2);
+    c.trigger_feel_scale = 1.0f;
+    c.trigger_strength_scale = 0.25f;
+    d.set_config(c, 1.3);
+    t.queue(usb_input_r2s(205, 0x27));
+    d.poll(5, 2.0);
+    CHECK(d.output_at(2.0).right_trigger == enc(scale_trigger(kKick, 0.25f)));
+}

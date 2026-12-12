@@ -6,6 +6,9 @@ M.DEFAULTS = {
   data = true,      -- (a) read the trigger and light bar data (ow2ds_data.lua) into plain tables and write a data report
   triggers = true,  -- (b) follow the equipped weapon and send trigger lines
   release = true,   -- (c) release the triggers when paused, reloading, holstered or dead
+  -- Per-weapon trigger feel (docs/trigger-feel.md): kicks per round, charge ramps. Off until the
+  -- break point is confirmed in play, so that can be tested alone first.
+  trigger_feel = false,
   lightbar = true,  -- (d) light bar default colour and states
   glyphs = true,    -- (e) the PlayStation icon swap
   -- (f) follow the game's own rumble, adaptive trigger and light bar rows. Off until the IC has
@@ -32,7 +35,7 @@ function M.resolve(user)
   for k, v in pairs(M.DEFAULTS) do s[k] = v end
   if type(user) ~= "table" then return s end
 
-  for _, k in ipairs{ "data", "triggers", "release", "lightbar", "glyphs", "game_settings", "probe", "load_assets_in_game" } do
+  for _, k in ipairs{ "data", "triggers", "release", "trigger_feel", "lightbar", "glyphs", "game_settings", "probe", "load_assets_in_game" } do
     if type(user[k]) == "boolean" then s[k] = user[k] end
   end
   if type(user.probe_path) == "string" and user.probe_path ~= "" then s.probe_path = user.probe_path end

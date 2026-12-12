@@ -92,8 +92,13 @@ public:
     void set_effect(const TriggerArgs& effect, const ActuationConfig& config);
     // The value to report to the game for a reading: the raw trigger value
     // and the pad's status byte for that trigger (status nibble high, zone
-    // nibble low; ignored in raw mode).
-    std::uint8_t report(std::uint8_t raw, std::uint8_t status_byte = 0);
+    // nibble low; ignored in raw mode). status_trusted false: another effect
+    // than this one is on the trigger (a kick of the trigger program), so the
+    // byte describes that effect; the report is judged by the raw mapping and
+    // left out of the travel summary.
+    std::uint8_t report(std::uint8_t raw, std::uint8_t status_byte = 0, bool status_trusted = true);
+    // Whether the game was last told the trigger is down.
+    bool down() const noexcept { return game_down_; }
 
     const ActuationPoints& points() const noexcept { return points_; }
     // What drives the value now; Status falls back to Raw while the status

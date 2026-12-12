@@ -93,4 +93,20 @@ local C = state.new{ default_lightbar = { 1, 2, 3 } }
 H.list_eq(feed(C, { type = "lightbar_default", rgb = { 10, 20, 30 } }), { "lightbar resting 1 2 3" }, "the configured default wins over the game's")
 H.list_eq(C:replay(), { "lightbar resting 1 2 3" }, "the configured default is the resting colour")
 H.truthy(#all > 10, "validated a meaningful number of lines")
+
+-- trigger feel: one line per weapon, not held back by reload; the DLL yields to the Off
+do
+  local auto = { mode = "automatic", interval = 100, count = 0, charge = 0 }
+  local F_AUTO, F_OFF = "triggerfeel right automatic 100 0 0", "triggerfeel right off"
+  local T = state.new()
+  H.list_eq(feed(T, { type = "equip", fire = semi }), { R_SEMI }, "no feel: no triggerfeel line")
+  H.list_eq(feed(T, { type = "equip", fire = semi, feel = auto }), { F_AUTO }, "feel sent with the weapon")
+  H.list_eq(feed(T, { type = "reload_start" }), { R_OFF }, "reload releases the trigger, the feel stays")
+  H.list_eq(feed(T, { type = "reload_end" }), { R_SEMI }, "and comes back alone")
+  H.list_eq(feed(T, { type = "equip", disabled = true, feel = auto }), sorted(F_OFF, R_OFF), "Disabled: feel off")
+  H.list_eq(feed(T, { type = "equip", fire = semi, feel = auto }), sorted(F_AUTO, R_SEMI), "back")
+  H.list_eq(feed(T, { type = "unequip" }), sorted(F_OFF, R_OFF), "unequip: feel off")
+  feed(T, { type = "equip", fire = semi, feel = auto })
+  H.list_eq(T:replay(), sorted(F_AUTO, R_SEMI), "replay after reconnect resends the feel")
+end
 H.done("state")

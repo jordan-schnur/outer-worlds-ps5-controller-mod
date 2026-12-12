@@ -1,0 +1,52 @@
+{
+  "_doc": [
+    "Parameters for tools/trigger-feel.py; docs/trigger-feel.md explains every number.",
+    "formula: the game-agnostic part. Every curve is piecewise linear through its knots [[q, value], ...], where q is a weapon's percentile (0-1) among the game's weapons. Outputs are rounded half up, then bounded by the DLL's own limits (docs/trigger-feel.md, 'Bounds').",
+    "game: what one game supplies. stats names the stats-file fields the formula reads (a list: the first one present wins); fire_modes maps the stats file's fire-mode names to the trigger program's shapes; a weapon with no fire mode but a melee swing time is melee; exclude_flags drops weapons the player never holds; tier_order picks one entry when several classes share a display name.",
+    "overrides: per-weapon replacements of any output, keyed by the weapon's display-name id 'table:string'. Applied last, then bounded."
+  ],
+  "formula": {
+    "heft": {
+      "_doc": "How heavy each shot of a gun is: a weighted mean of its stats' percentiles. A stat a weapon lacks drops out and the rest are re-weighted; a weapon with none is mid (0.5).",
+      "weights": { "damage_per_shot": 0.3, "recoil": 0.3, "weight": 0.2, "shot_interval": 0.2 }
+    },
+    "punch": {
+      "_doc": "How hard each shot kicks back: damage and recoil only.",
+      "weights": { "damage_per_shot": 0.5, "recoil": 0.5 }
+    },
+    "break_strength": [[0.0, 2], [0.5, 4], [1.0, 8]],
+    "break_start": [[0.0, 3], [0.5, 4], [1.0, 5]],
+    "break_length": 2,
+    "kick_amplitude": [[0.0, 2], [0.5, 4], [1.0, 6]],
+    "kick_frequency": [[0.0, 60], [0.5, 45], [1.0, 30]],
+    "kick_ms": [[0.0, 35], [1.0, 50]],
+    "melee_strength": [[0.0, 1], [0.5, 2], [1.0, 4]],
+    "max_charge_ms": 30000,
+    "max_interval_ms": 10000
+  },
+  "game": {
+    "name": "The Outer Worlds 2",
+    "stats": {
+      "fire_mode": "fire_mode",
+      "shot_interval_s": "shot_time",
+      "burst_count": "shots_per_burst",
+      "burst_duration_s": "burst_duration",
+      "charge_s": "charge_duration",
+      "damage": "damage",
+      "pellets": "pellets_per_shot",
+      "recoil": "recoil_speed_multiplier",
+      "weight": "weight",
+      "melee_swing_s": "melee_swing_time"
+    },
+    "fire_modes": {
+      "SemiAutomatic": "semiautomatic",
+      "Automatic": "automatic",
+      "Burst": "burst",
+      "Charge": "charge",
+      "BurstCharge": "burstcharge"
+    },
+    "exclude_flags": ["npc"],
+    "tier_order": ["Base", "Unique", "Variants", "Modded", null]
+  },
+  "overrides": {}
+}

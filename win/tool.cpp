@@ -25,6 +25,8 @@
 #include <cstring>
 #include <iostream>
 #include <string>
+#include <string_view>
+#include <variant>
 
 using namespace ow2ds;
 using namespace ow2ds::win;
@@ -57,6 +59,16 @@ int usage() {
                  "                              example: trigger-cal right weapon 4 6 4) and\n"
                  "                              print the raw trigger live with the press and\n"
                  "                              release points marked (Ctrl+C stops)\n"
+                 "  ow2ds_tool trigger-feel <mode> <interval_ms> [burst_count [charge_ms\n"
+                 "                              [amp freq kick_ms strength start end]]]\n"
+                 "                              [--base <effect>]\n"
+                 "                              run the trigger program on the right trigger as\n"
+                 "                              the game would (mode: semiautomatic, automatic,\n"
+                 "                              burst, charge, burstcharge, melee; 0 = unknown;\n"
+                 "                              tools/trigger-feel.py line prints the numbers for\n"
+                 "                              a weapon's stats) over the base effect (default\n"
+                 "                              weapon 4 6 4, or feedback 4 2 for melee) and print\n"
+                 "                              each effect it applies (Ctrl+C stops)\n"
                  "  ow2ds_tool haptics-test     play a 5 s pattern on the actuators: 60 Hz left,\n"
                  "                              right, both, then a 30-300 Hz sweep\n"
                  "  ow2ds_tool haptics-capture [seconds]\n"
@@ -181,8 +193,9 @@ int monitor() {
 void pump(Device& device, double seconds) {
     const double end = now_seconds() + seconds;
     while (device.connected() && now_seconds() < end) {
-        device.poll(4);
-        device.update(now_seconds());
+        const double now = now_seconds();
+        device.poll(4, now);
+        device.update(now);
     }
 }
 
@@ -292,6 +305,76 @@ int trigger_cal(int argc, char** argv) {
         std::printf("Read it as: a zone starts at the lowest raw value listed for it. Compare with\n"
                     "zone_width/zone_offset in ow2ds.ini (raw = offset + zone * width), and tell us\n"
                     "the numbers if they differ.\n");
+    std::printf("releasing the trigger\n");
+    device.apply(ResetCommand{}, now_seconds());
+    pump(device, 0.2);
+    device.shutdown();
+    return device.connected() ? 1 : 0;
+}
+
+// `trigger-feel <triggerfeel arguments> [--base <effect>]`: a base effect (a
+// mid click, or a light held resistance for melee, unless --base names one)
+// plus the triggerfeel line a game pack would send, on the real pad, so a
+// shape and a weapon's numbers can be felt without any game.
+int trigger_feel(int argc, char** argv) {
+    std::string feel_line = "triggerfeel right";
+    std::string base_args;
+    int i = 2;
+    for (; i < argc && std::string_view(argv[i]) != "--base"; ++i) feel_line += std::string(" ") + argv[i];
+    for (++i; i < argc; ++i) base_args += std::string(" ") + argv[i];
+    const auto feel = parse_command(feel_line);
+    const auto* spec = feel ? std::get_if<TriggerFeelCommand>(&*feel) : nullptr;
+    if (spec == nullptr || !spec->spec) {
+        std::fprintf(stderr, "rejected: %s\n", feel_line.c_str());
+        return 2;
+    }
+    if (base_args.empty())
+        base_args = spec->spec->mode == FeelMode::Melee ? " feedback 4 2" : " weapon 4 6 4";
+    const std::string base_line = "trigger right" + base_args;
+    const auto base = parse_command(base_line);
+    if (!base || !std::holds_alternative<TriggerCommand>(*base)) {
+        std::fprintf(stderr, "rejected: %s\n", base_line.c_str());
+        return 2;
+    }
+    auto transport = open_or_complain();
+    if (!transport) return 1;
+    SetConsoleCtrlHandler(on_ctrl, TRUE);
+    const Config config = load_config(module_dir(nullptr));
+    Device device(config);
+    device.attach(*transport, now_seconds());
+    pump(device, 0.05);
+    device.apply(*base, now_seconds());
+    device.apply(*feel, now_seconds());
+    pump(device, 0.05);
+    std::printf("%s + %s (strength scale %.2f). Pull the right trigger; each change of the\n"
+                "effect on it is printed with the time since the press.\n",
+                base_line.c_str(), feel_line.c_str(), static_cast<double>(config.trigger_strength_scale));
+    std::fflush(stdout);
+
+    std::string shown;
+    bool was_down = false;
+    double pressed_at = now_seconds();
+    while (device.connected() && !g_stop.load()) {
+        device.poll(4, &now_seconds);
+        const double now = now_seconds();
+        device.update(now);
+        const bool down = device.state().r2 > 0;
+        if (down && !was_down) {
+            pressed_at = now;
+            std::printf("-- pressed (raw %d)\n", device.raw_state().r2);
+        } else if (!down && was_down) {
+            std::printf("-- released after %.0f ms (raw %d)\n", (now - pressed_at) * 1000.0,
+                        device.raw_state().r2);
+        }
+        was_down = down;
+        const std::string effect = describe_trigger(device.trigger_output(false, now));
+        if (effect != shown) {
+            std::printf("%+7.0f ms  raw %3d  game %3d  trigger: %s\n", (now - pressed_at) * 1000.0,
+                        device.raw_state().r2, device.state().r2, effect.c_str());
+            shown = effect;
+        }
+        std::fflush(stdout);
+    }
     std::printf("releasing the trigger\n");
     device.apply(ResetCommand{}, now_seconds());
     pump(device, 0.2);
@@ -532,6 +615,7 @@ int main(int argc, char** argv) {
         if (cmd == "send" && argc == 3 && std::strcmp(argv[2], "--hold") == 0) return send(true);
         if (cmd == "pipe" && argc == 2) return pipe();
         if (cmd == "trigger-cal" && argc >= 3) return trigger_cal(argc, argv);
+        if (cmd == "trigger-feel" && argc >= 4) return trigger_feel(argc, argv);
         if (cmd == "haptics-test" && argc == 2) return haptics_test();
         if (cmd == "haptics-capture" && argc == 2) return haptics_capture(60);
         if (cmd == "haptics-capture" && argc == 3) {

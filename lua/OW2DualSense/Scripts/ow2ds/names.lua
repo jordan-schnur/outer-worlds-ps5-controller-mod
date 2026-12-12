@@ -35,6 +35,11 @@ M.props = {
   Name = "Arkansas.hpp UItem (an FLocString: OEIText.hpp StringTableID, StringID, StringTableName)",
   PrimaryMode = "Arkansas.hpp UWeapon (a UWeaponMode*)",
   FireMode = "Arkansas.hpp UFireMode (EFireMode); UFireMode derives URangedMode derives UWeaponMode",
+  -- Read only with trigger_feel on (docs/trigger-feel.md); all four are in the run 5 dump.
+  ShotTime = "Arkansas.hpp UFireMode (float)",
+  ShotsPerBurst = "Arkansas.hpp UFireMode (uint8)",
+  BurstDuration = "Arkansas.hpp UFireMode (float)",
+  ChargeDuration = "Arkansas.hpp UFireMode (float)",
   AdaptiveTriggerData = "ArkansasAdaptiveTriggers.hpp UAdaptiveTriggerSettings (TSoftObjectPtr)",
   LightBarDataAsset = "ArkansasLightBar.hpp ULightBarSettings (TSoftObjectPtr)",
   CommonWeaponTriggerProfiles = "ArkansasAdaptiveTriggers.hpp UAdaptiveTriggerDataAsset (TMap<EAdaptiveTriggerMode, FWeaponTriggerProfiles>)",
@@ -50,6 +55,10 @@ M.props = {
   SonyControllerData = "Arkansas.hpp UGlobalUIData (UIndianaUIControllerIconsData*)",
   PCMouseData = "Arkansas.hpp UGlobalUIData (UIndianaUIControllerIconsData*)",
 }
+
+-- The fire mode members the trigger program needs. BurstShotTimes (a TArray<float> on the same
+-- class) is left out: how UE4SS exposes that array is untested.
+M.feel_members = { "ShotTime", "ShotsPerBurst", "BurstDuration", "ChargeDuration" }
 
 -- Struct fields read from the loaded assets.
 M.struct_fields = {

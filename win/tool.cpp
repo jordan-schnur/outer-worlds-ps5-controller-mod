@@ -329,7 +329,13 @@ int haptics_capture(int seconds) {
 }
 
 std::optional<std::vector<std::uint8_t>> read_file(const char* path) {
-    std::FILE* f = std::fopen(path, "rb");
+    // fopen_s where MSVC has it: plain fopen draws a deprecation warning there.
+    std::FILE* f = nullptr;
+#ifdef _MSC_VER
+    if (fopen_s(&f, path, "rb") != 0) f = nullptr;
+#else
+    f = std::fopen(path, "rb");
+#endif
     if (f == nullptr) return std::nullopt;
     std::vector<std::uint8_t> bytes;
     std::uint8_t chunk[65536];

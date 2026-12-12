@@ -49,7 +49,18 @@ void OnsetGate::note_onset() {
         const double interval = static_cast<double>(now_ - last_onset_) / rate_;
         if (!intervals_.empty()) {
             const double expected = intervals_.back();
-            if (std::fabs(interval - expected) > beat_tolerance_ * expected) intervals_.clear();
+            if (std::fabs(interval - expected) > beat_tolerance_ * expected) {
+                if (beat_locked_) {
+                    // Off the grid while a beat plays: a game event on top of
+                    // the music. It passes for a moment, and the grid is kept
+                    // (measured from the last onset on it), so the beat does
+                    // not leak back in while the lock rebuilds. OURS: the
+                    // pass lasts half a beat, at most 200 ms.
+                    bypass_until_ = now_ + static_cast<std::int64_t>(std::min(0.2, 0.5 * expected) * rate_);
+                    return;
+                }
+                intervals_.clear();
+            }
         }
         if (interval >= beat_min_ && interval <= beat_max_) {
             intervals_.push_back(interval);
@@ -104,7 +115,7 @@ StereoFrame OnsetGate::process(StereoFrame in) {
     double target = 0.0;
     if (open_) {
         target = std::max(onset, sustain_);
-        if (beat_locked_) target *= beat_keep_;
+        if (beat_locked_ && now_ >= bypass_until_) target *= beat_keep_;
     }
     // Hold the gain at its recent high before letting it fall, so a hit is
     // felt whole rather than cut as soon as the slow envelope catches up.
@@ -127,11 +138,12 @@ void OnsetGate::process(std::span<StereoFrame> frames) {
     for (StereoFrame& f : frames) f = process(f);
 }
 
-FatigueLimiter::FatigueLimiter(double rate, const HapticsTuning& t)
+FatigueLimiter::FatigueLimiter(double rate, const HapticsTuning& t, double full_scale)
     : power_coef_(coef(t.fatigue_window_s, rate)),
       att_(coef(t.fatigue_attack_s, rate)),
       rel_(coef(t.fatigue_release_s, rate)),
-      threshold_sq_(static_cast<double>(t.fatigue_threshold) * t.fatigue_threshold),
+      threshold_sq_(static_cast<double>(t.fatigue_threshold) * t.fatigue_threshold * full_scale *
+                    full_scale),
       reduced_(db_to_gain(-std::fabs(t.fatigue_db))) {}
 
 StereoFrame FatigueLimiter::process(StereoFrame in) {
@@ -163,13 +175,13 @@ AudioPathMixer::AudioPathMixer(double rate, const HapticsTuning& t, float gain, 
       gain_(gain),
       rumble_mix_(rumble_mix),
       fade_step_(t.pause_fade_ms > 0.0f ? 1.0 / (t.pause_fade_ms / 1000.0 * rate) : 1.0),
-      fatigue_(rate, t),
+      fatigue_(rate, t, std::clamp(t.ceiling, 0.05f, 1.0f)),
       ducker_(rate, t) {}
 
 StereoFrame AudioPathMixer::process(StereoFrame audio, StereoFrame rumble, bool rumble_active) {
-    StereoFrame a{ceiling_ * soft_limit(audio.left * gain_ / ceiling_),
-                  ceiling_ * soft_limit(audio.right * gain_ / ceiling_)};
+    StereoFrame a{audio.left * gain_, audio.right * gain_};
     if (enabled_) {
+        a = {ceiling_ * soft_limit(a.left / ceiling_), ceiling_ * soft_limit(a.right / ceiling_)};
         a = fatigue_.process(a);
         a = ducker_.process(a, rumble_active);
     }

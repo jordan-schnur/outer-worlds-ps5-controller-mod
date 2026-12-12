@@ -125,7 +125,8 @@ constexpr FloatKey kTuningFloats[] = {
     {"gate_hysteresis_db", &HapticsTuning::gate_hysteresis_db, 0.0f, 24.0f},
     {"gate_hold_ms", &HapticsTuning::gate_hold_ms, 0.0f, 1000.0f},
     {"peak_window_s", &HapticsTuning::peak_window_s, 0.5f, 60.0f},
-    {"gate_attack_ms", &HapticsTuning::gate_attack_ms, 0.0f, 100.0f},
+    // Not 0: an instant gain change is a click.
+    {"gate_attack_ms", &HapticsTuning::gate_attack_ms, 0.1f, 100.0f},
     {"gate_release_ms", &HapticsTuning::gate_release_ms, 1.0f, 2000.0f},
     {"beat_min_interval_s", &HapticsTuning::beat_min_interval_s, 0.05f, 5.0f},
     {"beat_max_interval_s", &HapticsTuning::beat_max_interval_s, 0.05f, 5.0f},

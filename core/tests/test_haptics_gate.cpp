@@ -365,3 +365,64 @@ TEST_CASE("gate music: rapid fire is not mistaken for a beat") {
     gate_run(g, in);
     CHECK_FALSE(g.beat_locked());
 }
+
+TEST_CASE("gate music: an off-beat hit does not let the beat back in") {
+    std::vector<float> in;
+    for (int i = 0; i < samples(14.0); ++i) {
+        const double t = i / kRate;
+        float x = kick(std::fmod(t, 0.5));
+        x += 1.2f * kick(t - 7.23);
+        in.push_back(x);
+    }
+    OnsetGate g(kRate, HapticsTuning{});
+    const auto out = gate_run(g, in);
+    // The event passes...
+    CHECK(rms(out, samples(7.23), samples(7.33)) > 0.5 * rms(in, samples(7.23), samples(7.33)));
+    // ...and the beats right after it stay down.
+    CHECK(rms(out, samples(7.5), samples(9.0)) < 0.1 * rms(in, samples(7.5), samples(9.0)));
+    CHECK(g.beat_locked());
+}
+
+TEST_CASE("gate music: the lock releases when the music stops") {
+    std::vector<float> in;
+    for (int i = 0; i < samples(8.0); ++i) in.push_back(kick(std::fmod(i / kRate, 0.5)));
+    for (int i = 0; i < samples(3.0); ++i) in.push_back(0.0f);
+    in.push_back(0.0f);
+    OnsetGate g(kRate, HapticsTuning{});
+    gate_run(g, in);
+    CHECK_FALSE(g.beat_locked());
+}
+
+TEST_CASE("mixer: fatigue engages on a sustained strong stream at the default ceiling") {
+    AudioPathMixer m(kRate, HapticsTuning{}, 0.5f, 1.0f);
+    for (int i = 0; i < samples(30.0); ++i) {
+        const float x = sine(i / kRate, 60.0, 1.0);
+        m.process({x, x}, {}, false);
+    }
+    CHECK(m.fatigue_gain() < 0.7f);
+}
+
+TEST_CASE("mixer: gate off applies no ceiling") {
+    HapticsTuning t;
+    t.gate = false;
+    AudioPathMixer m(kRate, t, 1.0f, 1.0f);
+    CHECK(m.process({0.45f, 0.45f}, {}, false).left == doctest::Approx(0.45f));
+}
+
+TEST_CASE("haptics processor: output does not depend on how input is chunked") {
+    std::vector<StereoFrame> in;
+    for (int i = 0; i < 48000 * 2; ++i) {
+        const double t = i / 48000.0;
+        const float x = static_cast<float>((std::fmod(t, 0.7) < 0.05 ? 0.6 : 0.02) * std::sin(2.0 * kPi * 55.0 * t));
+        in.push_back({x, -x});
+    }
+    const auto run = [&](std::size_t chunk) {
+        AudioHapticsProcessor p(48000, 150.0f, HapticsTuning{});
+        std::vector<StereoFrame> out;
+        for (std::size_t pos = 0; pos < in.size(); pos += chunk)
+            p.process(std::span<const StereoFrame>(in.data() + pos, std::min(chunk, in.size() - pos)), out);
+        return out;
+    };
+    const auto whole = run(in.size());
+    for (std::size_t chunk : {1u, 441u, 480u, 4096u}) CHECK(run(chunk) == whole);
+}

@@ -91,11 +91,11 @@ All of them are the mod's own; none is a game thread.
 capture (48 kHz) -> high-pass 25 Hz -> low-pass 150 Hz, 4th order -> decimate to 3 kHz
   -> onset gate: fast envelope (1 ms / 80 ms) against slow (150 ms / 1.2 s);
      gain = (fast/slow - 1) / onset_range, floored at `sustain` (default 0);
-     level gate at -34 dBFS and -20 dB under the 10 s peak, 6 dB hysteresis, 50 ms hold;
+     level gate at -34 dBFS and -20 dB under the recent peak (10 s decay), 6 dB hysteresis, 50 ms hold;
      beat lock: onsets repeating at a steady musical tempo (0.25-1.5 s apart, three
      intervals within 15%) are held down until the pattern breaks
   -> ring -> sender: strength (gain 0.5) under a 0.5 ceiling -> fatigue limiter
-     (10 s RMS over 0.35 lowers it 4 dB) -> pause fade -> ducked 9 dB while the game rumbles
+     (10 s RMS over 0.35 of the ceiling lowers it 4 dB) -> pause fade -> ducked 9 dB while the game rumbles
   -> + synthesized rumble -> limiter -> 0x32 report or USB channels 3-4
 ```
 

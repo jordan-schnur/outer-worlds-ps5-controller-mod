@@ -55,13 +55,16 @@ private:
     std::int64_t last_onset_ = -1;
     std::vector<double> intervals_;
     bool beat_locked_ = false;
+    std::int64_t bypass_until_ = 0;  // an off-grid onset passes until then
 };
 
 // Pulls the audio path down after a long strong stretch, so sustained combat
 // does not turn into a constant buzz; recovers in quiet. Research 6.2 [10].
 class FatigueLimiter {
 public:
-    FatigueLimiter(double rate, const HapticsTuning& t);
+    // `full_scale` is what fatigue_threshold is a share of: the audio path's
+    // ceiling, so the threshold means the same whatever the ceiling.
+    FatigueLimiter(double rate, const HapticsTuning& t, double full_scale = 1.0);
     StereoFrame process(StereoFrame in);
     float gain() const { return static_cast<float>(gain_); }
 

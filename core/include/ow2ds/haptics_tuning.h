@@ -9,7 +9,7 @@ namespace ow2ds {
 // Values marked OURS have no number in the research.
 struct HapticsTuning {
     // off: the T14 chain, a plain filtered copy of the mix, with no onset
-    // gate, fatigue limit or ducking.
+    // gate, ceiling, fatigue limit or ducking.
     bool gate = true;
 
     // Research 6.2 [3]: 25 Hz, 2nd order. 0 leaves only the 10 Hz DC blocker.
@@ -39,8 +39,10 @@ struct HapticsTuning {
     float sustain = 0.0f;
 
     // Level gate, research 6.2 [7]: opens above -34 dBFS and above -20 dB
-    // relative to the recent (10 s) peak, closes 6 dB below that, holds
-    // 50 ms (the hold is TI's example [S31]).
+    // relative to the recent peak, closes 6 dB below that, holds 50 ms (the
+    // hold is TI's example [S31]). The research asks for a 10 s rolling peak;
+    // ours is a peak that decays with a 10 s time constant, so a loud hit
+    // raises the relative floor for somewhat longer than 10 s.
     float gate_open_dbfs = -34.0f;
     float gate_relative_db = -20.0f;
     float gate_hysteresis_db = 6.0f;
@@ -65,8 +67,10 @@ struct HapticsTuning {
     float beat_suppression = 1.0f;
 
     // Fatigue, research 6.2 [10] (numbers marked weak there): when the
-    // audio path's 10 s RMS exceeds 0.35 of full scale, its gain falls by
-    // 4 dB over about 1 s and recovers over about 5 s.
+    // audio path's 10 s RMS exceeds 0.35 of its ceiling, its gain falls by
+    // 4 dB over about 1 s and recovers over about 5 s. (The research says
+    // "of full scale"; measured against our lower ceiling it could never
+    // trigger, so the share is of the ceiling.)
     float fatigue_threshold = 0.35f;
     float fatigue_db = 4.0f;
     float fatigue_window_s = 10.0f;

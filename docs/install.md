@@ -132,26 +132,26 @@ The keys below decide which sounds reach the actuators. The defaults let through
 | `[haptics]` | `gate` | `on` | `off` sends a filtered copy of all sound, without the onset gate, beat lock, fatigue limit or ducking. |
 | `[haptics]` | `highpass_hz` | `25` | Removes sub-audible thump below this, `0` to `200` (`0`: off). |
 | `[haptics]` | `lowpass_order` | `4` | Steepness of the low-pass: `2` or `4`. |
-| `[haptics]` | `ceiling` | `0.5` | Largest share of full strength the sound may use, `0.05` to `1`; the rest is kept for the game's rumble. |
+| `[haptics]` | `ceiling` | `0.5` | Largest share of full strength the sound may use, `0.05` to `1`; the rest is kept for the game's rumble. Not applied with `gate = off`. |
 | `[haptics]` | `sustain` | `0` | How much steady sound passes, `0` to `1`. |
 | `[haptics]` | `onset_range` | `1` | How sharp a jump must be to pass in full, `0.1` to `10`: larger needs a bigger jump. |
 | `[haptics]` | `fast_attack_ms`, `fast_release_ms` | `1`, `80` | The fast level follower. |
 | `[haptics]` | `slow_attack_ms`, `slow_release_ms` | `150`, `1200` | The slow level follower that steady sound is measured against. |
 | `[haptics]` | `gate_open_dbfs` | `-34` | Quieter sound never passes, `-80` to `0`. |
-| `[haptics]` | `gate_relative_db` | `-20` | Sound this far under the loudest of the last `peak_window_s` seconds never passes, `-60` to `0`. |
+| `[haptics]` | `gate_relative_db` | `-20` | Sound this far under the recent peak never passes, `-60` to `0`. |
 | `[haptics]` | `gate_hysteresis_db`, `gate_hold_ms` | `6`, `50` | How far under the threshold the gate shuts, and how long it holds first. |
-| `[haptics]` | `peak_window_s` | `10` | The window for `gate_relative_db`. |
+| `[haptics]` | `peak_window_s` | `10` | How slowly the recent peak used by `gate_relative_db` falls (a time constant in seconds), `0.5` to `60`. |
 | `[haptics]` | `gate_attack_ms`, `gate_release_ms` | `1`, `80` | Smoothing of the gate's gain, so it never clicks. |
 | `[haptics]` | `beat_lock` | `on` | Holds down hits that repeat at a steady musical tempo, such as a kick drum. |
 | `[haptics]` | `beat_min_interval_s`, `beat_max_interval_s` | `0.25`, `1.5` | The tempo range treated as music (240 to 40 beats a minute). Faster repeats, such as automatic fire, pass. |
 | `[haptics]` | `beat_tolerance`, `beat_count` | `0.15`, `3` | How regular, and for how many intervals, before a beat is locked. |
 | `[haptics]` | `beat_suppression` | `1` | How much of a locked beat is removed, `0` to `1`. |
-| `[haptics]` | `fatigue_threshold`, `fatigue_db` | `0.35`, `4` | After a long strong stretch (10 s average above the threshold) the sound drops by this many dB. |
+| `[haptics]` | `fatigue_threshold`, `fatigue_db` | `0.35`, `4` | After a long strong stretch (10 s average above this share of `ceiling`) the sound drops by this many dB. |
 | `[haptics]` | `fatigue_window_s`, `fatigue_attack_s`, `fatigue_release_s` | `10`, `1`, `5` | The fatigue limiter's timing. |
 | `[haptics]` | `duck_db`, `duck_attack_ms`, `duck_release_ms` | `9`, `5`, `150` | While the game's own rumble plays, the sound drops by this much. |
 | `[haptics]` | `pause_fade_ms` | `50` | Fade for the pipe's `haptics pause` and `haptics resume`. |
 
-To get close to the T14 behaviour back: `gate = off`, `highpass_hz = 0`, `lowpass_order = 2`, `lowpass_hz = 200`, `ceiling = 1`, `gain = 1.0`.
+To get the T14 behaviour back: `gate = off`, `highpass_hz = 0`, `lowpass_order = 2`, `lowpass_hz = 200`, `gain = 1.0`.
 
 The rumble carriers (`rumble_low_hz`, `rumble_high_hz`) are our choice; published suggestions disagree and none was measured (see architecture.md).
 

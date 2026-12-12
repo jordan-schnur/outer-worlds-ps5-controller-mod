@@ -1,5 +1,6 @@
 #include "ow2ds/config.h"
 
+#include <algorithm>
 #include <charconv>
 #include <optional>
 #include <string_view>
@@ -219,6 +220,21 @@ void apply(Config& c, std::string_view section, std::string_view key, std::strin
         if (key == "enabled") set_bool(c.triggers_enabled);
         else if (key == "strength_scale") {
             if (auto f = parse_float(value, 1.0f)) c.trigger_strength_scale = *f;
+        } else if (key == "fire_at_break") set_bool(c.actuation.enabled);
+        else if (key == "zone_width") {
+            if (auto f = parse_float_in(value, 1.0f, 128.0f)) c.actuation.zone_width = *f;
+        } else if (key == "zone_offset") {
+            if (auto f = parse_float_in(value, -128.0f, 128.0f)) c.actuation.zone_offset = *f;
+        } else if (key == "feedback_offset") {
+            if (auto n = parse_uint(value, 100)) c.actuation.feedback_offset = *n;
+        } else if (key == "min_pressed") {
+            if (auto n = parse_uint(value, 255)) c.actuation.min_pressed = std::max(*n, 1);
+        } else if (key == "pressed_value") {
+            const std::string v = lower(value);
+            if (v == "scaled") c.actuation.pressed_full = false;
+            else if (v == "full") c.actuation.pressed_full = true;
+        } else if (key == "max_press_point") {
+            if (auto n = parse_uint(value, 255)) c.actuation.max_press_point = *n;
         }
     }
 }
@@ -289,6 +305,23 @@ std::string default_config_text() {
         "enabled = yes\n"
         "; Multiplier on trigger effect strength, 0.0 to 1.0.\n"
         "strength_scale = 1.0\n"
+        "; Report a trigger as pressed to the game only where the adaptive trigger's\n"
+        "; click lets go, so the shot lines up with the click. Off: the game sees the\n"
+        "; raw trigger, and fires well before the click.\n"
+        "fire_at_break = yes\n"
+        "; The pad splits the trigger travel into ten zones. A zone's raw value (0 to\n"
+        "; 255) is zone_offset + zone * zone_width. The even split is a default, not a\n"
+        "; measurement: calibrate with `ow2ds_tool trigger-cal`.\n"
+        "zone_width = 25.5\n"
+        "zone_offset = 0\n"
+        "; Steady-resistance effects (melee) press this many raw units past their zone.\n"
+        "feedback_offset = 13\n"
+        "; scaled: the pressed value runs from min_pressed to 255 over the rest of the\n"
+        "; pull. full: always 255. min_pressed must clear the game's own threshold.\n"
+        "pressed_value = scaled\n"
+        "min_pressed = 64\n"
+        "; A press point is never set above this raw value, so a full pull always fires.\n"
+        "max_press_point = 235\n"
         "\n"
         "[haptics]\n"
         "; audio: the actuators play the game's sound (low frequencies only) plus its\n"

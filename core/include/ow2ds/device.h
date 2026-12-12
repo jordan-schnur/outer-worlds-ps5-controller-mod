@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ow2ds/actuation.h"
 #include "ow2ds/command.h"
 #include "ow2ds/config.h"
 #include "ow2ds/controller_state.h"
@@ -65,7 +66,14 @@ public:
     // Reads at most one input report. True when the state changed. A read
     // failure detaches.
     bool poll(int timeout_ms);
+    // What the game is shown: the pad as read, except that the triggers go
+    // through the actuation rules (actuation.h). The raw values stay in
+    // raw_state() for diagnostics.
     const ControllerState& state() const noexcept { return state_; }
+    const ControllerState& raw_state() const noexcept { return raw_; }
+    // The press and release points of the effect on each trigger.
+    const ActuationPoints& left_points() const noexcept { return left_actuation_.points(); }
+    const ActuationPoints& right_points() const noexcept { return right_actuation_.points(); }
     // Increments only when state() changes, as XInput's dwPacketNumber must.
     std::uint32_t packet() const noexcept { return packet_; }
 
@@ -122,7 +130,17 @@ private:
     IHidTransport* transport_ = nullptr;
     Connection connection_ = Connection::Usb;
 
+    // Rebuilds state_ from raw_ through the actuation rules; true on change.
+    bool refresh_state();
+    void set_trigger_args(bool left, bool right, const TriggerArgs& args);
+
+    ControllerState raw_;
     ControllerState state_;
+    // The effect each trigger carries, kept to rebuild the actuation on attach.
+    TriggerArgs left_args_ = TriggerOff{};
+    TriggerArgs right_args_ = TriggerOff{};
+    Actuation left_actuation_;
+    Actuation right_actuation_;
     std::uint32_t packet_ = 0;
     DeviceStats stats_;
     std::optional<ReportInfo> last_report_;

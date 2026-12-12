@@ -36,10 +36,37 @@ void Device::attach(IHidTransport& transport, double) {
     has_written_state_ = false;
     has_written_ = false;
     // Buttons held when the old connection dropped must not stay latched.
-    if (!(state_ == ControllerState{})) {
-        state_ = ControllerState{};
-        ++packet_;
+    if (!(raw_ == ControllerState{})) {
+        raw_ = ControllerState{};
+        // A fresh connection starts released, so the hysteresis must too.
+        left_actuation_ = Actuation{};
+        right_actuation_ = Actuation{};
+        left_actuation_.set_effect(left_args_, config_.actuation);
+        right_actuation_.set_effect(right_args_, config_.actuation);
+        refresh_state();
     }
+}
+
+bool Device::refresh_state() {
+    ControllerState next = raw_;
+    next.l2 = left_actuation_.report(raw_.l2);
+    next.r2 = right_actuation_.report(raw_.r2);
+    if (next == state_) return false;
+    state_ = next;
+    ++packet_;
+    return true;
+}
+
+void Device::set_trigger_args(bool left, bool right, const TriggerArgs& args) {
+    if (left) {
+        left_args_ = args;
+        left_actuation_.set_effect(args, config_.actuation);
+    }
+    if (right) {
+        right_args_ = args;
+        right_actuation_.set_effect(args, config_.actuation);
+    }
+    refresh_state();
 }
 
 void Device::detach() noexcept { transport_ = nullptr; }
@@ -63,10 +90,11 @@ bool Device::poll(int timeout_ms) {
         last_failure_ = last_report_;
         return false;
     }
-    if (*parsed == state_) return false;
-    state_ = *parsed;
-    ++packet_;
-    return true;
+    if (*parsed == raw_) return false;
+    raw_ = *parsed;
+    // A raw change the actuation hides (a pull inside the click) is not news
+    // to the game, so its packet number stays put.
+    return refresh_state();
 }
 
 void Device::apply(const Command& command, double now) {
@@ -75,9 +103,10 @@ void Device::apply(const Command& command, double now) {
             using T = std::decay_t<decltype(c)>;
             if constexpr (std::is_same_v<T, TriggerCommand>) {
                 TriggerEffect effect = trigger_off();
+                TriggerArgs args = TriggerOff{};
                 if (config_.triggers_enabled) {
-                    const auto encoded =
-                        encode_trigger(scale_trigger(c.args, config_.trigger_strength_scale));
+                    args = scale_trigger(c.args, config_.trigger_strength_scale);
+                    const auto encoded = encode_trigger(args);
                     // The parser has already range-checked the arguments, so
                     // this only guards against a future mismatch between the
                     // two; an unencodable effect changes nothing.
@@ -86,6 +115,7 @@ void Device::apply(const Command& command, double now) {
                 }
                 if (c.side != TriggerSide::Right) left_trigger_ = effect;
                 if (c.side != TriggerSide::Left) right_trigger_ = effect;
+                set_trigger_args(c.side != TriggerSide::Right, c.side != TriggerSide::Left, args);
             } else if constexpr (std::is_same_v<T, LightbarSolid> ||
                                  std::is_same_v<T, LightbarCycle> ||
                                  std::is_same_v<T, LightbarRainbow>) {
@@ -103,6 +133,7 @@ void Device::apply(const Command& command, double now) {
             } else if constexpr (std::is_same_v<T, ResetCommand>) {
                 left_trigger_ = trigger_off();
                 right_trigger_ = trigger_off();
+                set_trigger_args(true, true, TriggerOff{});
                 lightbar_.reset(now);
                 // A client that paused haptics for a menu and then reset (or
                 // left) must not leave them silent for good.

@@ -545,3 +545,117 @@ TEST_CASE("device: haptics pause, resume, gain, and reset resumes") {
     d.set_rumble(Rumble{10, 20}, 4.0);
     CHECK(d.effective_rumble(4.0).low == 10);
 }
+
+// Actuation: the game-facing trigger follows the effect, the raw one stays.
+namespace {
+
+Bytes usb_input_r2(std::uint8_t r2) {
+    Bytes r = usb_input(0x80);
+    r[6] = r2;
+    return r;
+}
+
+Command pipe_line(const char* text) {
+    auto c = parse_command(text);
+    REQUIRE(c.has_value());
+    return *c;
+}
+
+}  // namespace
+
+TEST_CASE("device actuation: the game sees the press at the break, diagnostics see raw") {
+    Device d(test_config());
+    FakeTransport t(Connection::Usb);
+    d.attach(t, 0.0);
+    d.apply(pipe_line("trigger right weapon 4 6 4"), 0.0);
+
+    t.queue(usb_input_r2(120));
+    d.poll(5);
+    CHECK(d.raw_state().r2 == 120);
+    CHECK(d.state().r2 == 0);
+    CHECK(d.right_points() == ActuationPoints{true, 153, 102});
+
+    t.queue(usb_input_r2(160));
+    CHECK(d.poll(5));
+    CHECK(d.state().r2 >= 64);
+}
+
+TEST_CASE("device actuation: raw movement the game cannot see does not bump the packet") {
+    Device d(test_config());
+    FakeTransport t(Connection::Usb);
+    d.attach(t, 0.0);
+    d.apply(pipe_line("trigger right weapon 4 6 4"), 0.0);
+    t.queue(usb_input_r2(0));
+    d.poll(5);  // baseline: the first report differs from the default state
+    const std::uint32_t before = d.packet();
+    t.queue(usb_input_r2(50));
+    CHECK_FALSE(d.poll(5));
+    t.queue(usb_input_r2(120));
+    CHECK_FALSE(d.poll(5));
+    CHECK(d.packet() == before);
+}
+
+TEST_CASE("device actuation: left and right are independent") {
+    Device d(test_config());
+    FakeTransport t(Connection::Usb);
+    d.attach(t, 0.0);
+    d.apply(pipe_line("trigger right weapon 4 6 4"), 0.0);
+    Bytes r = usb_input(0x80);
+    r[5] = 120;  // l2, no effect
+    r[6] = 120;  // r2
+    t.queue(r);
+    d.poll(5);
+    CHECK(d.state().l2 == 120);
+    CHECK(d.state().r2 == 0);
+}
+
+TEST_CASE("device actuation: reset releases a held trigger to passthrough without a press") {
+    Device d(test_config());
+    FakeTransport t(Connection::Usb);
+    d.attach(t, 0.0);
+    d.apply(pipe_line("trigger right weapon 4 6 4"), 0.0);
+    t.queue(usb_input_r2(120));
+    d.poll(5);
+    d.apply(pipe_line("reset"), 0.0);
+    CHECK(d.state().r2 == 0);  // finger still down: the game is not shown a fresh press
+    t.queue(usb_input_r2(10));
+    d.poll(5);
+    CHECK(d.state().r2 == 10);
+}
+
+TEST_CASE("device actuation: disabled triggers or fire_at_break off show the raw trigger") {
+    Config c = test_config();
+    c.triggers_enabled = false;
+    Device d(c);
+    FakeTransport t(Connection::Usb);
+    d.attach(t, 0.0);
+    d.apply(pipe_line("trigger right weapon 4 6 4"), 0.0);
+    t.queue(usb_input_r2(120));
+    d.poll(5);
+    CHECK(d.state().r2 == 120);
+
+    Config e = test_config();
+    e.actuation.enabled = false;
+    Device d2(e);
+    FakeTransport t2(Connection::Usb);
+    d2.attach(t2, 0.0);
+    d2.apply(pipe_line("trigger right weapon 4 6 4"), 0.0);
+    t2.queue(usb_input_r2(120));
+    d2.poll(5);
+    CHECK(d2.state().r2 == 120);
+}
+
+TEST_CASE("device actuation: reconnect starts released") {
+    Device d(test_config());
+    FakeTransport t(Connection::Usb);
+    d.attach(t, 0.0);
+    d.apply(pipe_line("trigger right weapon 4 6 4"), 0.0);
+    t.queue(usb_input_r2(200));
+    d.poll(5);
+    CHECK(d.state().r2 > 0);
+    d.detach();
+    d.attach(t, 1.0);
+    CHECK(d.state().r2 == 0);
+    CHECK(d.raw_state().r2 == 0);
+    CHECK(d.right_points().active);
+}

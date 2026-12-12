@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ow2ds/actuation.h"
 #include "ow2ds/haptics_tuning.h"
 #include "ow2ds/output_state.h"
 
@@ -24,6 +25,7 @@ struct Config {
     std::uint8_t player_leds = 0;         // [lightbar] player_leds, 0-31
     bool triggers_enabled = true;         // [triggers] enabled
     float trigger_strength_scale = 1.0f;  // [triggers] strength_scale, 0.0-1.0
+    ActuationConfig actuation;            // [triggers] fire_at_break and its tuning
     HapticsMode haptics_mode = HapticsMode::Audio;        // [haptics] mode
     // Strength of the audio path. Research 6.2 [8] starts at 0.7; 0.5 is
     // ours, after the owner found the audio path too prominent.
